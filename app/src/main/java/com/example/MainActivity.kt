@@ -221,6 +221,7 @@ class MainActivity : ComponentActivity() {
         }
         configureAppCheck(this, intent)
         NotificationHelper.createNotificationChannel(this)
+        NotificationHelper.subscribeToAppUpdatesTopic()
         pendingNotificationIntent = intent
         enableEdgeToEdge()
         setContent {
@@ -322,6 +323,18 @@ class MainActivity : ComponentActivity() {
             NotificationHelper.cancelUpdateNotification(this)
             viewModel.showUpdateDialog()
             intent.removeExtra(NotificationHelper.EXTRA_IS_UPDATE_NOTIFICATION)
+            return
+        }
+
+        val versionTag = intent.getStringExtra("version_tag")
+        val pushTitle = intent.getStringExtra("title")
+        val pushBody = intent.getStringExtra("body")
+        if (!versionTag.isNullOrBlank() || !pushBody.isNullOrBlank()) {
+            val isBn = viewModel.settings.value?.language == AppLanguage.BANGLA
+            NotificationHelper.handlePushUpdatePayload(this, pushTitle, pushBody, versionTag, isBn)
+            intent.removeExtra("version_tag")
+            intent.removeExtra("title")
+            intent.removeExtra("body")
             return
         }
 

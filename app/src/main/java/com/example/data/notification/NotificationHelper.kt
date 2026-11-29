@@ -235,4 +235,42 @@ object NotificationHelper {
         val manager = NotificationManagerCompat.from(context)
         manager.cancel(UPDATE_NOTIFICATION_ID)
     }
+
+    fun subscribeToAppUpdatesTopic() {
+        try {
+            val messagingClass = Class.forName("com.google.firebase.messaging.FirebaseMessaging")
+            val getInstanceMethod = messagingClass.getMethod("getInstance")
+            val messagingInstance = getInstanceMethod.invoke(null)
+            val subscribeMethod = messagingClass.getMethod("subscribeToTopic", String::class.java)
+            subscribeMethod.invoke(messagingInstance, "app_updates")
+        } catch (_: Exception) {
+            // Guard against missing classes, play services, or offline errors
+        }
+    }
+
+    fun handlePushUpdatePayload(
+        context: Context,
+        title: String?,
+        body: String?,
+        versionTag: String?,
+        isBn: Boolean
+    ) {
+        try {
+            createNotificationChannel(context)
+            val versionName = versionTag?.removePrefix("v")?.removePrefix("V")?.trim() ?: "2.9.0"
+            val releaseInfo = GitHubReleaseInfo(
+                tagName = versionTag ?: "v$versionName",
+                versionName = versionName,
+                releaseName = title ?: "Hishab Pati v$versionName",
+                releaseNotes = body ?: (if (isBn) "নতুন আপডেট উপলব্ধ।" else "New update available."),
+                publishedAt = "",
+                apkDownloadUrl = "",
+                apkAssetName = "app-release.apk",
+                apkSizeBytes = 0L
+            )
+            postUpdateAvailableNotification(context, releaseInfo, isBn)
+        } catch (_: Exception) {
+            // Guard against any notification display errors
+        }
+    }
 }
