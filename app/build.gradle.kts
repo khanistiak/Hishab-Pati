@@ -16,8 +16,8 @@ android {
     applicationId = "com.istiak.hishabpati"
     minSdk = 26
     targetSdk = 36
-    versionCode = 280
-    versionName = "2.8.0"
+    versionCode = 290
+    versionName = "2.9.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.DebtEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AppLanguage
 import com.example.data.model.DebtType
 import com.example.data.model.TransactionType
@@ -160,7 +161,7 @@ fun DebtDetailsScreen(
             tx.id.startsWith("tx_debt_${debt.id}") ||
             tx.id.startsWith("tx_repay_${debt.id}") ||
             tx.id == "tx_debt_init_${debt.id}" ||
-            tx.notes.contains("[Debt:${debt.id}]")
+            tx.notes.contains("[Debt:${debt.id}]", ignoreCase = true)
         }.sortedBy { it.timestamp }
     }
 
@@ -284,7 +285,7 @@ fun DebtDetailsScreen(
                 DebtHistoryItem(
                     id = tx.id,
                     title = displayTitle,
-                    subtitle = tx.notes.replace(Regex("\\[Debt:[^\\]]+\\]"), "").trim().ifBlank { tx.category },
+                    subtitle = stripInternalDebtTags(tx.notes).ifBlank { tx.category },
                     dateStr = if (isBn) CurrencyFormatter.convertToBanglaDigits(dateStr) else dateStr,
                     amount = tx.amount,
                     isPositive = isPos,
@@ -1052,7 +1053,7 @@ fun DebtDetailsScreen(
                                     subcategory = "Initial Debt",
                                     accountId = if (debt.bindToWallet) debt.accountId else "",
                                     timestamp = debt.createdAt,
-                                    notes = debt.notes,
+                                    notes = stripInternalDebtTags(debt.notes),
                                     payeeOrPayer = debt.personName,
                                     debtId = debt.id
                                 )

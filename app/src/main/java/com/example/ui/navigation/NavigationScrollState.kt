@@ -8,6 +8,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import com.example.ui.MainTab
@@ -89,12 +92,22 @@ fun rememberNavigationScopeKey(
 ): String {
     val currentTab by viewModel.currentTab.collectAsState()
     val currentEntry by viewModel.currentSubScreenEntry.collectAsState()
-    return viewModel.resolveNavigationScopeKey(
+    val resolved = viewModel.resolveNavigationScopeKey(
         screenOverride = screenOverride,
         tabOverride = tabOverride,
         activeTab = currentTab,
         activeEntry = currentEntry
     )
+    if (screenOverride == null || screenOverride == SubScreen.NONE) {
+        return resolved
+    }
+    var stickyScopeKey by remember(screenOverride, tabOverride) { mutableStateOf(resolved) }
+    val isInActiveHierarchy = currentEntry?.screen == screenOverride ||
+        viewModel.isSubScreenInStack(screenOverride)
+    if (isInActiveHierarchy) {
+        stickyScopeKey = resolved
+    }
+    return stickyScopeKey
 }
 
 @Composable

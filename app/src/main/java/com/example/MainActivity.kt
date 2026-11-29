@@ -161,6 +161,7 @@ import com.example.ui.screens.settings.ProfileScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.ThemeScreen
 import com.example.ui.screens.settings.NotificationManagerScreen
+import com.example.ui.screens.settings.WidgetSettingsScreen
 import com.example.ui.screens.notifications.NotificationsScreen
 import com.example.ui.screens.transaction.AddTransactionScreen
 import com.example.ui.screens.backup.BackupRestoreScreen
@@ -308,6 +309,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent, viewModel: MainViewModel) {
+        val widgetAction = intent.getStringExtra(com.example.widget.FinanceWidgetContracts.EXTRA_WIDGET_ACTION)
+        if (!widgetAction.isNullOrBlank()) {
+            val txId = intent.getStringExtra(com.example.widget.FinanceWidgetContracts.EXTRA_WIDGET_TRANSACTION_ID)
+            intent.removeExtra(com.example.widget.FinanceWidgetContracts.EXTRA_WIDGET_ACTION)
+            intent.removeExtra(com.example.widget.FinanceWidgetContracts.EXTRA_WIDGET_TRANSACTION_ID)
+            viewModel.handleWidgetAction(widgetAction, txId)
+            return
+        }
+
         if (intent.getBooleanExtra(NotificationHelper.EXTRA_IS_UPDATE_NOTIFICATION, false)) {
             NotificationHelper.cancelUpdateNotification(this)
             viewModel.showUpdateDialog()
@@ -350,9 +360,11 @@ fun MyWalletApp(viewModel: MainViewModel) {
     val debts by viewModel.debts.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
+    val savingsGoals by viewModel.savingsGoals.collectAsState()
     val storeUpdates by NotificationStore.updates.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
+    val widgetSettings by viewModel.widgetSettings.collectAsState()
 
     // Android 13+ (API 33+) Notification runtime permission launcher
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -413,6 +425,22 @@ fun MyWalletApp(viewModel: MainViewModel) {
         )
     }
 
+    // Keep resizable home-screen finance widgets in sync whenever balances, transactions, or preferences change
+    LaunchedEffect(
+        accounts,
+        transactions,
+        debts,
+        budgets,
+        savingsGoals,
+        widgetSettings,
+        settings?.currencySymbol,
+        settings?.language,
+        settings?.themeColor,
+        settings?.themeMode
+    ) {
+        com.example.widget.FinanceWidgetUpdater.refreshAll(context)
+    }
+
     // Screen Lock enforcement via Android KeyguardManager
     val keyguardManager = remember(context) {
         context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -469,6 +497,7 @@ fun MyWalletApp(viewModel: MainViewModel) {
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     viewModel.clearUpdatePermissionNoticeIfGranted(context)
+                    viewModel.refreshWidgetSettingsFromStore()
                     viewModel.checkAndSyncOnAppResume()
                 }
                 else -> {}
@@ -856,6 +885,12 @@ fun MyWalletApp(viewModel: MainViewModel) {
                 }
                 SubScreen.NOTIFICATION_MANAGER -> {
                     NotificationManagerScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen() }
+                    )
+                }
+                SubScreen.WIDGET_SETTINGS -> {
+                    WidgetSettingsScreen(
                         viewModel = viewModel,
                         onBack = { viewModel.closeSubScreen() }
                     )

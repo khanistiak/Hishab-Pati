@@ -6,6 +6,7 @@ import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
 import com.example.ui.InsightsPeriod
@@ -727,7 +728,7 @@ object InsightsCalculator {
             val queryOk = filterContext.searchQuery.isNullOrBlank() ||
                 tx.title.contains(filterContext.searchQuery, ignoreCase = true) ||
                 tx.category.contains(filterContext.searchQuery, ignoreCase = true) ||
-                (tx.notes ?: "").contains(filterContext.searchQuery, ignoreCase = true)
+                stripInternalDebtTags(tx.notes).contains(filterContext.searchQuery, ignoreCase = true)
             catOk && subOk && queryOk
         }.sortedByDescending { it.timestamp }
     }
@@ -823,7 +824,7 @@ object InsightsCalculator {
                         escapeCsvField(tx.subcategory ?: ""),
                         escapeCsvField(walletName),
                         String.format(Locale.US, "%.2f", tx.amount),
-                        escapeCsvField(tx.notes ?: "")
+                        escapeCsvField(stripInternalDebtTags(tx.notes))
                     ).joinToString(",")
                 ).append('\n')
             }

@@ -41,6 +41,8 @@ import com.example.data.local.entity.SavingsGoalContribution
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.extractInternalDebtId
+import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AccountSortOption
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
@@ -144,7 +146,8 @@ enum class SubScreen {
     ABOUT,
     FILTERED_REPORTS,
     ALL_SAVINGS_GOALS,
-    UPCOMING_BILLS
+    UPCOMING_BILLS,
+    WIDGET_SETTINGS
 }
 
 data class FilteredReportArgs(
@@ -310,6 +313,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _extendedSettings = MutableStateFlow(UserSettingsPreferences.load(application))
     val extendedSettings: StateFlow<ExtendedSettingsState> = _extendedSettings.asStateFlow()
+
+    val widgetSettings: StateFlow<com.example.widget.WidgetSettingsState> =
+        com.example.widget.WidgetSettingsStore.stateFlow(application)
 
     private val _categorySortTypes = MutableStateFlow(
         mapOf(
@@ -517,6 +523,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateExtendedSettings { it.copy(defaultWalletId = walletId ?: "") }
     }
 
+    fun refreshWidgetSettingsFromStore() {
+        com.example.widget.WidgetSettingsStore.load(getApplication())
+    }
+
+    fun setWidgetBalanceSource(
+        source: com.example.widget.WidgetBalanceSource,
+        walletId: String? = null
+    ) {
+        val visibleAccounts = accounts.value.filter { !it.isHidden }
+        com.example.widget.WidgetSettingsStore.update(getApplication()) { current ->
+            val resolvedWalletId = when (source) {
+                com.example.widget.WidgetBalanceSource.TOTAL_BALANCE -> current.selectedWalletId
+                com.example.widget.WidgetBalanceSource.SELECTED_WALLET -> {
+                    val requestedId = walletId?.trim().orEmpty()
+                    if (requestedId.isNotEmpty() && visibleAccounts.any { it.id == requestedId }) {
+                        requestedId
+                    } else if (current.selectedWalletId.isNotBlank() &&
+                        visibleAccounts.any { it.id == current.selectedWalletId }
+                    ) {
+                        current.selectedWalletId
+                    } else {
+                        visibleAccounts.firstOrNull()?.id.orEmpty()
+                    }
+                }
+            }
+            current.copy(
+                balanceSource = source,
+                selectedWalletId = resolvedWalletId
+            )
+        }
+        com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+    }
+
+    fun setWidgetSelectedWallet(walletId: String) {
+        val cleanId = walletId.trim()
+        com.example.widget.WidgetSettingsStore.update(getApplication()) { current ->
+            current.copy(
+                balanceSource = com.example.widget.WidgetBalanceSource.SELECTED_WALLET,
+                selectedWalletId = cleanId
+            )
+        }
+        com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+    }
+
+    fun setWidgetHideBalance(hide: Boolean) {
+        com.example.widget.WidgetSettingsStore.update(getApplication()) { current ->
+            current.copy(hideBalance = hide)
+        }
+        com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+    }
+
+    fun setWidgetExpandedSection(section: com.example.widget.WidgetExpandedSection) {
+        com.example.widget.WidgetSettingsStore.update(getApplication()) { current ->
+            current.copy(expandedSection = section)
+        }
+        com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+    }
+
     fun setStartOfWeek(calendarDay: Int) {
         updateExtendedSettings { it.copy(startOfWeek = calendarDay) }
     }
@@ -561,7 +625,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val lastCloudBackupTimestamp = MutableStateFlow(0L)
     val lastCloudBackupSize = MutableStateFlow(0L)
     val lastCloudSyncTimestamp = MutableStateFlow(0L)
-    val currentUser = MutableStateFlow<FirebaseUser?>(runCatching { Firebase.auth.currentUser }.getOrNull())
+    val cloudSyncError = MutableStateFlow<String?>(null)
+    val currentUser = MutableStateFlow<FirebaseUser?>(runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull())
     val autoBackupFrequency = MutableStateFlow(AutoBackupFrequency.DAILY)
 
     val updateManager = GitHubUpdateManager()
@@ -738,6 +803,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         lastCloudBackupTimestamp.value = 0L
         lastCloudBackupSize.value = 0L
         lastCloudSyncTimestamp.value = 0L
+        cloudSyncError.value = null
         val editor = backupPrefs.edit()
             .remove("last_cloud_backup_time")
             .remove("last_cloud_backup_size")
@@ -824,6 +890,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onBackupScreenOpened() {
+        val user = resolveAuthenticatedUser()
+        currentUser.value = user
+        if (user == null) {
+            cloudBackupInfo.value = null
+            cloudSyncError.value = null
+            return
+        }
+        if (isCloudSyncEnabled.value) {
+            viewModelScope.launch {
+                try {
+                    performCloudSyncInternal(
+                        force = false,
+                        allowPushLocal = false,
+                        showToasts = false
+                    )
+                } finally {
+                    hasCompletedInitialCloudCheck.set(true)
+                }
+            }
+        } else {
+            refreshCloudBackupMetadata()
+        }
+    }
+
     fun refreshCloudBackupMetadata() {
         val user = resolveAuthenticatedUser()
         if (user == null) {
@@ -837,12 +928,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = firestoreRepository.fetchLatestCloudBackupMetadata()
                 if (res.isSuccess) {
+                    cloudSyncError.value = null
                     val info = res.getOrNull()
                     cloudBackupInfo.value = info
                     if (info != null) {
+                        val lastApplied = getLastAppliedCloudTimestamp(user.uid)
+                        val inferredSyncTs = if (
+                            lastCloudSyncTimestamp.value <= 0L &&
+                            info.uploadedAtTimestamp > 0L &&
+                            info.uploadedAtTimestamp <= lastApplied
+                        ) {
+                            info.uploadedAtTimestamp
+                        } else {
+                            null
+                        }
                         persistCloudBackupMetadata(
                             timestamp = info.uploadedAtTimestamp,
-                            sizeBytes = info.fileSizeBytes
+                            sizeBytes = info.fileSizeBytes,
+                            syncTimestamp = inferredSyncTs
                         )
                     } else {
                         lastCloudBackupTimestamp.value = 0L
@@ -1043,6 +1146,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (restoreRes.isSuccess) {
                         applyRestoredCategorySortTypes(json)
                         cloudBackupInfo.value = info
+                        cloudSyncError.value = null
                         val now = System.currentTimeMillis()
                         setLastAppliedCloudTimestamp(user.uid, info.uploadedAtTimestamp.coerceAtLeast(1L))
                         persistCloudBackupMetadata(
@@ -1052,6 +1156,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                         suppressAutoPushUntilMillis = now + 5000L
                         refreshAllApplicationStates()
+                        com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
                         val updatedBangla = (repository.settings.first()?.language ?: settings.value?.language) == AppLanguage.BANGLA
                         userNotificationMessage.value = if (updatedBangla) {
                             "ক্লাউড ব্যাকআপ রিস্টোর সম্পন্ন হয়েছে"
@@ -1130,12 +1235,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (isSyncingCloud.value || isBackingUpCloud.value || isRestoringCloud.value) return
         val isBangla = settings.value?.language == AppLanguage.BANGLA
         isSyncingCloud.value = true
+        cloudSyncError.value = null
         try {
             val metaRes = firestoreRepository.fetchLatestCloudBackupMetadata()
             if (metaRes.isFailure) {
+                val errText = metaRes.exceptionOrNull()?.localizedMessage?.take(120)
+                    ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+                cloudSyncError.value = errText
                 if (showToasts) {
-                    userNotificationMessage.value = metaRes.exceptionOrNull()?.localizedMessage?.take(120)
-                        ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+                    userNotificationMessage.value = errText
                 }
                 return
             }
@@ -1167,6 +1275,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (restoreRes.isSuccess) {
                             applyRestoredCategorySortTypes(json)
                             cloudBackupInfo.value = info
+                            cloudSyncError.value = null
                             val now = System.currentTimeMillis()
                             setLastAppliedCloudTimestamp(user.uid, info.uploadedAtTimestamp)
                             persistCloudBackupMetadata(
@@ -1176,22 +1285,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                             suppressAutoPushUntilMillis = now + 5000L
                             refreshAllApplicationStates()
+                            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
                             val updatedBangla = (repository.settings.first()?.language ?: settings.value?.language) == AppLanguage.BANGLA
                             userNotificationMessage.value = if (updatedBangla) {
                                 "ক্লাউড থেকে সর্বশেষ ডাটা সিঙ্ক হয়েছে"
                             } else {
                                 "Synced latest cloud data"
                             }
-                        } else if (showToasts) {
-                            userNotificationMessage.value = if (isBangla) {
+                        } else {
+                            val errText = if (isBangla) {
                                 "ক্লাউড ডাটা সিঙ্ক করা যায়নি"
                             } else {
                                 "Could not apply cloud sync update"
                             }
+                            cloudSyncError.value = errText
+                            if (showToasts) {
+                                userNotificationMessage.value = errText
+                            }
                         }
-                    } else if (showToasts) {
-                        userNotificationMessage.value = fetched.exceptionOrNull()?.localizedMessage?.take(120)
+                    } else {
+                        val errText = fetched.exceptionOrNull()?.localizedMessage?.take(120)
                             ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+                        cloudSyncError.value = errText
+                        if (showToasts) {
+                            userNotificationMessage.value = errText
+                        }
                     }
                 } finally {
                     isApplyingCloudSync.set(false)
@@ -1220,6 +1338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (pushRes.isSuccess) {
                         val info = pushRes.getOrThrow()
                         cloudBackupInfo.value = info
+                        cloudSyncError.value = null
                         setLastAppliedCloudTimestamp(user.uid, info.uploadedAtTimestamp)
                         persistCloudBackupMetadata(
                             timestamp = info.uploadedAtTimestamp,
@@ -1233,31 +1352,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 "Synced with cloud"
                             }
                         }
-                    } else if (showToasts) {
-                        userNotificationMessage.value = pushRes.exceptionOrNull()?.localizedMessage?.take(120)
+                    } else {
+                        val errText = pushRes.exceptionOrNull()?.localizedMessage?.take(120)
                             ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+                        cloudSyncError.value = errText
+                        if (showToasts) {
+                            userNotificationMessage.value = errText
+                        }
                     }
-                } else if (showToasts) {
+                } else {
+                    cloudSyncError.value = null
                     val now = System.currentTimeMillis()
                     lastCloudSyncTimestamp.value = now
                     backupPrefs.edit().putLong("last_cloud_sync_time", now).apply()
-                    userNotificationMessage.value = if (isBangla) {
-                        "সব ডাটা হালনাগাদ আছে"
-                    } else {
-                        "Already up to date"
+                    if (showToasts) {
+                        userNotificationMessage.value = if (isBangla) {
+                            "সব ডাটা হালনাগাদ আছে"
+                        } else {
+                            "Already up to date"
+                        }
                     }
                 }
             } else if (remoteInfo != null) {
+                cloudSyncError.value = null
                 val now = System.currentTimeMillis()
                 lastCloudSyncTimestamp.value = now
                 backupPrefs.edit().putLong("last_cloud_sync_time", now).apply()
+            } else {
+                cloudSyncError.value = null
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val errText = e.localizedMessage?.take(120)
+                ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+            cloudSyncError.value = errText
             if (showToasts) {
-                userNotificationMessage.value = e.localizedMessage?.take(120)
-                    ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+                userNotificationMessage.value = errText
             }
         } finally {
             isSyncingCloud.value = false
@@ -1327,18 +1458,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return "TAB:${activeTab.name}"
     }
 
+    fun isSubScreenInStack(screen: SubScreen): Boolean = _subScreenStack.contains(screen)
+
     @Composable
     fun rememberNavigationScopeKey(
         screenOverride: SubScreen? = null,
         tabOverride: MainTab? = null
     ): String {
-        val activeTab by currentTab.collectAsState()
-        val activeEntry by currentSubScreenEntry.collectAsState()
-        return resolveNavigationScopeKey(
+        return com.example.ui.navigation.rememberNavigationScopeKey(
+            viewModel = this,
             screenOverride = screenOverride,
-            tabOverride = tabOverride,
-            activeTab = activeTab,
-            activeEntry = activeEntry
+            tabOverride = tabOverride
         )
     }
 
@@ -1525,6 +1655,95 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         transactionToEdit.value = transaction
         newTransactionInitialType.value = transaction.type
         openSubScreen(SubScreen.ADD_EDIT_TRANSACTION)
+    }
+
+    fun handleWidgetAction(action: String?, transactionId: String? = null) {
+        if (action.isNullOrBlank()) return
+        when (action) {
+            com.example.widget.FinanceWidgetContracts.ACTION_OPEN_HOME -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.HOME)
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_VOICE -> {
+                setTab(MainTab.HOME)
+                isVoiceDialogVisible.value = true
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_ADD_TRANSACTION,
+            com.example.widget.FinanceWidgetContracts.ACTION_EXPENSE -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.HOME)
+                clearTransactionDraft()
+                transactionToEdit.value = null
+                preselectedAccountIdForNewTx.value = null
+                newTransactionInitialType.value = TransactionType.EXPENSE
+                openSubScreen(SubScreen.ADD_EDIT_TRANSACTION)
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_INCOME -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.HOME)
+                clearTransactionDraft()
+                transactionToEdit.value = null
+                preselectedAccountIdForNewTx.value = null
+                newTransactionInitialType.value = TransactionType.INCOME
+                openSubScreen(SubScreen.ADD_EDIT_TRANSACTION)
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_TRANSFER -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.HOME)
+                clearTransactionDraft()
+                transactionToEdit.value = null
+                preselectedAccountIdForNewTx.value = null
+                newTransactionInitialType.value = TransactionType.TRANSFER
+                openSubScreen(SubScreen.ADD_EDIT_TRANSACTION)
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_SEE_ALL -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.ACTIVITY)
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_OPEN_BUDGETS -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.PLAN)
+                openSubScreen(SubScreen.BUDGET_DASHBOARD)
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_OPEN_DEBTS -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.PLAN)
+                openSubScreen(SubScreen.MANAGE_DEBTS)
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_OPEN_BILLS -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.PLAN)
+                openSubScreen(SubScreen.UPCOMING_BILLS)
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_OPEN_SAVINGS_GOALS -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.PLAN)
+                openSubScreen(SubScreen.ALL_SAVINGS_GOALS)
+            }
+            com.example.widget.FinanceWidgetContracts.ACTION_OPEN_TRANSACTION -> {
+                isVoiceDialogVisible.value = false
+                setTab(MainTab.ACTIVITY)
+                val targetId = transactionId?.trim().orEmpty()
+                if (targetId.isEmpty()) return
+                val inMemory = transactions.value.firstOrNull { it.id == targetId }
+                if (inMemory != null) {
+                    openEditTransaction(inMemory)
+                } else {
+                    viewModelScope.launch {
+                        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                AppDatabase.getDatabase(getApplication())
+                                    .transactionDao()
+                                    .getTransactionById(targetId)
+                            }.getOrNull()
+                        }
+                        if (loaded != null) {
+                            openEditTransaction(loaded)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun openAddBudget(
@@ -1808,6 +2027,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val current = settings.value ?: AppSettingsEntity()
             repository.saveSettings(current.copy(language = language))
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -1815,6 +2035,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val current = settings.value ?: AppSettingsEntity()
             repository.saveSettings(current.copy(themeMode = mode))
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -1822,6 +2043,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val current = settings.value ?: AppSettingsEntity()
             repository.saveSettings(current.copy(themeColor = color))
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -1893,9 +2115,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun extractDebtIdFromNotes(notes: String?): String? {
-        if (notes.isNullOrBlank()) return null
-        val match = Regex("\\[Debt:([^\\]]+)\\]").find(notes)
-        return match?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+        return extractInternalDebtId(notes)
     }
 
     fun saveTransaction(
@@ -1949,6 +2169,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .distinct()
                 .joinToString(",")
 
+            val cleanUserNotes = stripInternalDebtTags(notes)
+            val shouldPreserveInternalDebtTag = !resolvedDebtId.isNullOrBlank() && (
+                extractDebtIdFromNotes(existing?.notes) != null ||
+                    extractDebtIdFromNotes(notes) != null ||
+                    existing?.id?.startsWith("tx_repay_") == true ||
+                    existing?.id?.startsWith("tx_debt_") == true ||
+                    isSynthesizedInitialDebtTx
+                )
+            val persistedNotes = if (shouldPreserveInternalDebtTag) {
+                buildString {
+                    if (cleanUserNotes.isNotBlank()) append(cleanUserNotes).append(" ")
+                    append("[Debt:$resolvedDebtId]")
+                }.trim()
+            } else {
+                cleanUserNotes
+            }
+
             val tx = TransactionEntity(
                 id = resolvedId,
                 type = type,
@@ -1959,7 +2196,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 accountId = accountId,
                 toAccountId = toAccountId,
                 timestamp = timestamp,
-                notes = notes ?: "",
+                notes = persistedNotes,
                 payeeOrPayer = existing?.payeeOrPayer?.ifBlank { parentDebt?.personName ?: "" }
                     ?: parentDebt?.personName
                     ?: "",

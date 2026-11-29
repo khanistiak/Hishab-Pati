@@ -25,8 +25,10 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
@@ -62,13 +64,21 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
 
     private val auth: FirebaseAuth? by lazy {
         try {
-            Firebase.auth
+            FirebaseAuth.getInstance()
         } catch (_: Exception) {
-            null
+            try {
+                Firebase.auth
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
-    private val currentUser get() = auth?.currentUser
+    private val currentUser get() = try {
+        FirebaseAuth.getInstance().currentUser ?: auth?.currentUser
+    } catch (_: Exception) {
+        auth?.currentUser
+    }
 
     private fun requireDb(): FirebaseFirestore {
         return db ?: throw IllegalStateException("Firestore is not available.")
@@ -322,7 +332,21 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
 
     private suspend fun getDocumentServerFirst(docRef: DocumentReference): DocumentSnapshot {
         return try {
-            docRef.get(Source.SERVER).await()
+            withTimeout(12_000L) {
+                docRef.get(Source.SERVER).await()
+            }
+        } catch (e: TimeoutCancellationException) {
+            try {
+                withTimeout(4_000L) {
+                    docRef.get().await()
+                }
+            } catch (cacheTimeout: TimeoutCancellationException) {
+                throw IllegalStateException("Cloud request timed out. Please check your internet connection.")
+            } catch (cacheCancel: CancellationException) {
+                throw cacheCancel
+            } catch (_: Exception) {
+                throw IllegalStateException("Cloud request timed out. Please check your internet connection.")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseFirestoreException) {
@@ -332,7 +356,11 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
                 FirebaseFirestoreException.Code.ABORTED,
                 FirebaseFirestoreException.Code.INTERNAL -> {
                     try {
-                        docRef.get().await()
+                        withTimeout(4_000L) {
+                            docRef.get().await()
+                        }
+                    } catch (cacheErr: TimeoutCancellationException) {
+                        throw e
                     } catch (cacheErr: CancellationException) {
                         throw cacheErr
                     } catch (_: Exception) {
@@ -460,7 +488,9 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
                     "uploadedAt" to FieldValue.serverTimestamp(),
                     "uploadedAtMillis" to now
                 )
-                manifestRef.set(payload).await()
+                withTimeout(20_000L) {
+                    manifestRef.set(payload).await()
+                }
                 cleanupStaleBackupChunks(backupsCol, startIndex = 0, previousChunkCount = previousChunkCount)
             } else {
                 val chunks = compressedBase64.chunked(CHUNK_SIZE_CHARS)
@@ -481,7 +511,9 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
                         "data" to chunkData,
                         "uploadedAt" to FieldValue.serverTimestamp()
                     )
-                    backupsCol.document("$BACKUP_CHUNK_PREFIX$index").set(chunkPayload).await()
+                    withTimeout(20_000L) {
+                        backupsCol.document("$BACKUP_CHUNK_PREFIX$index").set(chunkPayload).await()
+                    }
                 }
 
                 val manifestPayload = hashMapOf<String, Any>(
@@ -504,7 +536,9 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
                     "uploadedAt" to FieldValue.serverTimestamp(),
                     "uploadedAtMillis" to now
                 )
-                manifestRef.set(manifestPayload).await()
+                withTimeout(20_000L) {
+                    manifestRef.set(manifestPayload).await()
+                }
                 cleanupStaleBackupChunks(backupsCol, startIndex = chunks.size, previousChunkCount = previousChunkCount)
             }
 

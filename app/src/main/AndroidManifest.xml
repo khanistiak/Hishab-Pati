@@ -37,6 +37,28 @@
         <receiver
             android:name="com.example.data.notification.NotificationDismissReceiver"
             android:exported="false" />
+        <receiver
+            android:name="com.example.widget.FinanceHomeWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_finance_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/finance_widget_info" />
+        </receiver>
+        <receiver
+            android:name="com.example.widget.FinanceCompactWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_compact_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/finance_compact_widget_info" />
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true"

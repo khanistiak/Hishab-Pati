@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="236dp"
+    android:height="122dp"
+    android:viewportWidth="236"
+    android:viewportHeight="122">
+    <!-- Delicate line-only geometric illustrations of birds, tree, and flower motifs (no solid fills, no circles/rings) -->
+
+    <!-- Subtle angular horizon ridge grounding the botanical scene -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M74,121 L112,116 L154,121 L196,116 L235,121"
+        android:strokeAlpha="0.11"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.75" />
+
+    <!-- 1. Geometric Tulip Flower & Branching Bud (Mid-Right, x = 96) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M96,120 L96,53"
+        android:strokeAlpha="0.18"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="0.9" />
+
+    <!-- Stacked symmetrical angular tulip leaves -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M96,105 L85,97 L88,90 L96,96 M96,105 L107,97 L104,90 L96,96 M96,86 L87,79 L90,72 L96,78 M96,86 L105,79 L102,72 L96,78"
+        android:strokeAlpha="0.16"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.8" />
+
+    <!-- Geometric tulip cup & pointed twin petals -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M87,42 L96,53 L105,42 M87,42 L87,28 L96,39 L105,28 L105,42 M96,39 L96,53"
+        android:strokeAlpha="0.21"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.9" />
+
+    <!-- Angled side branch & geometric tulip bud -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M96,68 L113,56 M109,49 L113,56 L120,53 M109,49 L114,41 L117,48 L124,44 L120,53"
+        android:strokeAlpha="0.17"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.8" />
+
+    <!-- 2. Stylized Geometric Tree (Center-Right, x = 148) -->
+    <!-- Trunk and forked boughs -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M148,120 L148,70 M148,92 L133,77 M148,83 L163,68"
+        android:strokeAlpha="0.19"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.95" />
+
+    <!-- Paired angular leaves at lower trunk -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M148,109 L138,102 L141,96 L148,101 M148,109 L158,102 L155,96 L148,101"
+        android:strokeAlpha="0.16"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.8" />
+
+    <!-- Layered geometric diamond/chevron tree canopy foliage (line-only, zero circles) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M148,70 L135,55 L148,35 L161,55 Z M141,56 L148,44 L155,56"
+        android:strokeAlpha="0.20"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.85" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M133,77 L120,68 L127,56 L140,65 Z M133,77 L127,56"
+        android:strokeAlpha="0.17"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M163,68 L176,59 L169,47 L156,56 Z M163,68 L169,47"
+        android:strokeAlpha="0.17"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.8" />
+
+    <!-- 3. 8-Petal Geometric Star Flower (Right, x = 202) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M202,120 L202,75 M202,104 L190,96 L193,89 L202,95 M202,104 L214,96 L211,89 L202,95"
+        android:strokeAlpha="0.18"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.85" />
+
+    <!-- 4 cardinal angular diamond petals -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M202,48 L206.5,39 L202,28 L197.5,39 Z M202,58 L206.5,67 L202,78 L197.5,67 Z M197,53 L188,48.5 L177,53 L188,57.5 Z M207,53 L216,48.5 L227,53 L216,57.5 Z"
+        android:strokeAlpha="0.21"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.85" />
+
+    <!-- 4 diagonal angular diamond petals (45 deg) -->
+    <group
+        android:pivotX="202"
+        android:pivotY="53"
+        android:rotation="45">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M202,48 L206,39.5 L202,30 L198,39.5 Z M202,58 L206,66.5 L202,76 L198,66.5 Z M197,53 L188.5,49 L179,53 L188.5,57 Z M207,53 L215.5,49 L225,53 L215.5,57 Z"
+            android:strokeAlpha="0.16"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineJoin="round"
+            android:strokeWidth="0.8" />
+    </group>
+
+    <!-- Angular diamond core (no circle) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M202,48 L207,53 L202,58 L197,53 Z"
+        android:strokeAlpha="0.22"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.85" />
+
+    <!-- Far-right slender bud sprout -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M227,120 L227,89 M227,108 L218,101 L220,95 L227,100 M227,89 L232,81 L227,73 L222,81 Z"
+        android:strokeAlpha="0.15"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.8" />
+
+    <!-- 4. Delicate Line-Only Geometric Birds (Top-Center & Top-Right, zero solid fills) -->
+    <!-- Bird 1 (facing right above tulip) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M56,22 L65,14 L76,15 L82,20 L74,26 L61,26 Z M82,19 L87,21 L81,23 M56,21 L49,17 L52,23 L48,26 L56,24 M61,19 L68,16 L74,20 L65,22 Z M76,17.5 L77.5,19 L76,20.5 L74.5,19 Z"
+        android:strokeAlpha="0.18"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.8" />
+
+    <!-- Bird 2 (facing left above tree/star flower) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M192,23 L183,15 L172,16 L166,21 L174,27 L187,27 Z M166,20 L161,22 L167,24 M192,22 L199,18 L196,24 L200,27 L192,25 M187,20 L180,17 L174,21 L183,23 Z M172,18.5 L173.5,20 L172,21.5 L170.5,20 Z"
+        android:strokeAlpha="0.18"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="0.8" />
+</vector>

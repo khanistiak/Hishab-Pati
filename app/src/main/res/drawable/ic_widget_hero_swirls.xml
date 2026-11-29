@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="180dp"
+    android:height="120dp"
+    android:viewportWidth="180"
+    android:viewportHeight="120">
+    <!-- Clip smoothly to the right rounded edge of the 18dp hero card so swirl strokes never bleed out -->
+    <group>
+        <clip-path android:pathData="M0,0 L162,0 Q180,0 180,18 L180,102 Q180,120 162,120 L0,120 Z" />
+
+        <!-- Soft luminous crescent glow anchored on the far right -->
+        <path
+            android:fillAlpha="0.07"
+            android:fillColor="#FFFFFF"
+            android:pathData="M148,-18 A76,76 0 1,0 148,138 A76,76 0 1,0 148,-18 Z" />
+
+        <!-- Outer sweeping curved swirl ribbon -->
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M58,-12 C94,22 92,88 152,126"
+            android:strokeAlpha="0.16"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.4" />
+
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M74,-16 C106,20 104,84 166,122"
+            android:strokeAlpha="0.22"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.3" />
+
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M90,-18 C118,18 118,80 180,116"
+            android:strokeAlpha="0.18"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.2" />
+
+        <!-- Secondary counter-sweeping delicate guilloche swirl curves -->
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M188,12 C136,16 110,56 122,126"
+            android:strokeAlpha="0.20"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.3" />
+
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M188,28 C144,32 124,66 138,128"
+            android:strokeAlpha="0.15"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.2" />
+
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M188,46 C152,50 138,76 154,128"
+            android:strokeAlpha="0.12"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.1" />
+
+        <!-- Delicate concentric decorative arcs on the upper-right -->
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M116,-14 C128,28 154,50 188,54"
+            android:strokeAlpha="0.24"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.35" />
+
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M134,-14 C144,18 162,36 188,38"
+            android:strokeAlpha="0.18"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.15" />
+
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M102,126 C122,86 150,70 188,68"
+            android:strokeAlpha="0.16"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.25" />
+    </group>
+</vector>

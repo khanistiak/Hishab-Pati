@@ -33,4 +33,31 @@ data class TransactionEntity(
             .filter { it.isNotEmpty() }
             .toSet()
     }
+
+    fun displayNotes(): String = stripInternalDebtTags(notes)
+}
+
+private val INTERNAL_DEBT_TAG_REGEX = Regex("\\[debt:[^\\]]*\\]", RegexOption.IGNORE_CASE)
+private val INTERNAL_DEBT_ID_REGEX = Regex("\\[debt:([^\\]]+)\\]", RegexOption.IGNORE_CASE)
+private val HORIZONTAL_WHITESPACE_RUN_REGEX = Regex("[ \\t]{2,}")
+
+fun stripInternalDebtTags(notes: String?): String {
+    if (notes.isNullOrBlank()) return ""
+    return notes
+        .replace(INTERNAL_DEBT_TAG_REGEX, "")
+        .lines()
+        .joinToString("\n") { line ->
+            line.replace(HORIZONTAL_WHITESPACE_RUN_REGEX, " ").trim()
+        }
+        .trim()
+}
+
+fun extractInternalDebtId(notes: String?): String? {
+    if (notes.isNullOrBlank()) return null
+    return INTERNAL_DEBT_ID_REGEX
+        .find(notes)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
 }

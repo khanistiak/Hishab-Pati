@@ -37,17 +37,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.BentoCardDefaults
+import com.example.ui.theme.CardBackgroundLight
 import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.LocalIsDarkTheme
 
 /**
  * Elevated, tactile Bento input card container for the Debt Add Transaction screen.
  *
- * - Light Mode: Luminous frosted-white surface (`White 94%`), `1.dp` specular gradient border,
- *   and soft ambient elevation shadow (`4.dp`, lifting to `6.dp` on focus).
- * - Dark Mode: Sleek tonal `surfaceContainerHigh` Bento card with a `1.dp` top-left glass rim
- *   (`White 12%`) and soft ambient elevation shadow.
- * - Focus / Error Highlight: Smoothly animates a `1.5.dp` border using the active action accent
- *   (emerald `#059669` for inflow / Lent / Received, coral-rose `#DC2626` for outflow / Repay / Borrow).
+ * - Light Mode: Crisp opaque Bento-white surface (`CardBackgroundLight`), `1.dp` Royal Indigo
+ *   subtle border, and ultra-soft ambient elevation shadow (`1.5.dp`, lifting to `2.5.dp` on focus)
+ *   with `clip = false` so no dark clipping or harsh shadow ever bleeds into the card.
+ * - Dark Mode: Sleek tonal `surfaceContainerHigh` Bento card with a `1.dp` top-left glass rim.
+ * - Focus / Error Highlight: Smoothly animates a `1.5.dp` border using the active action accent.
  */
 @Composable
 internal fun DebtBentoInputCard(
@@ -65,7 +67,7 @@ internal fun DebtBentoInputCard(
     trailingContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val cardShape = RoundedCornerShape(18.dp)
     val badgeShape = RoundedCornerShape(11.dp)
 
@@ -83,7 +85,7 @@ internal fun DebtBentoInputCard(
         label = "debt_bento_border_width"
     )
     val shadowElevation by animateDpAsState(
-        targetValue = if (isFocused || isError) 6.dp else 4.dp,
+        targetValue = if (isDark) 0.dp else if (isFocused || isError) 2.5.dp else BentoCardDefaults.DefaultElevation,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "debt_bento_shadow_elevation"
     )
@@ -96,10 +98,10 @@ internal fun DebtBentoInputCard(
     val surfaceColor = if (isDark) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
-        Color.White.copy(alpha = 0.94f)
+        CardBackgroundLight
     }
 
-    val outlineMuted = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    val restingLightBorder = BentoCardDefaults.borderColor(false)
     val borderBrush = if (isDark) {
         Brush.linearGradient(
             colors = listOf(
@@ -111,25 +113,29 @@ internal fun DebtBentoInputCard(
     } else {
         Brush.linearGradient(
             colors = listOf(
-                lerp(Color.White, highlightAccent, highlightProgress),
-                lerp(outlineMuted, highlightAccent.copy(alpha = 0.88f), highlightProgress)
+                lerp(restingLightBorder, highlightAccent, highlightProgress),
+                lerp(restingLightBorder, highlightAccent.copy(alpha = 0.88f), highlightProgress)
             )
         )
     }
 
     val shadowSpotColor = if (isDark) {
-        lerp(Color.Black.copy(alpha = 0.44f), highlightAccent.copy(alpha = 0.24f), highlightProgress)
+        Color.Transparent
     } else {
         lerp(
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-            highlightAccent.copy(alpha = 0.16f),
+            BentoCardDefaults.shadowSpotColor(false),
+            highlightAccent.copy(alpha = 0.14f),
             highlightProgress
         )
     }
     val shadowAmbientColor = if (isDark) {
-        Color.Black.copy(alpha = 0.36f)
+        Color.Transparent
     } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+        lerp(
+            BentoCardDefaults.shadowAmbientColor(false),
+            highlightAccent.copy(alpha = 0.08f),
+            highlightProgress
+        )
     }
 
     val badgeBg = lerp(
@@ -146,12 +152,16 @@ internal fun DebtBentoInputCard(
     var cardModifier = modifier
         .fillMaxWidth()
         .defaultMinSize(minHeight = 64.dp)
-        .shadow(
+    if (!isDark && shadowElevation > 0.dp) {
+        cardModifier = cardModifier.shadow(
             elevation = shadowElevation,
             shape = cardShape,
+            clip = false,
             ambientColor = shadowAmbientColor,
             spotColor = shadowSpotColor
         )
+    }
+    cardModifier = cardModifier
         .clip(cardShape)
         .background(surfaceColor, cardShape)
         .border(width = borderWidth, brush = borderBrush, shape = cardShape)

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AppLanguage
 import com.example.ui.components.TranslucentCard
 import com.example.ui.theme.IncomeGreen
@@ -857,7 +858,8 @@ fun SubcategoryTransactionsDialog(
                                     }
                                 }
 
-                                if (tx.notes.isNotBlank()) {
+                                val displayNotes = stripInternalDebtTags(tx.notes)
+                                if (displayNotes.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
@@ -868,7 +870,7 @@ fun SubcategoryTransactionsDialog(
                                         )
                                         Spacer(modifier = Modifier.width(3.dp))
                                         Text(
-                                            text = tx.notes,
+                                            text = displayNotes,
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 fontSize = 10.sp,
                                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)

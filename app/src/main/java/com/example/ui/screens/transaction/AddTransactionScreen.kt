@@ -132,6 +132,8 @@ import com.example.ui.util.DateFormatter
 import com.example.data.model.AppLanguage
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.SubcategoryEntity
+import com.example.data.local.entity.extractInternalDebtId
+import com.example.data.local.entity.stripInternalDebtTags
 import com.example.ui.screens.settings.AddEditCategoryPanel
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -156,8 +158,9 @@ fun AddTransactionScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val txToEdit by viewModel.transactionToEdit.collectAsState()
-    val initialType by viewModel.newTransactionInitialType.collectAsState()
+    val rawTxToEdit by viewModel.transactionToEdit.collectAsState()
+    val rawInitialType by viewModel.newTransactionInitialType.collectAsState()
+    val rawPreselectedAccId by viewModel.preselectedAccountIdForNewTx.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val subcategories by viewModel.subcategories.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
@@ -168,6 +171,33 @@ fun AddTransactionScreen(
     val extendedSettings by viewModel.extendedSettings.collectAsState()
     val categorySortTypes by viewModel.categorySortTypes.collectAsState()
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
+
+    var isExiting by remember { mutableStateOf(false) }
+    var stickyTxToEdit by remember { mutableStateOf(rawTxToEdit) }
+    var stickyInitialType by remember { mutableStateOf(rawInitialType) }
+    var stickyPreselectedAccId by remember { mutableStateOf(rawPreselectedAccId) }
+
+    if (currentSubScreen == SubScreen.ADD_EDIT_TRANSACTION && !isExiting) {
+        if (rawTxToEdit != null) {
+            stickyTxToEdit = rawTxToEdit
+        }
+        stickyInitialType = rawInitialType
+        if (rawPreselectedAccId != null) {
+            stickyPreselectedAccId = rawPreselectedAccId
+        }
+    }
+
+    val txToEdit = rawTxToEdit ?: stickyTxToEdit
+    val initialType = if (currentSubScreen == SubScreen.ADD_EDIT_TRANSACTION && !isExiting) {
+        rawInitialType
+    } else {
+        stickyInitialType
+    }
+    val preselectedAccId = rawPreselectedAccId ?: stickyPreselectedAccId
+
+    val linkedDebtId = remember(txToEdit) {
+        txToEdit?.debtId?.takeIf { it.isNotBlank() } ?: extractInternalDebtId(txToEdit?.notes)
+    }
 
     val effectiveAccounts = remember(accounts, optimisticAccounts) {
         val existingIds = accounts.map { it.id }.toSet()
@@ -276,7 +306,6 @@ fun AddTransactionScreen(
         }
     }
 
-    val preselectedAccId = viewModel.preselectedAccountIdForNewTx.collectAsState().value
     val resolvedDefaultWallet = remember(effectiveAccounts, extendedSettings.defaultWalletId) {
         com.example.data.local.UserSettingsPreferences.resolveDefaultWallet(effectiveAccounts, extendedSettings.defaultWalletId)
     }
@@ -332,7 +361,7 @@ fun AddTransactionScreen(
     }
 
     var notes by remember(txToEdit) {
-        mutableStateOf(activeDraft?.notes ?: txToEdit?.notes ?: "")
+        mutableStateOf(stripInternalDebtTags(activeDraft?.notes ?: txToEdit?.notes))
     }
 
     var excludeFromBudgets by remember(txToEdit) {
@@ -433,7 +462,9 @@ fun AddTransactionScreen(
         excludeFromBudgets,
         assignedBudgetIds
     ) {
-        viewModel.updateTransactionDraft(currentDraftSnapshot())
+        if (!isExiting && currentSubScreen == SubScreen.ADD_EDIT_TRANSACTION) {
+            viewModel.updateTransactionDraft(currentDraftSnapshot())
+        }
     }
 
     val titleInteractionSource = remember { MutableInteractionSource() }
@@ -665,8 +696,19 @@ fun AddTransactionScreen(
     val isShowingAddAccountPage = currentSubScreen == SubScreen.EDIT_ACCOUNT ||
         currentSubScreen == SubScreen.ADJUST_BALANCE
 
+    val triggerExitBack: () -> Unit = {
+        if (!isExiting) {
+            isExiting = true
+            isCalculatorVisible = false
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            viewModel.clearTransactionDraft()
+            onBack()
+        }
+    }
+
     // Intercept back button to dismiss Add Account page, Add Category page, or calculator if visible
-    BackHandler(enabled = currentSubScreen == SubScreen.ADD_EDIT_TRANSACTION || isShowingAddAccountPage) {
+    BackHandler(enabled = (currentSubScreen == SubScreen.ADD_EDIT_TRANSACTION || isShowingAddAccountPage) && !isExiting) {
         when {
             isShowingAddAccountPage -> {
                 viewModel.closeSubScreen()
@@ -679,8 +721,7 @@ fun AddTransactionScreen(
                 isCalculatorVisible = false
             }
             else -> {
-                viewModel.clearTransactionDraft()
-                onBack()
+                triggerExitBack()
             }
         }
     }
@@ -765,11 +806,13 @@ fun AddTransactionScreen(
             }
         )
     } else {
+        val isBackdropActive = !isExiting && currentSubScreen == SubScreen.ADD_EDIT_TRANSACTION
         val glassLayout = rememberScrollAwareGlassLayout(
             scrollState = scrollState,
             defaultHeaderHeight = 56.dp,
             extraTopGap = 4.dp,
-            bottomNavClearance = 24.dp
+            bottomNavClearance = 24.dp,
+            isActive = isBackdropActive
         )
         val headerPillBg = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.72f else 0.78f)
         val headerPillBorder = BorderStroke(
@@ -795,7 +838,8 @@ fun AddTransactionScreen(
                     .fillMaxSize()
                     .recordFrostedBackdrop(
                         backdropState = glassLayout.backdropState,
-                        contentLayer = glassLayout.contentGraphicsLayer
+                        contentLayer = glassLayout.contentGraphicsLayer,
+                        isActive = isBackdropActive
                     )
                     .verticalScroll(scrollState)
                     .clickable(
@@ -1424,7 +1468,7 @@ fun AddTransactionScreen(
 
                 // 9. Save Button
                 val finalAmountToSave = if (liveEvaluatedAmount > 0) liveEvaluatedAmount else CalculatorEvaluator.evaluate(expression)
-                val isDebtLinked = !txToEdit?.debtId.isNullOrBlank()
+                val isDebtLinked = !linkedDebtId.isNullOrBlank()
                 val isValidAccountSelection = if (selectedType == TransactionType.TRANSFER) {
                     selectedAccountId.isNotBlank() && selectedToAccountId.isNotBlank() && selectedAccountId != selectedToAccountId
                 } else {
@@ -1434,6 +1478,8 @@ fun AddTransactionScreen(
 
                 Button(
                     onClick = {
+                        if (isExiting) return@Button
+                        isExiting = true
                         isCalculatorVisible = false
                         focusManager.clearFocus()
                         keyboardController?.hide()
@@ -1452,7 +1498,7 @@ fun AddTransactionScreen(
                             toAccountId = if (selectedType == TransactionType.TRANSFER) selectedToAccountId else null,
                             timestamp = selectedDateTimestamp,
                             notes = notes,
-                            debtId = txToEdit?.debtId,
+                            debtId = linkedDebtId,
                             excludeFromBudgets = if (selectedType == TransactionType.EXPENSE) excludeFromBudgets else false,
                             assignedBudgetIds = if (selectedType == TransactionType.EXPENSE && !excludeFromBudgets) assignedBudgetIds else emptySet()
                         )
@@ -1527,10 +1573,7 @@ fun AddTransactionScreen(
                         modifier = Modifier
                             .size(38.dp)
                             .testTag("btn_close_transaction"),
-                        onClick = {
-                            viewModel.clearTransactionDraft()
-                            onBack()
-                        }
+                        onClick = triggerExitBack
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -1832,8 +1875,13 @@ fun AddTransactionScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        if (isExiting) return@Button
+                        isExiting = true
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
                         viewModel.deleteTransaction(currentTx.id)
                         showDeleteConfirm = false
+                        viewModel.clearTransactionDraft()
                         onBack()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed)
@@ -1988,6 +2036,7 @@ fun AddTransactionScreen(
                     toAccountId = null,
                     timestamp = confirmedDraft.dateMillis ?: selectedDateTimestamp,
                     notes = confirmedDraft.notes,
+                    debtId = linkedDebtId,
                     excludeFromBudgets = excludeFromBudgets,
                     assignedBudgetIds = if (!excludeFromBudgets) assignedBudgetIds else emptySet()
                 )
@@ -1996,6 +2045,9 @@ fun AddTransactionScreen(
                 } else {
                     "Expense saved from receipt"
                 }
+                isExiting = true
+                focusManager.clearFocus()
+                keyboardController?.hide()
                 onBack()
             },
             onDismiss = {
@@ -2086,6 +2138,9 @@ fun AddTransactionScreen(
             },
             onSavedTransaction = {
                 showVoiceDialog = false
+                isExiting = true
+                focusManager.clearFocus()
+                keyboardController?.hide()
                 onBack()
             }
         )

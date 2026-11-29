@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="128dp"
+    android:viewportWidth="320"
+    android:viewportHeight="128">
+    <!-- Clean, sparse layered circular background shapes & soft Royal Indigo glows (zero line art) -->
+
+    <!-- Soft deep Royal Indigo circular depth shadow (bottom-right) -->
+    <path android:pathData="M244,116 m-80,0 a80,80 0 1,0 160,0 a80,80 0 1,0 -160,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="244"
+                android:centerY="116"
+                android:endColor="#001E1B4B"
+                android:gradientRadius="80"
+                android:startColor="#241E1B4B"
+                android:type="radial" />
+        </aapt:attr>
+    </path>
+
+    <!-- Extra subtle luminous glow (upper-left) for gentle left-to-right balance -->
+    <path android:pathData="M48,18 m-68,0 a68,68 0 1,0 136,0 a68,68 0 1,0 -136,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="48"
+                android:centerY="18"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="68"
+                android:startColor="#16FFFFFF"
+                android:type="radial" />
+        </aapt:attr>
+    </path>
+
+    <!-- Soft luminous curved glow anchored top-right -->
+    <path android:pathData="M286,18 m-82,0 a82,82 0 1,0 164,0 a82,82 0 1,0 -164,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="286"
+                android:centerY="18"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="82"
+                android:startColor="#2CFFFFFF"
+                android:type="radial" />
+        </aapt:attr>
+    </path>
+
+    <!-- Sparse, refined translucent circular discs -->
+    <path
+        android:fillAlpha="0.085"
+        android:fillColor="#FFFFFF"
+        android:pathData="M280,22 m-58,0 a58,58 0 1,0 116,0 a58,58 0 1,0 -116,0" />
+    <path
+        android:fillAlpha="0.065"
+        android:fillColor="#E0E7FF"
+        android:pathData="M254,114 m-66,0 a66,66 0 1,0 132,0 a66,66 0 1,0 -132,0" />
+    <path
+        android:fillAlpha="0.055"
+        android:fillColor="#FFFFFF"
+        android:pathData="M208,74 m-42,0 a42,42 0 1,0 84,0 a42,42 0 1,0 -84,0" />
+    <path
+        android:fillAlpha="0.045"
+        android:fillColor="#E0E7FF"
+        android:pathData="M128,94 m-44,0 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0" />
+    <path
+        android:fillAlpha="0.05"
+        android:fillColor="#E0E7FF"
+        android:pathData="M34,118 m-48,0 a48,48 0 1,0 96,0 a48,48 0 1,0 -96,0" />
+</vector>

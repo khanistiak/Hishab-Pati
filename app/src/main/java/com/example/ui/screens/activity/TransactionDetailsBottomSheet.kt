@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
@@ -511,7 +512,8 @@ fun TransactionDetailsSheetContent(
         }
 
         // 5. Smart Note Card — ONLY rendered when a note actually exists, with minHeight removed
-        if (transaction.notes.isNotBlank()) {
+        val displayNotes = remember(transaction.notes) { stripInternalDebtTags(transaction.notes) }
+        if (displayNotes.isNotBlank()) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = cardSurfaceColor,
@@ -555,7 +557,7 @@ fun TransactionDetailsSheetContent(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = transaction.notes,
+                        text = displayNotes,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 14.sp,
                             lineHeight = 19.sp,

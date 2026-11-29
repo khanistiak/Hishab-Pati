@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -278,6 +279,7 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
     val homeCustomization by viewModel.homeCustomization.collectAsState()
+    val widgetSettings by viewModel.widgetSettings.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val restoreUiState by viewModel.restoreUiState.collectAsState()
     val updateState by viewModel.updateState.collectAsState()
@@ -750,6 +752,31 @@ fun SettingsScreen(
                             showCustomizeHomeSheet = true
                         },
                         testTag = "settings_row_customize_home"
+                    )
+
+                    SettingsRowDivider(isDark = isDark)
+
+                    val widgetBalanceLabel = remember(accounts, widgetSettings, isBangla) {
+                        val wallet = com.example.widget.WidgetSettingsStore.resolveSelectedWallet(
+                            accounts = accounts,
+                            settings = widgetSettings
+                        )
+                        if (wallet != null && wallet.name.isNotBlank()) {
+                            wallet.name.trim()
+                        } else {
+                            if (isBangla) "মোট ব্যালেন্স" else "Total Balance"
+                        }
+                    }
+                    SettingsClickableRow(
+                        icon = Icons.Default.Widgets,
+                        iconColor = Color(0xFF0EA5E9),
+                        title = if (isBangla) "উইজেট সেটিং" else "Widget Setting",
+                        value = widgetBalanceLabel,
+                        onClick = {
+                            AppHaptics.performTap(view, hapticsEnabled)
+                            viewModel.openSubScreen(SubScreen.WIDGET_SETTINGS)
+                        },
+                        testTag = "settings_row_widget_setting"
                     )
 
                     SettingsRowDivider(isDark = isDark)

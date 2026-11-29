@@ -3,6 +3,7 @@ package com.example.ui.screens.plan
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Wallet
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.EditNote
@@ -70,6 +73,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -80,17 +89,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.UserSettingsPreferences
 import com.example.data.local.entity.AccountEntity
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.DebtType
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.HishabPatiDatePickerDialog
 import com.example.ui.components.TranslucentCard
-import com.example.ui.theme.CardBackgroundDark
+import com.example.ui.screens.home.resolveAccountCardColor
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -165,10 +177,11 @@ fun AddDebtTransactionScreen(
     val txType by viewModel.debtTransactionType.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBn = language == AppLanguage.BANGLA
     val currencySymbol = settings?.currencySymbol ?: "৳"
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
 
     val liveDebt = selectedDebt ?: fallbackSelectedDebt
     var lastKnownDebt by remember { mutableStateOf(liveDebt) }
@@ -268,20 +281,54 @@ fun AddDebtTransactionScreen(
     var isAmountFocused by remember { mutableStateOf(false) }
     var isNameFocused by remember { mutableStateOf(false) }
     var isNotesFocused by remember { mutableStateOf(false) }
+    val visibleAccounts = remember(accounts) {
+        accounts.filter { !it.isHidden }.ifEmpty { accounts }
+    }
+    val resolvedDefaultWallet = remember(visibleAccounts, extendedSettings.defaultWalletId) {
+        UserSettingsPreferences.resolveDefaultWallet(visibleAccounts, extendedSettings.defaultWalletId)
+            ?: visibleAccounts.firstOrNull()
+    }
+    var userManuallyChangedWallet by remember(debt.id, txType) { mutableStateOf(false) }
     var selectedAccount by remember(debt.id, txType) {
-        val initialAcc = if (!isInterestTx && debt.bindToWallet && debt.accountId.isNotBlank()) {
-            accounts.firstOrNull { it.id == debt.accountId }
-        } else {
+        val initialAcc = if (isInterestTx) {
             null
+        } else if (debt.bindToWallet && debt.accountId.isNotBlank()) {
+            visibleAccounts.firstOrNull { it.id == debt.accountId }
+                ?: accounts.firstOrNull { it.id == debt.accountId }
+                ?: resolvedDefaultWallet
+        } else {
+            resolvedDefaultWallet
         }
         mutableStateOf<AccountEntity?>(initialAcc)
     }
+
+    LaunchedEffect(visibleAccounts, resolvedDefaultWallet?.id, isInterestTx, debt.id, txType) {
+        if (isInterestTx) return@LaunchedEffect
+        val boundAcc = if (debt.bindToWallet && debt.accountId.isNotBlank()) {
+            visibleAccounts.firstOrNull { it.id == debt.accountId }
+                ?: accounts.firstOrNull { it.id == debt.accountId }
+        } else {
+            null
+        }
+        val targetDefault = boundAcc ?: resolvedDefaultWallet
+        val currentSelected = selectedAccount
+        val currentStillExists = currentSelected != null && accounts.any { it.id == currentSelected.id }
+        if (!userManuallyChangedWallet) {
+            if (currentSelected == null || !currentStillExists) {
+                selectedAccount = targetDefault
+            }
+        } else if (currentSelected != null && !currentStillExists) {
+            selectedAccount = targetDefault
+        }
+    }
+
     var notesInput by remember(debt.id, txType) { mutableStateOf("") }
     val tagsInput by remember(debt.id, txType) { mutableStateOf("") }
 
     val amountFocusRequester = remember { FocusRequester() }
     val nameFocusRequester = remember { FocusRequester() }
     val notesFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
     val listState = viewModel.rememberScreenLazyListState(
@@ -296,35 +343,46 @@ fun AddDebtTransactionScreen(
     val paidPct = if (displayTotal > 0) ((debt.paidAmount / displayTotal) * 100).toInt().coerceIn(0, 100) else 0
     val parsedAmount = amountInput.toDoubleOrNull() ?: 0.0
 
-    val cardBg = if (isDark) CardBackgroundDark else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-    val cardBorder = if (isDark) Color.White.copy(alpha = 0.09f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    val cardBg = BentoCardDefaults.containerColor(isDark)
     val debtColor = try {
         Color(android.graphics.Color.parseColor(debt.colorHex))
     } catch (_: Exception) {
         MaterialTheme.colorScheme.primary
     }
 
+    var isSubmitting by remember(debt.id, txType) { mutableStateOf(false) }
+
+    val completeAmountEntry: () -> Unit = {
+        isAmountFocused = false
+        runCatching { focusManager.clearFocus() }
+        keyboardController?.hide()
+    }
+
     val submitTransaction: () -> Unit = {
-        val amt = amountInput.toDoubleOrNull() ?: 0.0
-        if (amt > 0.0) {
-            amountError = null
-            keyboardController?.hide()
-            viewModel.saveDebtTransaction(
-                debt = debt,
-                type = selectedTxType,
-                amount = amt,
-                account = if (isInterestTx) null else selectedAccount,
-                notes = notesInput,
-                tags = tagsInput,
-                customTitle = transactionName.ifBlank { defaultTxName },
-                timestamp = selectedDateMillis
-            )
-        } else {
-            amountError = AppStrings.t("invalid_amount_error", language)
-            coroutineScope.launch {
-                listState.animateScrollToItem(1)
-                runCatching { amountFocusRequester.requestFocus() }
-                keyboardController?.show()
+        if (!isSubmitting) {
+            val amt = amountInput.toDoubleOrNull() ?: 0.0
+            if (amt > 0.0) {
+                isSubmitting = true
+                amountError = null
+                runCatching { focusManager.clearFocus() }
+                keyboardController?.hide()
+                viewModel.saveDebtTransaction(
+                    debt = debt,
+                    type = selectedTxType,
+                    amount = amt,
+                    account = if (isInterestTx) null else selectedAccount,
+                    notes = notesInput,
+                    tags = tagsInput,
+                    customTitle = transactionName.ifBlank { defaultTxName },
+                    timestamp = selectedDateMillis
+                )
+            } else {
+                amountError = AppStrings.t("invalid_amount_error", language)
+                coroutineScope.launch {
+                    listState.animateScrollToItem(1)
+                    runCatching { amountFocusRequester.requestFocus() }
+                    keyboardController?.show()
+                }
             }
         }
     }
@@ -347,6 +405,7 @@ fun AddDebtTransactionScreen(
                         .size(42.dp)
                         .testTag("debt_tx_back_button"),
                     onClick = {
+                        runCatching { focusManager.clearFocus() }
                         keyboardController?.hide()
                         onBack()
                     }
@@ -549,7 +608,7 @@ fun AddDebtTransactionScreen(
                     iconContentDescription = AppStrings.t("amount", language),
                     testTag = "debt_tx_amount_card",
                     onClick = {
-                        amountFocusRequester.requestFocus()
+                        runCatching { amountFocusRequester.requestFocus() }
                         keyboardController?.show()
                     }
                 ) {
@@ -621,12 +680,22 @@ fun AddDebtTransactionScreen(
                                 imeAction = ImeAction.Done
                             ),
                             keyboardActions = KeyboardActions(
-                                onDone = { submitTransaction() }
+                                onDone = { completeAmountEntry() }
                             ),
                             modifier = Modifier
                                 .weight(1f)
                                 .focusRequester(amountFocusRequester)
                                 .onFocusChanged { isAmountFocused = it.isFocused }
+                                .onPreviewKeyEvent { keyEvent ->
+                                    if (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) {
+                                        if (keyEvent.type == KeyEventType.KeyUp) {
+                                            completeAmountEntry()
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
                                 .testTag("debt_tx_amount_input"),
                             decorationBox = { innerTextField ->
                                 Box(
@@ -794,7 +863,7 @@ fun AddDebtTransactionScreen(
                     iconContentDescription = AppStrings.t("name", language),
                     testTag = "debt_tx_name_card",
                     onClick = {
-                        nameFocusRequester.requestFocus()
+                        runCatching { nameFocusRequester.requestFocus() }
                         keyboardController?.show()
                     }
                 ) {
@@ -820,7 +889,14 @@ fun AddDebtTransactionScreen(
                         cursorBrush = SolidColor(actionAccentColor),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Next
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                isNameFocused = false
+                                runCatching { focusManager.clearFocus() }
+                                keyboardController?.hide()
+                            }
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -849,7 +925,7 @@ fun AddDebtTransactionScreen(
             }
 
             // Wallet Section (for cash/bank transactions; hidden for Interest)
-            if (!isInterestTx && accounts.isNotEmpty()) {
+            if (!isInterestTx && visibleAccounts.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
@@ -861,28 +937,49 @@ fun AddDebtTransactionScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
                     ) {
-                        items(accounts, key = { it.id }) { acc ->
+                        items(visibleAccounts, key = { it.id }) { acc ->
                             val isSelected = selectedAccount?.id == acc.id
-                            val selectedTileBg = if (acc.name.contains("Cash", ignoreCase = true)) {
-                                IncomeGreen.copy(alpha = if (isDark) 0.22f else 0.16f)
-                            } else {
-                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
+                            val rawWalletColor = remember(acc.id, acc.colorHex, acc.type, acc.institution, acc.name) {
+                                resolveAccountCardColor(acc)
                             }
+                            val walletAccent = remember(rawWalletColor, isDark) {
+                                if (isDark && rawWalletColor.luminance() < 0.25f) {
+                                    lerp(rawWalletColor, Color.White, 0.45f)
+                                } else {
+                                    rawWalletColor
+                                }
+                            }
+                            val tileSurface = if (isSelected) {
+                                lerp(cardBg, walletAccent, if (isDark) 0.20f else 0.11f)
+                            } else {
+                                lerp(cardBg, walletAccent, if (isDark) 0.06f else 0.03f)
+                            }
+                            val tileBorderColor = if (isSelected) {
+                                walletAccent
+                            } else {
+                                walletAccent.copy(alpha = if (isDark) 0.30f else 0.24f)
+                            }
+                            val tileShape = RoundedCornerShape(16.dp)
+                            val badgeShape = RoundedCornerShape(10.dp)
+
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) selectedTileBg else cardBg,
+                                shape = tileShape,
+                                color = tileSurface,
                                 border = BorderStroke(
-                                    if (isSelected) 1.5.dp else 1.dp,
-                                    if (isSelected) MaterialTheme.colorScheme.primary else cardBorder
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = tileBorderColor
                                 ),
+                                shadowElevation = 0.dp,
                                 modifier = Modifier
-                                    .width(180.dp)
+                                    .width(184.dp)
                                     .height(72.dp)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(tileShape)
                                     .clickable {
-                                        selectedAccount = if (isSelected) null else acc
+                                        userManuallyChangedWallet = true
+                                        selectedAccount = acc
                                     }
                                     .testTag("debt_tx_wallet_${acc.id}")
                             ) {
@@ -892,18 +989,33 @@ fun AddDebtTransactionScreen(
                                         .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = when (acc.type) {
-                                            AccountType.CREDIT_CARD -> Icons.Default.CreditCard
-                                            AccountType.BANK -> Icons.Default.AccountBalance
-                                            else -> Icons.Default.Wallet
-                                        },
-                                        contentDescription = acc.name,
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(badgeShape)
+                                            .background(walletAccent.copy(alpha = if (isDark) 0.24f else 0.14f))
+                                            .border(
+                                                width = 0.75.dp,
+                                                color = walletAccent.copy(alpha = if (isDark) 0.34f else 0.28f),
+                                                shape = badgeShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = when (acc.type) {
+                                                AccountType.CREDIT_CARD -> Icons.Default.CreditCard
+                                                AccountType.BANK -> Icons.Default.AccountBalance
+                                                AccountType.CASH -> Icons.Default.Payments
+                                                AccountType.MFS -> Icons.Default.PhoneAndroid
+                                                else -> Icons.Default.Wallet
+                                            },
+                                            contentDescription = acc.name,
+                                            tint = walletAccent,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = acc.name,
                                             fontWeight = FontWeight.Bold,
@@ -915,9 +1027,29 @@ fun AddDebtTransactionScreen(
                                         Text(
                                             text = CurrencyFormatter.format(acc.balance, currencySymbol, language = language),
                                             fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (acc.balance >= 0) IncomeGreen else ExpenseRed,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                    }
+                                    if (isSelected) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(walletAccent),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -939,7 +1071,7 @@ fun AddDebtTransactionScreen(
                     iconContentDescription = AppStrings.t("other_notes", language),
                     testTag = "debt_tx_notes_card",
                     onClick = {
-                        notesFocusRequester.requestFocus()
+                        runCatching { notesFocusRequester.requestFocus() }
                         keyboardController?.show()
                     }
                 ) {
@@ -966,7 +1098,11 @@ fun AddDebtTransactionScreen(
                             imeAction = ImeAction.Done
                         ),
                         keyboardActions = KeyboardActions(
-                            onDone = { keyboardController?.hide() }
+                            onDone = {
+                                isNotesFocused = false
+                                runCatching { focusManager.clearFocus() }
+                                keyboardController?.hide()
+                            }
                         ),
                         modifier = Modifier
                             .fillMaxWidth()

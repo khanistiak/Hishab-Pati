@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#40FFFFFF">
+    <item android:id="@android:id/mask">
+        <shape android:shape="oval">
+            <solid android:color="#FFFFFF" />
+        </shape>
+    </item>
+    <item>
+        <layer-list>
+            <!-- Layer 1: Dense frosted Royal Indigo core body (zero bleed-through) -->
+            <item>
+                <shape android:shape="oval">
+                    <gradient
+                        android:angle="270"
+                        android:centerColor="#ED4640E8"
+                        android:endColor="#F2332CC4"
+                        android:startColor="#E85651F5"
+                        android:type="linear" />
+                </shape>
+            </item>
+
+            <!-- Layer 2: Frosted liquid-glass satin sheen & subtle bottom depth -->
+            <item>
+                <shape android:shape="oval">
+                    <gradient
+                        android:angle="270"
+                        android:centerColor="#2EE0E7FF"
+                        android:endColor="#381E1B4B"
+                        android:startColor="#61FFFFFF"
+                        android:type="linear" />
+                </shape>
+            </item>
+
+            <!-- Layer 3: Upper-left frosted glass catchlight + crisp luminous rim -->
+            <item>
+                <shape android:shape="oval">
+                    <gradient
+                        android:centerX="0.32"
+                        android:centerY="0.24"
+                        android:endColor="#00FFFFFF"
+                        android:gradientRadius="20dp"
+                        android:startColor="#42FFFFFF"
+                        android:type="radial" />
+                    <stroke
+                        android:width="1.15dp"
+                        android:color="#B8FFFFFF" />
+                </shape>
+            </item>
+
+            <!-- Layer 4: Delicate inner catchlight ring -->
+            <item
+                android:bottom="1.1dp"
+                android:left="1.1dp"
+                android:right="1.1dp"
+                android:top="1.1dp">
+                <shape android:shape="oval">
+                    <solid android:color="@android:color/transparent" />
+                    <stroke
+                        android:width="0.6dp"
+                        android:color="#40FFFFFF" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="160dp"
+    android:height="160dp"
+    android:viewportWidth="160"
+    android:viewportHeight="160">
+    <!-- Full-card deep layered circular background shapes & subtle curved glow layers (zero line art) -->
+
+    <!-- Upper-left deep Royal Indigo orb -->
+    <path android:pathData="M24,24 m-76,0 a76,76 0 1,0 152,0 a76,76 0 1,0 -152,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="24"
+                android:centerY="24"
+                android:centerColor="#0E312E81"
+                android:endColor="#001E1B4B"
+                android:gradientRadius="76"
+                android:startColor="#241E1B4B"
+                android:type="radial" />
+        </aapt:attr>
+    </path>
+
+    <!-- Soft deep Royal Indigo circular corner depth shadow -->
+    <path android:pathData="M138,144 m-84,0 a84,84 0 1,0 168,0 a84,84 0 1,0 -168,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="138"
+                android:centerY="144"
+                android:centerColor="#12312E81"
+                android:endColor="#001E1B4B"
+                android:gradientRadius="84"
+                android:startColor="#2E1E1B4B"
+                android:type="radial" />
+        </aapt:attr>
+    </path>
+
+    <!-- Bottom-left & center indigo depth discs -->
+    <path
+        android:fillAlpha="0.15"
+        android:fillColor="#312E81"
+        android:pathData="M34,144 m-72,0 a72,72 0 1,0 144,0 a72,72 0 1,0 -144,0" />
+    <path
+        android:fillAlpha="0.11"
+        android:fillColor="#3730A3"
+        android:pathData="M84,58 m-62,0 a62,62 0 1,0 124,0 a62,62 0 1,0 -124,0" />
+
+    <!-- Luminous upper-right curved glow orb -->
+    <path android:pathData="M144,18 m-88,0 a88,88 0 1,0 176,0 a88,88 0 1,0 -176,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="144"
+                android:centerY="18"
+                android:centerColor="#0AE0E7FF"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="88"
+                android:startColor="#26FFFFFF"
+                android:type="radial" />
+        </aapt:attr>
+    </path>
+
+    <!-- Layered translucent circular discs -->
+    <path
+        android:fillAlpha="0.085"
+        android:fillColor="#FFFFFF"
+        android:pathData="M142,26 m-70,0 a70,70 0 1,0 140,0 a70,70 0 1,0 -140,0" />
+    <path
+        android:fillAlpha="0.075"
+        android:fillColor="#EDE9FE"
+        android:pathData="M116,104 m-54,0 a54,54 0 1,0 108,0 a54,54 0 1,0 -108,0" />
+    <path
+        android:fillAlpha="0.065"
+        android:fillColor="#DDD6FE"
+        android:pathData="M146,116 m-42,0 a42,42 0 1,0 84,0 a42,42 0 1,0 -84,0" />
+    <path
+        android:fillAlpha="0.065"
+        android:fillColor="#C7D2FE"
+        android:pathData="M18,148 m-46,0 a46,46 0 1,0 92,0 a46,46 0 1,0 -92,0" />
+</vector>

@@ -15,4 +15,20 @@
     <string name="total_balance">Total balance</string>
     <string name="transfer">Transfer</string>
     <string name="voice_input">Voice Entry</string>
+    <string name="widget_finance_label">Finance Summary</string>
+    <string name="widget_finance_description">Compact balance overview with quick Voice, Expense, Income, Transfer actions and Latest Transactions.</string>
+    <string name="widget_total_balance">TOTAL BALANCE</string>
+    <string name="widget_this_month">THIS MONTH</string>
+    <string name="widget_action_voice">Voice</string>
+    <string name="widget_action_expense">Expense</string>
+    <string name="widget_action_income">Income</string>
+    <string name="widget_action_transfer">Transfer</string>
+    <string name="widget_latest_transactions">Latest Transactions</string>
+    <string name="widget_see_all">See all</string>
+    <string name="widget_empty_transactions">No transactions yet. Tap Expense or Voice to add one.</string>
+    <string name="widget_compact_label">Balance &amp; Cashflow</string>
+    <string name="widget_compact_description">Compact 2×2 widget showing total balance and this month\'s income and expense.</string>
+    <string name="widget_balance_label">BALANCE</string>
+    <string name="widget_toggle_balance_visibility">Toggle balance visibility</string>
+    <string name="widget_setting">Widget Setting</string>
 </resources>

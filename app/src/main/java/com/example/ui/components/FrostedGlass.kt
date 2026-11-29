@@ -128,23 +128,28 @@ fun Modifier.recordFrostedBackground(backdropState: FrostedBackdropState?): Modi
 fun Modifier.recordFrostedBackdrop(
     backdropState: FrostedBackdropState?,
     lazyListState: LazyListState? = null,
-    contentLayer: GraphicsLayer? = null
+    contentLayer: GraphicsLayer? = null,
+    isActive: Boolean = true
 ): Modifier {
     val targetLayer = contentLayer ?: backdropState?.graphicsLayer ?: return this
     return this
         .onGloballyPositioned { coords ->
-            backdropState?.layerOriginInRoot = coords.positionInRoot()
-            backdropState?.lazyListState = lazyListState
-            backdropState?.activeContentLayer = targetLayer
+            if (isActive) {
+                backdropState?.layerOriginInRoot = coords.positionInRoot()
+                backdropState?.lazyListState = lazyListState
+                backdropState?.activeContentLayer = targetLayer
+            }
         }
         .drawWithContent {
             targetLayer.record {
                 this@drawWithContent.drawContent()
             }
-            backdropState?.markLayerRecorded(targetLayer)
-            backdropState?.hasRecordedContent = true
-            backdropState?.activeContentLayer = targetLayer
-            backdropState?.scrollTick = ((backdropState?.scrollTick ?: 0) + 1) % 100000
+            if (isActive) {
+                backdropState?.markLayerRecorded(targetLayer)
+                backdropState?.hasRecordedContent = true
+                backdropState?.activeContentLayer = targetLayer
+                backdropState?.scrollTick = ((backdropState?.scrollTick ?: 0) + 1) % 100000
+            }
             drawLayer(targetLayer)
         }
 }
@@ -188,7 +193,8 @@ fun rememberScrollAwareGlassLayout(
     defaultHeaderHeight: Dp = 72.dp,
     extraTopGap: Dp = 4.dp,
     bottomNavClearance: Dp = 104.dp,
-    alwaysOnGlass: Boolean = false
+    alwaysOnGlass: Boolean = false,
+    isActive: Boolean = true
 ): ScrollAwareGlassLayoutState {
     val frostedBackdropState = LocalFrostedBackdropState.current
     val tabContentGraphicsLayer = rememberGraphicsLayer()
@@ -233,10 +239,12 @@ fun rememberScrollAwareGlassLayout(
         }
     }
 
-    LaunchedEffect(targetGlassProgress, listState, tabContentGraphicsLayer) {
-        frostedBackdropState?.targetGlassProgress = targetGlassProgress
-        frostedBackdropState?.lazyListState = listState
-        frostedBackdropState?.activeContentLayer = tabContentGraphicsLayer
+    LaunchedEffect(targetGlassProgress, listState, tabContentGraphicsLayer, isActive) {
+        if (isActive) {
+            frostedBackdropState?.targetGlassProgress = targetGlassProgress
+            frostedBackdropState?.lazyListState = listState
+            frostedBackdropState?.activeContentLayer = tabContentGraphicsLayer
+        }
     }
 
     return remember(
@@ -262,7 +270,8 @@ fun rememberScrollAwareGlassLayout(
     scrollState: ScrollState,
     defaultHeaderHeight: Dp = 56.dp,
     extraTopGap: Dp = 4.dp,
-    bottomNavClearance: Dp = 24.dp
+    bottomNavClearance: Dp = 24.dp,
+    isActive: Boolean = true
 ): ScrollAwareGlassLayoutState {
     val frostedBackdropState = LocalFrostedBackdropState.current
     val tabContentGraphicsLayer = rememberGraphicsLayer()
@@ -298,10 +307,12 @@ fun rememberScrollAwareGlassLayout(
         }
     }
 
-    LaunchedEffect(targetGlassProgress, tabContentGraphicsLayer) {
-        frostedBackdropState?.targetGlassProgress = targetGlassProgress
-        frostedBackdropState?.lazyListState = null
-        frostedBackdropState?.activeContentLayer = tabContentGraphicsLayer
+    LaunchedEffect(targetGlassProgress, tabContentGraphicsLayer, isActive) {
+        if (isActive) {
+            frostedBackdropState?.targetGlassProgress = targetGlassProgress
+            frostedBackdropState?.lazyListState = null
+            frostedBackdropState?.activeContentLayer = tabContentGraphicsLayer
+        }
     }
 
     return remember(

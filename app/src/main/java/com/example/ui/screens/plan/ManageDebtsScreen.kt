@@ -1,12 +1,15 @@
 package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,13 +55,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.DebtEntity
@@ -72,8 +78,10 @@ import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.navigation.rememberNavigationScopeKey
 import com.example.ui.theme.CardBackgroundDark
+import com.example.ui.theme.CardBackgroundLight
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -142,7 +150,7 @@ fun ManageDebtsScreen(
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBn = language == AppLanguage.BANGLA
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
 
     val showSettledDebts by viewModel.showSettledDebts.collectAsState()
 
@@ -289,7 +297,11 @@ fun ManageDebtsScreen(
                         lentCount = lentCount,
                         language = language,
                         isDark = isDark,
-                        onSelect = { viewModel.debtFilterType.value = it },
+                        onSelect = { targetType ->
+                            if (viewModel.debtFilterType.value != targetType) {
+                                viewModel.debtFilterType.value = targetType
+                            }
+                        },
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -704,48 +716,81 @@ private fun DebtSegmentedTabPill(
     val selectedIndex = if (selectedType == DebtType.BORROWED) 0 else 1
 
     val trackColor = if (isDark) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
     } else {
-        Color.White.copy(alpha = 0.65f)
+        Color.White.copy(alpha = 0.72f)
     }
-    val activePillColor = if (isDark) CardBackgroundDark else Color.White
+    val trackBorderColor = if (isDark) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        Color(0x186366F1)
+    }
+    val activePillColor = if (isDark) CardBackgroundDark else CardBackgroundLight
+    val activeAccent by animateColorAsState(
+        targetValue = if (selectedIndex == 0) ExpenseRed else IncomeGreen,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "debt_tab_active_accent"
+    )
+    val pillRimBrush = remember(isDark, activeAccent) {
+        if (isDark) {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.20f),
+                    Color.White.copy(alpha = 0.06f)
+                )
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White,
+                    activeAccent.copy(alpha = 0.16f)
+                )
+            )
+        }
+    }
 
-    Surface(
-        shape = CircleShape,
-        color = trackColor,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isDark) Color(0x22FFFFFF) else Color(0x26FFFFFF)
-        ),
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(46.dp)
+            .clip(CircleShape)
+            .background(trackColor, CircleShape)
+            .border(width = 1.dp, color = trackBorderColor, shape = CircleShape)
+            .padding(4.dp)
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(4.dp)
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
             val tabWidth = maxWidth / 2
-            val indicatorOffset by animateDpAsState(
-                targetValue = tabWidth * selectedIndex,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow
-                ),
+            val tabWidthPx = with(density) { tabWidth.toPx() }
+            val indicatorOffsetPx by animateFloatAsState(
+                targetValue = tabWidthPx * selectedIndex,
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                 label = "debt_tab_pill_offset"
             )
 
-            // Sliding white active pill
-            Surface(
-                shape = CircleShape,
-                color = activePillColor,
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(tabWidth)
-                    .fillMaxHeight()
-            ) {}
+            // Single sliding active pill with crisp border and no stale hardware shadow/ripple
+            val pillBaseModifier = Modifier
+                .offset { IntOffset(indicatorOffsetPx.roundToInt(), 0) }
+                .width(tabWidth)
+                .fillMaxHeight()
+            val pillStyledModifier = if (!isDark) {
+                pillBaseModifier.shadow(
+                    elevation = 1.5.dp,
+                    shape = CircleShape,
+                    clip = false,
+                    ambientColor = activeAccent.copy(alpha = 0.10f),
+                    spotColor = activeAccent.copy(alpha = 0.16f)
+                )
+            } else {
+                pillBaseModifier
+            }
+
+            Box(
+                modifier = pillStyledModifier
+                    .clip(CircleShape)
+                    .background(activePillColor, CircleShape)
+                    .border(width = 1.dp, brush = pillRimBrush, shape = CircleShape)
+            )
 
             Row(modifier = Modifier.fillMaxSize()) {
                 val borrowedCountStr = if (isBn) {
@@ -755,6 +800,30 @@ private fun DebtSegmentedTabPill(
                     CurrencyFormatter.convertToBanglaDigits(lentCount.toString())
                 } else lentCount.toString()
 
+                val borrowedSelected = selectedIndex == 0
+                val lentSelected = selectedIndex == 1
+                val unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                val borrowedIconTint by animateColorAsState(
+                    targetValue = if (borrowedSelected) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "debt_borrowed_icon_tint"
+                )
+                val borrowedTextColor by animateColorAsState(
+                    targetValue = if (borrowedSelected) MaterialTheme.colorScheme.onSurface else unselectedTextColor,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "debt_borrowed_text_color"
+                )
+                val lentIconTint by animateColorAsState(
+                    targetValue = if (lentSelected) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "debt_lent_icon_tint"
+                )
+                val lentTextColor by animateColorAsState(
+                    targetValue = if (lentSelected) MaterialTheme.colorScheme.onSurface else unselectedTextColor,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "debt_lent_text_color"
+                )
+
                 // Borrowed Tab
                 Box(
                     contentAlignment = Alignment.Center,
@@ -762,26 +831,25 @@ private fun DebtSegmentedTabPill(
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .clickable { onSelect(DebtType.BORROWED) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(DebtType.BORROWED) }
                         .testTag("debt_type_borrowed")
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.ArrowDownward,
                             contentDescription = null,
-                            tint = if (selectedIndex == 0) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = borrowedIconTint,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isBn) "ধার নেওয়া ($borrowedCountStr)" else "Borrowed ($borrowedCountStr)",
-                            fontWeight = if (selectedIndex == 0) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = if (borrowedSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 13.5.sp,
-                            color = if (selectedIndex == 0) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-                            },
+                            color = borrowedTextColor,
                             maxLines = 1
                         )
                     }
@@ -794,26 +862,25 @@ private fun DebtSegmentedTabPill(
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .clickable { onSelect(DebtType.LENT) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(DebtType.LENT) }
                         .testTag("debt_type_lent")
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.ArrowUpward,
                             contentDescription = null,
-                            tint = if (selectedIndex == 1) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = lentIconTint,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isBn) "ধার দেওয়া ($lentCountStr)" else "Lent ($lentCountStr)",
-                            fontWeight = if (selectedIndex == 1) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = if (lentSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 13.5.sp,
-                            color = if (selectedIndex == 1) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-                            },
+                            color = lentTextColor,
                             maxLines = 1
                         )
                     }

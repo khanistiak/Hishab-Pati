@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
@@ -397,7 +398,8 @@ fun TransactionDetailsSheet(
             }
 
             // Card 3: Notes (if present)
-            if (transaction.notes.isNotBlank()) {
+            val displayNotes = remember(transaction.notes) { stripInternalDebtTags(transaction.notes) }
+            if (displayNotes.isNotBlank()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -421,7 +423,7 @@ fun TransactionDetailsSheet(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
-                            text = transaction.notes,
+                            text = displayNotes,
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                             lineHeight = 20.sp
