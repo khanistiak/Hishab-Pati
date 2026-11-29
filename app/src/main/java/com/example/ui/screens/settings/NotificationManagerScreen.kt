@@ -37,16 +37,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -83,6 +87,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -96,8 +101,8 @@ import com.example.data.local.CreditPaymentRemindMeOption
 import com.example.data.local.UserSettingsPreferences
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
-import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.screens.transaction.CategorySelectionSheetStyle
@@ -108,26 +113,29 @@ import java.util.Locale
 
 private enum class TimePickerTarget {
     NONE,
-    DAILY_LOGGING,
-    PLANNED_PAYMENTS
+    BILL_PAYMENTS,
+    DAILY_LOGGING
 }
 
 /**
  * Checks whether Android system notification permission is currently granted.
  * - On Android 13+ (API 33 / TIRAMISU), checks both `POST_NOTIFICATIONS` runtime permission
  *   and `NotificationManagerCompat.areNotificationsEnabled()`.
- * - On Android 12L and below (API < 33), where `POST_NOTIFICATIONS` runtime permission does not
- *   exist, checks `NotificationManagerCompat.areNotificationsEnabled()`.
+ * - On Android 12L and below (API < 33), checks `NotificationManagerCompat.areNotificationsEnabled()`.
  */
 fun hasSystemNotificationPermission(
     context: Context,
     sdkInt: Int = Build.VERSION.SDK_INT
 ): Boolean {
     val runtimeGranted = if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS
-        ) == PackageManager.PERMISSION_GRANTED
+        try {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) {
+            true
+        }
     } else {
         true
     }
@@ -150,10 +158,14 @@ fun shouldRequestRuntimeNotificationPermission(
     if (sdkInt < Build.VERSION_CODES.TIRAMISU) {
         return false
     }
-    return ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.POST_NOTIFICATIONS
-    ) != PackageManager.PERMISSION_GRANTED
+    return try {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) != PackageManager.PERMISSION_GRANTED
+    } catch (_: Exception) {
+        false
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -186,11 +198,7 @@ fun NotificationManagerScreen(
     }
 
     LaunchedEffect(permissionStateOverride) {
-        if (permissionStateOverride != null) {
-            systemPermissionGranted = permissionStateOverride
-        } else {
-            systemPermissionGranted = hasSystemNotificationPermission(context)
-        }
+        systemPermissionGranted = permissionStateOverride ?: hasSystemNotificationPermission(context)
     }
 
     DisposableEffect(lifecycleOwner, context, permissionStateOverride) {
@@ -247,10 +255,20 @@ fun NotificationManagerScreen(
     )
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
-        defaultHeaderHeight = 68.dp,
-        extraTopGap = 6.dp,
-        bottomNavClearance = 36.dp
+        defaultHeaderHeight = 58.dp,
+        extraTopGap = 4.dp,
+        bottomNavClearance = 24.dp
     )
+
+    val billReminderTimeFormatted = remember(
+        extendedSettings.billReminderHour,
+        extendedSettings.billReminderMinute
+    ) {
+        UserSettingsPreferences.formatReminderTime(
+            hour24 = extendedSettings.billReminderHour,
+            minute = extendedSettings.billReminderMinute
+        )
+    }
 
     val dailyReminderTimeFormatted = remember(
         extendedSettings.dailyLoggingReminderHour,
@@ -262,20 +280,37 @@ fun NotificationManagerScreen(
         )
     }
 
-    val plannedReminderTimeFormatted = remember(
-        extendedSettings.plannedPaymentsReminderHour,
-        extendedSettings.plannedPaymentsReminderMinute
-    ) {
-        UserSettingsPreferences.formatReminderTime(
-            hour24 = extendedSettings.plannedPaymentsReminderHour,
-            minute = extendedSettings.plannedPaymentsReminderMinute
-        )
-    }
-
     val remindMeDisplayLabel = remember(extendedSettings.creditPaymentRemindMeOption, isBangla) {
         val opt = CreditPaymentRemindMeOption.fromKey(extendedSettings.creditPaymentRemindMeOption)
         if (isBangla) opt.banglaLabel else opt.englishLabel
     }
+
+    val activeCategoryCount = remember(
+        areNotificationsActive,
+        extendedSettings.creditPaymentDueReminderEnabled,
+        extendedSettings.overdueAlertsEnabled,
+        extendedSettings.goalMilestoneAlertsEnabled,
+        extendedSettings.borrowLendingAlertsEnabled,
+        extendedSettings.dailyLoggingReminderEnabled
+    ) {
+        if (!areNotificationsActive) {
+            0
+        } else {
+            listOf(
+                extendedSettings.creditPaymentDueReminderEnabled,
+                extendedSettings.overdueAlertsEnabled,
+                extendedSettings.goalMilestoneAlertsEnabled,
+                extendedSettings.borrowLendingAlertsEnabled,
+                extendedSettings.dailyLoggingReminderEnabled
+            ).count { it }
+        }
+    }
+
+    val primaryIndigo = MaterialTheme.colorScheme.primary
+    val overdueRose = Color(0xFFE11D48)
+    val goalEmerald = Color(0xFF10B981)
+    val borrowViolet = Color(0xFF7C3AED)
+    val optionalSlate = Color(0xFF64748B)
 
     Box(
         modifier = modifier
@@ -293,209 +328,304 @@ fun NotificationManagerScreen(
                 )
                 .testTag("notification_manager_lazy_column"),
             contentPadding = scrollLayout.contentPadding,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Prominent Master Notification Control Card near the top of the page, below the header
+            // 1. Master Notifications Bento Card
             item(key = "master_notification_control") {
-                MasterNotificationControlCard(
-                    isBangla = isBangla,
-                    isDark = isDark,
-                    systemPermissionGranted = systemPermissionGranted,
-                    appNotificationsEnabled = appNotificationsEnabled,
-                    areNotificationsActive = areNotificationsActive,
-                    onMasterToggleChanged = { wantEnabled ->
-                        AppHaptics.performToggle(view, hapticsEnabled)
-                        if (!systemPermissionGranted) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .padding(horizontal = 16.dp)
+                ) {
+                    MasterNotificationBentoCard(
+                        isBangla = isBangla,
+                        isDark = isDark,
+                        systemPermissionGranted = systemPermissionGranted,
+                        areNotificationsActive = areNotificationsActive,
+                        activeCategoryCount = activeCategoryCount,
+                        onMasterToggleChanged = { wantEnabled ->
+                            AppHaptics.performToggle(view, hapticsEnabled)
+                            if (!systemPermissionGranted) {
+                                requestOrOpenPermissionFlow()
+                            } else {
+                                viewModel.toggleNotifications(wantEnabled)
+                            }
+                        },
+                        onGrantPermissionClick = {
+                            AppHaptics.performTap(view, hapticsEnabled)
                             requestOrOpenPermissionFlow()
-                        } else {
-                            viewModel.toggleNotifications(wantEnabled)
                         }
-                    },
-                    onGrantPermissionClick = {
-                        AppHaptics.performTap(view, hapticsEnabled)
-                        requestOrOpenPermissionFlow()
+                    )
+                }
+            }
+
+            // 2. BILLS & OVERDUE Group
+            item(key = "section_bills_overdue") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BentoSectionLabel(
+                        text = if (isBangla) "বিল ও বকেয়া" else "BILLS & OVERDUE"
+                    )
+
+                    UnifiedNotificationBentoCard(
+                        isDark = isDark,
+                        areNotificationsActive = areNotificationsActive,
+                        modifier = Modifier.testTag("bento_bills_overdue_card")
+                    ) {
+                        val billsEnabled = areNotificationsActive &&
+                            extendedSettings.creditPaymentDueReminderEnabled
+
+                        // Bills & Payments toggle row
+                        NotificationCategoryRow(
+                            icon = Icons.Default.CreditCard,
+                            iconTint = primaryIndigo,
+                            title = if (isBangla) "বিল ও পেমেন্ট" else "Bills & Payments",
+                            subtitle = if (isBangla) {
+                                "আসন্ন বিল ও ক্রেডিট কার্ড পরিশোধের অনুস্মারক"
+                            } else {
+                                "Upcoming bill & credit card payment reminders"
+                            },
+                            checked = billsEnabled,
+                            enabled = areNotificationsActive,
+                            isDark = isDark,
+                            testTag = "toggle_credit_payment_due_reminder",
+                            onCheckedChange = { checked ->
+                                AppHaptics.performToggle(view, hapticsEnabled)
+                                viewModel.setCreditPaymentDueReminder(enabled = checked)
+                            }
+                        )
+
+                        // Inline Lead Time & Reminder Time Bento Pills
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            InlineSchedulePill(
+                                icon = Icons.Default.Event,
+                                label = if (isBangla) "কখন" else "Remind me",
+                                value = remindMeDisplayLabel,
+                                enabled = billsEnabled,
+                                isDark = isDark,
+                                accentColor = primaryIndigo,
+                                testTag = "row_credit_remind_me",
+                                onClick = {
+                                    AppHaptics.performTap(view, hapticsEnabled)
+                                    showRemindMeSheet = true
+                                },
+                                modifier = Modifier.weight(1.15f)
+                            )
+
+                            InlineSchedulePill(
+                                icon = Icons.Default.Schedule,
+                                label = if (isBangla) "সময়" else "At time",
+                                value = billReminderTimeFormatted,
+                                enabled = billsEnabled,
+                                isDark = isDark,
+                                accentColor = primaryIndigo,
+                                testTag = "row_bill_reminder_time",
+                                onClick = {
+                                    AppHaptics.performTap(view, hapticsEnabled)
+                                    activeTimePickerTarget = TimePickerTarget.BILL_PAYMENTS
+                                },
+                                modifier = Modifier.weight(0.85f)
+                            )
+                        }
+
+                        BentoHairlineDivider(isDark = isDark)
+
+                        // Overdue Alerts toggle row
+                        NotificationCategoryRow(
+                            icon = Icons.Default.WarningAmber,
+                            iconTint = overdueRose,
+                            title = if (isBangla) "বকেয়া সতর্কতা" else "Overdue Alerts",
+                            subtitle = if (isBangla) {
+                                "বিল, কার্ড বা ধারের তারিখ পার হলে সতর্কতা"
+                            } else {
+                                "Alert when a bill, card, or borrowed due date is overdue"
+                            },
+                            checked = areNotificationsActive && extendedSettings.overdueAlertsEnabled,
+                            enabled = areNotificationsActive,
+                            isDark = isDark,
+                            testTag = "toggle_overdue_alerts",
+                            onCheckedChange = { checked ->
+                                AppHaptics.performToggle(view, hapticsEnabled)
+                                viewModel.setOverdueAlerts(checked)
+                            }
+                        )
                     }
-                )
-            }
-
-            // Section Group Label for Reminder Categories
-            item(key = "reminder_categories_header") {
-                Text(
-                    text = if (isBangla) "অনুস্মারক এবং সতর্কতা" else "REMINDERS & ALERTS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                        letterSpacing = 1.sp,
-                        fontSize = 11.sp
-                    ),
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp)
-                )
-            }
-
-            // 1. Daily Expense Reminder Card
-            item(key = "card_daily_expense_reminder") {
-                NotificationSectionCard(
-                    headerIcon = Icons.AutoMirrored.Filled.EventNote,
-                    headerTitle = if (isBangla) "দৈনিক ব্যয়ের অনুস্মারক" else "Daily Expense Reminder",
-                    accentColor = Color(0xFF6366F1),
-                    isDark = isDark,
-                    areNotificationsActive = areNotificationsActive
-                ) {
-                    NotificationToggleRow(
-                        title = if (isBangla) "দৈনিক লগিং অনুস্মারক" else "Daily Logging Reminder",
-                        subtitle = if (isBangla) {
-                            "আজ কোনো লেনদেন লগ না করা হলে একটি দৈনিক অনুস্মারক পান"
-                        } else {
-                            "Receive a daily reminder if no transactions have been logged today"
-                        },
-                        checked = areNotificationsActive && extendedSettings.dailyLoggingReminderEnabled,
-                        enabled = areNotificationsActive,
-                        onCheckedChange = { enabled ->
-                            if (!areNotificationsActive) return@NotificationToggleRow
-                            AppHaptics.performToggle(view, hapticsEnabled)
-                            viewModel.setDailyLoggingReminder(enabled = enabled)
-                        },
-                        isDark = isDark,
-                        testTag = "toggle_daily_logging_reminder"
-                    )
-
-                    NotificationCardDivider(isDark = isDark)
-
-                    NotificationValueRow(
-                        title = if (isBangla) "অনুস্মারকের সময়" else "Reminder Time",
-                        value = dailyReminderTimeFormatted,
-                        enabled = areNotificationsActive && extendedSettings.dailyLoggingReminderEnabled,
-                        isDark = isDark,
-                        onClick = {
-                            AppHaptics.performTap(view, hapticsEnabled)
-                            activeTimePickerTarget = TimePickerTarget.DAILY_LOGGING
-                        },
-                        testTag = "row_daily_reminder_time"
-                    )
                 }
             }
 
-            // 2. Credit Payment Due Date Card
-            item(key = "card_credit_payment_due") {
-                NotificationSectionCard(
-                    headerIcon = Icons.Default.CreditCard,
-                    headerTitle = if (isBangla) "ক্রেডিট পেমেন্ট পরিশোধের তারিখ" else "Credit Payment Due Date",
-                    accentColor = Color(0xFFF59E0B),
-                    isDark = isDark,
-                    areNotificationsActive = areNotificationsActive
+            // 3. GOALS & BORROW Group
+            item(key = "section_goals_borrow") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    NotificationToggleRow(
-                        title = if (isBangla) "পেমেন্ট পরিশোধের অনুস্মারক" else "Payment Due Reminder",
-                        subtitle = if (isBangla) {
-                            "আপনার ক্রেডিট কার্ডের বিল পরিশোধের নির্ধারিত তারিখের আগে বিজ্ঞপ্তি পান"
-                        } else {
-                            "Get notified before your credit card payments are due"
-                        },
-                        checked = areNotificationsActive && extendedSettings.creditPaymentDueReminderEnabled,
-                        enabled = areNotificationsActive,
-                        onCheckedChange = { enabled ->
-                            if (!areNotificationsActive) return@NotificationToggleRow
-                            AppHaptics.performToggle(view, hapticsEnabled)
-                            viewModel.setCreditPaymentDueReminder(enabled = enabled)
-                        },
-                        isDark = isDark,
-                        testTag = "toggle_credit_payment_due_reminder"
+                    BentoSectionLabel(
+                        text = if (isBangla) "লক্ষ্য ও লেনদেন" else "GOALS & BORROW"
                     )
 
-                    NotificationCardDivider(isDark = isDark)
-
-                    NotificationValueRow(
-                        title = if (isBangla) "আমাকে মনে করিয়ে দিন" else "Remind Me",
-                        value = remindMeDisplayLabel,
-                        enabled = areNotificationsActive && extendedSettings.creditPaymentDueReminderEnabled,
+                    UnifiedNotificationBentoCard(
                         isDark = isDark,
-                        onClick = {
-                            AppHaptics.performTap(view, hapticsEnabled)
-                            showRemindMeSheet = true
-                        },
-                        testTag = "row_credit_remind_me"
-                    )
+                        areNotificationsActive = areNotificationsActive,
+                        modifier = Modifier.testTag("bento_goals_borrow_card")
+                    ) {
+                        // Goals toggle row
+                        NotificationCategoryRow(
+                            icon = Icons.Default.Savings,
+                            iconTint = goalEmerald,
+                            title = if (isBangla) "সঞ্চয় লক্ষ্য" else "Goals",
+                            subtitle = if (isBangla) {
+                                "আপনার সঞ্চয় লক্ষ্যের শান্ত মাইলফলক আপডেট"
+                            } else {
+                                "Calm milestone nudges for your savings goals"
+                            },
+                            checked = areNotificationsActive && extendedSettings.goalMilestoneAlertsEnabled,
+                            enabled = areNotificationsActive,
+                            isDark = isDark,
+                            testTag = "toggle_goal_milestone_alerts",
+                            onCheckedChange = { checked ->
+                                AppHaptics.performToggle(view, hapticsEnabled)
+                                viewModel.setGoalMilestoneAlerts(checked)
+                            }
+                        )
+
+                        BentoHairlineDivider(isDark = isDark)
+
+                        // Borrow & Lending toggle row
+                        NotificationCategoryRow(
+                            icon = Icons.Default.Payments,
+                            iconTint = borrowViolet,
+                            title = if (isBangla) "ধার ও পাওনা" else "Borrow & Lending",
+                            subtitle = if (isBangla) {
+                                "ধার পরিশোধ ও পাওনা ফেরতের তারিখের অনুস্মারক"
+                            } else {
+                                "Reminders for borrowed money due or lent returns"
+                            },
+                            checked = areNotificationsActive && extendedSettings.borrowLendingAlertsEnabled,
+                            enabled = areNotificationsActive,
+                            isDark = isDark,
+                            testTag = "toggle_borrow_lending_alerts",
+                            onCheckedChange = { checked ->
+                                AppHaptics.performToggle(view, hapticsEnabled)
+                                viewModel.setBorrowLendingAlerts(checked)
+                            }
+                        )
+                    }
                 }
             }
 
-            // 3. Credit Statement Date Card
-            item(key = "card_credit_statement_date") {
-                NotificationSectionCard(
-                    headerIcon = Icons.AutoMirrored.Filled.ReceiptLong,
-                    headerTitle = if (isBangla) "ক্রেডিট স্টেটমেন্ট তারিখ" else "Credit Statement Date",
-                    accentColor = Color(0xFF8B5CF6),
-                    isDark = isDark,
-                    areNotificationsActive = areNotificationsActive
+            // 4. OPTIONAL — Minimal Daily Expense Reminder (OFF by default)
+            item(key = "section_optional_daily") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    NotificationToggleRow(
-                        title = if (isBangla) "স্টেটমেন্ট ক্লোজিং অনুস্মারক" else "Statement Closing Reminder",
-                        subtitle = if (isBangla) {
-                            "আপনার বিলিং সাইকেল শেষ হওয়ার দিনে বিজ্ঞপ্তি পান"
-                        } else {
-                            "Get notified on the day your billing cycle closes"
-                        },
-                        checked = areNotificationsActive && extendedSettings.creditStatementClosingReminderEnabled,
-                        enabled = areNotificationsActive,
-                        onCheckedChange = { enabled ->
-                            if (!areNotificationsActive) return@NotificationToggleRow
-                            AppHaptics.performToggle(view, hapticsEnabled)
-                            viewModel.setCreditStatementClosingReminder(enabled = enabled)
-                        },
-                        isDark = isDark,
-                        testTag = "toggle_statement_closing_reminder"
+                    BentoSectionLabel(
+                        text = if (isBangla) "ঐচ্ছিক" else "OPTIONAL"
                     )
+
+                    UnifiedNotificationBentoCard(
+                        isDark = isDark,
+                        areNotificationsActive = areNotificationsActive,
+                        modifier = Modifier.testTag("bento_optional_daily_card")
+                    ) {
+                        val dailyEnabled = areNotificationsActive &&
+                            extendedSettings.dailyLoggingReminderEnabled
+
+                        NotificationCategoryRow(
+                            icon = Icons.AutoMirrored.Filled.EventNote,
+                            iconTint = if (dailyEnabled) primaryIndigo else optionalSlate,
+                            title = if (isBangla) "দৈনিক ব্যয়ের অনুস্মারক" else "Daily Expense Reminder",
+                            subtitle = if (isBangla) {
+                                "আজ কোনো খরচ লগ না করলে একবার শান্ত অনুস্মারক"
+                            } else {
+                                "Gentle daily check-in only if nothing is logged today"
+                            },
+                            checked = dailyEnabled,
+                            enabled = areNotificationsActive,
+                            isDark = isDark,
+                            testTag = "toggle_daily_logging_reminder",
+                            onCheckedChange = { checked ->
+                                AppHaptics.performToggle(view, hapticsEnabled)
+                                viewModel.setDailyLoggingReminder(enabled = checked)
+                            }
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                        ) {
+                            InlineSchedulePill(
+                                icon = Icons.Default.Schedule,
+                                label = if (isBangla) "অনুস্মারকের সময়" else "Reminder time",
+                                value = dailyReminderTimeFormatted,
+                                enabled = dailyEnabled,
+                                isDark = isDark,
+                                accentColor = primaryIndigo,
+                                testTag = "row_daily_reminder_time",
+                                onClick = {
+                                    AppHaptics.performTap(view, hapticsEnabled)
+                                    activeTimePickerTarget = TimePickerTarget.DAILY_LOGGING
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
 
-            // 4. Planned Payments Alert Card
-            item(key = "card_planned_payments_alert") {
-                NotificationSectionCard(
-                    headerIcon = Icons.Default.Schedule,
-                    headerTitle = if (isBangla) "পরিকল্পিত পেমেন্ট সতর্কতা" else "Planned Payments Alert",
-                    accentColor = Color(0xFF10B981),
-                    isDark = isDark,
-                    areNotificationsActive = areNotificationsActive
+            // 5. Calm, non-intrusive philosophy note
+            item(key = "calm_notification_footer") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .padding(horizontal = 24.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    NotificationToggleRow(
-                        title = if (isBangla) "পরিকল্পিত পেমেন্ট সারাংশ" else "Planned Payments Summary",
-                        subtitle = if (isBangla) {
-                            "আজকের জন্য নির্ধারিত পরিকল্পিত পেমেন্টগুলোর একটি সারাংশ পান"
-                        } else {
-                            "Receive a summary of planned payments scheduled for today"
-                        },
-                        checked = areNotificationsActive && extendedSettings.plannedPaymentsSummaryEnabled,
-                        enabled = areNotificationsActive,
-                        onCheckedChange = { enabled ->
-                            if (!areNotificationsActive) return@NotificationToggleRow
-                            AppHaptics.performToggle(view, hapticsEnabled)
-                            viewModel.setPlannedPaymentsSummary(enabled = enabled)
-                        },
-                        isDark = isDark,
-                        testTag = "toggle_planned_payments_summary"
+                    Icon(
+                        imageVector = Icons.Default.CheckCircleOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(14.dp)
                     )
-
-                    NotificationCardDivider(isDark = isDark)
-
-                    NotificationValueRow(
-                        title = if (isBangla) "অনুস্মারকের সময়" else "Reminder Time",
-                        value = plannedReminderTimeFormatted,
-                        enabled = areNotificationsActive && extendedSettings.plannedPaymentsSummaryEnabled,
-                        isDark = isDark,
-                        onClick = {
-                            AppHaptics.performTap(view, hapticsEnabled)
-                            activeTimePickerTarget = TimePickerTarget.PLANNED_PAYMENTS
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isBangla) {
+                            "অতিরিক্ত নোটিফিকেশন ছাড়াই কেবল দরকারি সতর্কতা পাঠানো হয়"
+                        } else {
+                            "Designed to stay calm — only essential reminders are sent"
                         },
-                        testTag = "row_planned_reminder_time"
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        ),
+                        textAlign = TextAlign.Center
                     )
                 }
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
 
-        // Fixed Frosted-Glass Top Header matching Home, Plan, Theme, and Settings
+        // Fixed Frosted-Glass Top Header matching Home, Activity, Plan, and Settings
         ScrollAwareFixedHeader(
             layoutState = scrollLayout,
             testTag = "notification_manager_fixed_header"
@@ -503,15 +633,16 @@ fun NotificationManagerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     shape = CircleShape,
                     color = if (isDark) Color(0xFF262B3D) else Color.White,
-                    shadowElevation = 2.dp,
+                    border = BentoCardDefaults.borderStroke(isDark),
+                    shadowElevation = 0.dp,
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(44.dp)
                         .testTag("notification_manager_back_button"),
                     onClick = {
                         AppHaptics.performTap(view, hapticsEnabled)
@@ -528,15 +659,17 @@ fun NotificationManagerScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(14.dp))
 
                 Text(
                     text = if (isBangla) "নোটিফিকেশন ম্যানেজার" else "Notification Manager",
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 22.sp
-                    )
+                        fontSize = 21.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -545,13 +678,13 @@ fun NotificationManagerScreen(
     // Select Time Modal Dialog
     if (activeTimePickerTarget != TimePickerTarget.NONE) {
         val initialHour24 = when (activeTimePickerTarget) {
+            TimePickerTarget.BILL_PAYMENTS -> extendedSettings.billReminderHour
             TimePickerTarget.DAILY_LOGGING -> extendedSettings.dailyLoggingReminderHour
-            TimePickerTarget.PLANNED_PAYMENTS -> extendedSettings.plannedPaymentsReminderHour
-            TimePickerTarget.NONE -> 20
+            TimePickerTarget.NONE -> 9
         }
         val initialMinute = when (activeTimePickerTarget) {
+            TimePickerTarget.BILL_PAYMENTS -> extendedSettings.billReminderMinute
             TimePickerTarget.DAILY_LOGGING -> extendedSettings.dailyLoggingReminderMinute
-            TimePickerTarget.PLANNED_PAYMENTS -> extendedSettings.plannedPaymentsReminderMinute
             TimePickerTarget.NONE -> 0
         }
 
@@ -564,6 +697,14 @@ fun NotificationManagerScreen(
             onDismiss = { activeTimePickerTarget = TimePickerTarget.NONE },
             onSave = { selectedHour24, selectedMinute ->
                 when (activeTimePickerTarget) {
+                    TimePickerTarget.BILL_PAYMENTS -> {
+                        viewModel.setCreditPaymentDueReminder(
+                            enabled = extendedSettings.creditPaymentDueReminderEnabled,
+                            remindMeOption = extendedSettings.creditPaymentRemindMeOption,
+                            hour = selectedHour24,
+                            minute = selectedMinute
+                        )
+                    }
                     TimePickerTarget.DAILY_LOGGING -> {
                         viewModel.setDailyLoggingReminder(
                             enabled = extendedSettings.dailyLoggingReminderEnabled,
@@ -571,14 +712,7 @@ fun NotificationManagerScreen(
                             minute = selectedMinute
                         )
                     }
-                    TimePickerTarget.PLANNED_PAYMENTS -> {
-                        viewModel.setPlannedPaymentsSummary(
-                            enabled = extendedSettings.plannedPaymentsSummaryEnabled,
-                            hour = selectedHour24,
-                            minute = selectedMinute
-                        )
-                    }
-                    TimePickerTarget.NONE -> {}
+                    TimePickerTarget.NONE -> Unit
                 }
                 activeTimePickerTarget = TimePickerTarget.NONE
             }
@@ -625,12 +759,29 @@ private fun openAppNotificationSettings(context: Context) {
 }
 
 @Composable
-private fun MasterNotificationControlCard(
+private fun BentoSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+            letterSpacing = 0.9.sp,
+            fontSize = 11.sp
+        ),
+        modifier = modifier.padding(start = 6.dp, top = 2.dp)
+    )
+}
+
+@Composable
+private fun MasterNotificationBentoCard(
     isBangla: Boolean,
     isDark: Boolean,
     systemPermissionGranted: Boolean,
-    appNotificationsEnabled: Boolean,
     areNotificationsActive: Boolean,
+    activeCategoryCount: Int,
     onMasterToggleChanged: (Boolean) -> Unit,
     onGrantPermissionClick: () -> Unit
 ) {
@@ -638,9 +789,9 @@ private fun MasterNotificationControlCard(
     val warningColor = Color(0xFFF59E0B)
 
     val cardBorder = when {
-        !systemPermissionGranted -> BorderStroke(1.25.dp, warningColor.copy(alpha = if (isDark) 0.45f else 0.35f))
-        areNotificationsActive -> BorderStroke(1.25.dp, primaryColor.copy(alpha = if (isDark) 0.38f else 0.24f))
-        else -> null
+        !systemPermissionGranted -> BorderStroke(1.25.dp, warningColor.copy(alpha = if (isDark) 0.50f else 0.42f))
+        areNotificationsActive -> BorderStroke(1.25.dp, primaryColor.copy(alpha = if (isDark) 0.40f else 0.24f))
+        else -> BentoCardDefaults.borderStroke(isDark)
     }
 
     val badgeColor = when {
@@ -651,30 +802,32 @@ private fun MasterNotificationControlCard(
 
     val statusSubtitle = when {
         !systemPermissionGranted -> if (isBangla) {
-            "সিস্টেম অনুমতি প্রদান করা হয়নি — নোটিফিকেশন অবরুদ্ধ"
+            "সিস্টেম অনুমতি বন্ধ — সতর্কতা চালু করতে অনুমতি দিন"
         } else {
-            "Notifications are blocked — system permission required"
+            "System notifications blocked — tap below to allow"
         }
         areNotificationsActive -> if (isBangla) {
-            "আপনার সংরক্ষিত অনুস্মারক এবং পেমেন্ট সতর্কতা সক্রিয় আছে"
+            "${activeCategoryCount}টি প্রয়োজনীয় সতর্কতা চালু আছে"
         } else {
-            "Your saved reminders and payment alerts are active"
+            "$activeCategoryCount focused reminder ${if (activeCategoryCount == 1) "category" else "categories"} active"
         }
         else -> if (isBangla) {
-            "অ্যাপের সকল নোটিফিকেশন এবং অনুস্মারক বন্ধ আছে"
+            "সকল নোটিফিকেশন সাময়িকভাবে বন্ধ আছে"
         } else {
-            "All app notifications and reminders are turned off"
+            "All reminders and alerts are currently paused"
         }
     }
 
-    TranslucentCard(
+    Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
             .testTag("master_notification_card"),
-        cornerRadius = 22.dp,
-        elevation = 2.dp,
-        border = cardBorder
+        shape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius),
+        colors = CardDefaults.cardColors(
+            containerColor = BentoCardDefaults.containerColor(isDark)
+        ),
+        border = cardBorder,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -687,56 +840,85 @@ private fun MasterNotificationControlCard(
                         role = Role.Switch,
                         onValueChange = onMasterToggleChanged
                     )
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
                     .testTag("toggle_master_notifications"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = badgeColor.copy(alpha = if (isDark) 0.18f else 0.12f),
+                    shape = RoundedCornerShape(13.dp),
+                    color = badgeColor.copy(alpha = if (isDark) 0.20f else 0.12f),
                     modifier = Modifier.size(42.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (areNotificationsActive) {
-                                Icons.Default.NotificationsActive
-                            } else {
-                                Icons.Default.NotificationsOff
+                            imageVector = when {
+                                !systemPermissionGranted -> Icons.Default.WarningAmber
+                                areNotificationsActive -> Icons.Default.NotificationsActive
+                                else -> Icons.Default.NotificationsOff
                             },
                             contentDescription = null,
                             tint = badgeColor,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isBangla) "বিজ্ঞপ্তি" else "Notifications",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurface
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (isBangla) "সকল নোটিফিকেশন" else "All Notifications",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.5.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = badgeColor.copy(alpha = if (isDark) 0.20f else 0.11f)
+                        ) {
+                            Text(
+                                text = when {
+                                    !systemPermissionGranted -> if (isBangla) "অবরুদ্ধ" else "Blocked"
+                                    areNotificationsActive -> if (isBangla) "চালু" else "On"
+                                    else -> if (isBangla) "বন্ধ" else "Off"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.5.sp,
+                                    color = badgeColor
+                                ),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(2.dp))
+
                     Text(
                         text = statusSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             color = if (!systemPermissionGranted) {
-                                if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+                                warningColor
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             }
-                        )
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
                 Switch(
                     checked = areNotificationsActive,
@@ -744,93 +926,59 @@ private fun MasterNotificationControlCard(
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = primaryColor,
-                        uncheckedThumbColor = if (isDark) Color(0xFFCBD5E1) else Color(0xFF64748B),
-                        uncheckedTrackColor = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0),
-                        uncheckedBorderColor = if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1)
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = if (isDark) Color(0xFF3B4358) else Color(0xFFCBD5E1),
+                        uncheckedBorderColor = Color.Transparent
                     )
                 )
             }
 
             if (!systemPermissionGranted) {
-                NotificationCardDivider(isDark = isDark)
-
-                Surface(
+                BentoHairlineDivider(isDark = isDark)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(warningColor.copy(alpha = if (isDark) 0.08f else 0.06f))
                         .padding(horizontal = 14.dp, vertical = 12.dp)
-                        .testTag("notifications_disabled_card"),
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isDark) Color(0xFF282119) else Color(0xFFFFFBEB),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = warningColor.copy(alpha = if (isDark) 0.35f else 0.28f)
-                    )
+                        .testTag("notifications_disabled_card")
                 ) {
-                    Column(
+                    Text(
+                        text = if (isBangla) {
+                            "অ্যান্ড্রয়েড সিস্টেম নোটিফিকেশন বন্ধ আছে"
+                        } else {
+                            "Notifications are disabled in system settings"
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier.testTag("notifications_blocked_title")
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Button(
+                        onClick = onGrantPermissionClick,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = primaryColor,
+                            contentColor = Color.White
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_grant_notification_permission")
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.WarningAmber,
-                                contentDescription = null,
-                                tint = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isBangla) {
-                                    "নোটিফিকেশন অনুমতি প্রয়োজন"
-                                } else {
-                                    "Notification Permission Required"
-                                },
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
-                                    color = if (isDark) Color(0xFFFDE68A) else Color(0xFF92400E)
-                                ),
-                                modifier = Modifier.testTag("notifications_blocked_title")
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
                         Text(
-                            text = if (isBangla) {
-                                "অ্যান্ড্রয়েড সিস্টেম সেটিংসে নোটিফিকেশন অনুমতি বন্ধ আছে। আপনার দৈনিক ব্যয়, ক্রেডিট কার্ডের নির্ধারিত তারিখ এবং পরিকল্পিত পেমেন্টের সময়মতো অনুস্মারক পেতে অনুমতি প্রদান করুন।"
-                            } else {
-                                "Android notification permission is currently denied or blocked. Grant permission to receive timely reminders for your daily expenses, credit card due dates, and planned payments."
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF78350F)
+                            text = if (isBangla) "নোটিফিকেশন অনুমতি দিন" else "Allow Notifications",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp
                             )
                         )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Button(
-                            onClick = onGrantPermissionClick,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = primaryColor,
-                                contentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_grant_notification_permission")
-                        ) {
-                            Text(
-                                text = if (isBangla) "অনুমতি দিন" else "Grant Permission",
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
                     }
                 }
             }
@@ -839,199 +987,191 @@ private fun MasterNotificationControlCard(
 }
 
 @Composable
-private fun NotificationSectionCard(
-    headerIcon: ImageVector,
-    headerTitle: String,
-    accentColor: Color,
+private fun UnifiedNotificationBentoCard(
     isDark: Boolean,
     areNotificationsActive: Boolean,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val headerStripBg = if (isDark) {
-        accentColor.copy(alpha = 0.12f)
-    } else {
-        accentColor.copy(alpha = 0.08f)
-    }
-    val headerTextColor = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
-
-    TranslucentCard(
-        modifier = Modifier
+    Card(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .alpha(if (areNotificationsActive) 1f else 0.72f),
-        cornerRadius = 22.dp,
-        elevation = if (areNotificationsActive) 2.dp else 0.5.dp
+            .alpha(if (areNotificationsActive) 1f else 0.56f),
+        shape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius),
+        colors = CardDefaults.cardColors(
+            containerColor = BentoCardDefaults.containerColor(isDark)
+        ),
+        border = BentoCardDefaults.borderStroke(isDark),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Section Header Strip matching the app's rounded badge & card language
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp, bottomStart = 10.dp, bottomEnd = 10.dp))
-                    .background(headerStripBg)
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = accentColor.copy(alpha = if (isDark) 0.22f else 0.15f),
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = headerIcon,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = headerTitle,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            color = headerTextColor
-                        )
-                    )
-                }
-            }
-
             content()
         }
     }
 }
 
 @Composable
-private fun NotificationToggleRow(
+private fun NotificationCategoryRow(
+    icon: ImageVector,
+    iconTint: Color,
     title: String,
     subtitle: String,
     checked: Boolean,
     enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
     isDark: Boolean,
-    testTag: String
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit
 ) {
-    val activeTrackColor = MaterialTheme.colorScheme.primary
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val effectiveTint = if (checked && enabled) {
+        iconTint
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 58.dp)
+            .heightIn(min = 60.dp)
             .toggleable(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
                 onValueChange = onCheckedChange
             )
-            .padding(horizontal = 16.dp, vertical = 11.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = effectiveTint.copy(alpha = if (isDark) 0.18f else 0.11f),
+            modifier = Modifier.size(38.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = effectiveTint,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
+                style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    color = if (enabled) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    }
-                )
+                    fontSize = 14.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    lineHeight = 16.5.sp,
-                    color = if (enabled) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                    }
-                )
+                    fontSize = 11.8.sp,
+                    lineHeight = 15.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(14.dp))
+
+        Spacer(modifier = Modifier.width(10.dp))
+
         Switch(
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = activeTrackColor,
-                uncheckedThumbColor = if (isDark) Color(0xFFCBD5E1) else Color(0xFF64748B),
-                uncheckedTrackColor = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0),
-                uncheckedBorderColor = if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1),
+                checkedTrackColor = primaryColor,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = if (isDark) Color(0xFF3B4358) else Color(0xFFCBD5E1),
+                uncheckedBorderColor = Color.Transparent,
                 disabledCheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                disabledCheckedTrackColor = activeTrackColor.copy(alpha = 0.4f),
-                disabledUncheckedThumbColor = if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8),
-                disabledUncheckedTrackColor = if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9),
-                disabledUncheckedBorderColor = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)
+                disabledCheckedTrackColor = primaryColor.copy(alpha = 0.35f),
+                disabledUncheckedThumbColor = Color.White.copy(alpha = 0.7f),
+                disabledUncheckedTrackColor = if (isDark) Color(0xFF2B3242) else Color(0xFFE2E8F0)
             )
         )
     }
 }
 
 @Composable
-private fun NotificationValueRow(
-    title: String,
+private fun InlineSchedulePill(
+    icon: ImageVector,
+    label: String,
     value: String,
     enabled: Boolean,
     isDark: Boolean,
+    accentColor: Color,
+    testTag: String,
     onClick: () -> Unit,
-    testTag: String
+    modifier: Modifier = Modifier
 ) {
-    val primaryColor = MaterialTheme.colorScheme.primary
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .alpha(if (enabled) 1f else 0.5f)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.5.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.5.sp,
-                    color = if (enabled) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            )
-        }
+    val bgColor = when {
+        enabled && isDark -> accentColor.copy(alpha = 0.14f)
+        enabled -> accentColor.copy(alpha = 0.07f)
+        isDark -> Color(0xFF1E2434)
+        else -> Color(0xFFF4F6F9)
+    }
+    val borderColor = when {
+        enabled -> accentColor.copy(alpha = if (isDark) 0.32f else 0.22f)
+        isDark -> Color(0x22FFFFFF)
+        else -> Color(0xFFE2E8F0)
+    }
 
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = if (enabled) {
-                primaryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-            },
-            modifier = Modifier.size(30.dp)
+    Surface(
+        shape = RoundedCornerShape(13.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.55f)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                    contentDescription = null,
-                    tint = if (enabled) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.size(12.dp)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = if (enabled) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1039,10 +1179,11 @@ private fun NotificationValueRow(
 }
 
 @Composable
-private fun NotificationCardDivider(isDark: Boolean) {
+private fun BentoHairlineDivider(isDark: Boolean) {
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        color = if (isDark) Color(0x16FFFFFF) else Color(0x0D000000)
+        modifier = Modifier.padding(horizontal = 14.dp),
+        thickness = 1.dp,
+        color = if (isDark) Color(0x18FFFFFF) else Color(0x0F0F172A)
     )
 }
 
@@ -1129,7 +1270,11 @@ fun SelectTimeWheelDialog(
                             )
                         )
                         Text(
-                            text = if (isBangla) "অনুস্মারকের সময় নির্ধারণ করুন" else "Choose your preferred reminder time",
+                            text = if (isBangla) {
+                                "অনুস্মারকের সময় নির্ধারণ করুন"
+                            } else {
+                                "Choose your preferred reminder time"
+                            },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1148,7 +1293,6 @@ fun SelectTimeWheelDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    // Hour Wheel (1..12)
                     val hours = remember { (1..12).toList() }
                     WheelColumnPicker(
                         items = hours.map { it.toString() },
@@ -1177,7 +1321,6 @@ fun SelectTimeWheelDialog(
                         modifier = Modifier.padding(horizontal = 10.dp)
                     )
 
-                    // Minute Wheel (00..59)
                     val minutes = remember { (0..59).map { String.format(Locale.US, "%02d", it) } }
                     WheelColumnPicker(
                         items = minutes,
@@ -1197,7 +1340,6 @@ fun SelectTimeWheelDialog(
 
                     Spacer(modifier = Modifier.width(12.dp))
 
-                    // AM / PM Column
                     val periods = remember { listOf("AM", "PM") }
                     WheelColumnPicker(
                         items = periods,
@@ -1219,7 +1361,6 @@ fun SelectTimeWheelDialog(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                // Cancel & Save Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1321,7 +1462,6 @@ private fun WheelColumnPicker(
         modifier = modifier.height(rowHeight * 5),
         contentAlignment = Alignment.Center
     ) {
-        // Center selection pill background matching app's primary accent
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1381,8 +1521,8 @@ private fun WheelColumnPicker(
 }
 
 /**
- * Bottom sheet for selecting Credit Payment Due Date reminder offset
- * ("On the due date", "1 day before", "1 week before") styled to match Hishab Pati's bottom sheets.
+ * Bottom sheet for selecting Bill & Credit Card Payment lead time
+ * ("On the due date", "1 day before", "3 days before", "1 week before").
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1399,9 +1539,9 @@ fun RemindMeBottomSheet(
     val textPrimary = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
     val textSecondary = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
     val cardBgUnselected = if (isDark) Color(0xFF1E293B) else Color(0xFFF8FAFC)
-    val cardBgSelected = if (isDark) Color(0xFF0F253E) else Color(0xFFEFF6FF)
-    val borderUnselected = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)
     val accentColor = MaterialTheme.colorScheme.primary
+    val cardBgSelected = if (isDark) accentColor.copy(alpha = 0.16f) else accentColor.copy(alpha = 0.08f)
+    val borderUnselected = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1444,9 +1584,9 @@ fun RemindMeBottomSheet(
                     )
                     Text(
                         text = if (isBangla) {
-                            "ক্রেডিট কার্ডের বিল পরিশোধের অনুস্মারক কখন পেতে চান তা বেছে নিন"
+                            "বিল ও ক্রেডিট কার্ড পরিশোধের আগে কখন অনুস্মারক পেতে চান তা বেছে নিন"
                         } else {
-                            "Choose when to receive credit card payment due alerts"
+                            "Choose how early to receive upcoming bill & card reminders"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 12.sp,
@@ -1488,7 +1628,7 @@ fun RemindMeBottomSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {

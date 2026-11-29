@@ -300,7 +300,9 @@ fun CategorySelectionBottomSheet(
     onCategorySelected: (categoryName: String, subcategoryName: String) -> Unit,
     onAddNewCategory: () -> Unit,
     onDismiss: () -> Unit,
-    newlyAddedCategoryName: String? = null
+    newlyAddedCategoryName: String? = null,
+    transactions: List<com.example.data.local.entity.TransactionEntity> = emptyList(),
+    categorySortTypes: Map<Int, CategorySortType>? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
@@ -336,26 +338,18 @@ fun CategorySelectionBottomSheet(
     }
 
     val context = LocalContext.current
-    val tabIndex = when (selectedType) {
-        TransactionType.INCOME -> 1
-        TransactionType.TRANSFER -> 2
-        else -> 0
-    }
-    val sortType = remember(tabIndex) {
-        com.example.data.local.UserSettingsPreferences.loadCategorySortType(context, tabIndex)
-    }
+    val tabIndex = com.example.ui.util.CategoryOrderingUtil.tabIndexFor(selectedType)
+    val sortType = categorySortTypes?.get(tabIndex)
+        ?: com.example.data.local.UserSettingsPreferences.loadCategorySortType(context, tabIndex)
 
-    val filteredList = remember(categories, selectedType, searchQuery, sortType) {
-        val typeFiltered = when (selectedType) {
-            TransactionType.INCOME -> categories.filter { it.isIncome && !it.isTransfer }
-            TransactionType.TRANSFER -> categories.filter { it.isTransfer }
-            else -> categories.filter { !it.isIncome && !it.isTransfer }
-        }.filter { it.isActive }
-
-        val sorted = when (sortType) {
-            CategorySortType.DEFAULT, CategorySortType.CUSTOM -> typeFiltered.sortedBy { it.sortOrder }
-            CategorySortType.MOST_USED -> typeFiltered.sortedBy { it.sortOrder }
-        }
+    val filteredList = remember(categories, selectedType, searchQuery, sortType, transactions) {
+        val sorted = com.example.ui.util.CategoryOrderingUtil.sortCategories(
+            categories = categories,
+            tabIndex = tabIndex,
+            sortType = sortType,
+            transactions = transactions,
+            activeOnly = true
+        )
 
         if (searchQuery.isBlank()) {
             sorted
@@ -688,7 +682,9 @@ fun CategorySelectionBottomSheet(
                     items(filteredList, key = { it.id }) { cat ->
                         val isSelected = selectedCategoryName == cat.name
                         val catSubs = remember(cat.id, subcategories) {
-                            subcategories.filter { it.categoryId == cat.id }
+                            subcategories
+                                .filter { it.categoryId == cat.id }
+                                .sortedBy { it.sortOrder }
                         }
                         val isExpanded = expandedCategoryId == cat.id
 

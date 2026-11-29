@@ -75,8 +75,10 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.CardBackgroundDark
@@ -431,8 +433,8 @@ fun BudgetDetailsScreen(
         else -> IncomeGreen.copy(alpha = if (isDark) 0.18f else 0.12f)
     }
 
-    val cardColor = if (isDark) CardBackgroundDark else Color.White
-    val cardBorderColor = if (isDark) Color(0x28A5B4FC) else Color(0x1A6366F1)
+    val cardColor = BentoCardDefaults.containerColor(isDark)
+    val cardBorderColor = BentoCardDefaults.borderColor(isDark)
     val listState = viewModel.rememberScreenLazyListState(
         subKey = "budget_details_list",
         screenOverride = SubScreen.BUDGET_DETAILS
@@ -539,11 +541,9 @@ fun BudgetDetailsScreen(
 
             // 1. Hero Status Bento Card
             item(key = "budget_details_summary_card") {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = cardColor,
-                    border = BorderStroke(1.dp, cardBorderColor),
-                    shadowElevation = if (isDark) 0.dp else 2.dp,
+                TranslucentCard(
+                    cornerRadius = BentoCardDefaults.CornerRadius,
+                    isDarkTheme = isDark,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -860,11 +860,9 @@ fun BudgetDetailsScreen(
 
             // 2. Collapsible Spending History Card (Past Billing Periods with View toggle)
             item(key = "spending_history_card") {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = cardColor,
-                    border = BorderStroke(1.dp, cardBorderColor),
-                    shadowElevation = if (isDark) 0.dp else 1.5.dp,
+                TranslucentCard(
+                    cornerRadius = BentoCardDefaults.CornerRadius,
+                    isDarkTheme = isDark,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -1037,11 +1035,9 @@ fun BudgetDetailsScreen(
 
             // 3. Category & Subcategory Breakdown Card
             item(key = "category_subcategory_breakdown_card") {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = cardColor,
-                    border = BorderStroke(1.dp, cardBorderColor),
-                    shadowElevation = if (isDark) 0.dp else 1.5.dp,
+                TranslucentCard(
+                    cornerRadius = BentoCardDefaults.CornerRadius,
+                    isDarkTheme = isDark,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -1191,10 +1187,9 @@ fun BudgetDetailsScreen(
 
             if (periodTransactions.isEmpty()) {
                 item(key = "empty_transactions_card") {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = cardColor,
-                        border = BorderStroke(1.dp, cardBorderColor),
+                    TranslucentCard(
+                        cornerRadius = BentoCardDefaults.CornerRadius,
+                        isDarkTheme = isDark,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -1253,11 +1248,9 @@ fun BudgetDetailsScreen(
                         }
                         val accountName = account?.name ?: AppStrings.t("cash", language)
 
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = cardColor,
-                            border = BorderStroke(1.dp, cardBorderColor),
-                            shadowElevation = if (isDark) 0.dp else 1.dp,
+                        TranslucentCard(
+                            cornerRadius = BentoCardDefaults.CompactCornerRadius,
+                            isDarkTheme = isDark,
                             onClick = { selectedTransactionForDetails = tx },
                             modifier = Modifier
                                 .fillMaxWidth()

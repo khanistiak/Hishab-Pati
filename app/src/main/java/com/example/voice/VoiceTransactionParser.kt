@@ -149,10 +149,94 @@ object VoiceTransactionParser {
         for ((word, num) in englishNumberWords) {
             text = Regex("\\b$word\\b", RegexOption.IGNORE_CASE).replace(text, num)
         }
-        return text.replace(Regex("\\s+"), " ").trim()
+        text = text.replace(Regex("\\s+"), " ").trim()
+        return combineAdjacentCompoundNumbers(text)
+    }
+
+    /**
+     * Combines adjacent round spoken number parts like "1000 500" -> "1500" or "300 50" -> "350"
+     * (from phrases such as "এক হাজার পাঁচশো", "তিনশো পঞ্চাশ", "five hundred fifty")
+     * without altering unrelated numbers separated by words.
+     */
+    private fun combineAdjacentCompoundNumbers(input: String): String {
+        val tokens = input.split(" ").filter { it.isNotBlank() }
+        if (tokens.size < 2) return input
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < tokens.size) {
+            val currentVal = tokens[i].toLongOrNull()
+            if (currentVal != null && currentVal >= 100 && i + 1 < tokens.size) {
+                var sum = currentVal
+                var consumed = 1
+                var nextIdx = i + 1
+                // Skip optional connector word ("and" / "এবং") between compound number parts
+                while (nextIdx < tokens.size) {
+                    val connector = tokens[nextIdx].equals("and", ignoreCase = true) ||
+                        tokens[nextIdx] == "এবং"
+                    val candidateIdx = if (connector && nextIdx + 1 < tokens.size) nextIdx + 1 else nextIdx
+                    val nextVal = tokens[candidateIdx].toLongOrNull()
+                    val canCombine = nextVal != null && nextVal > 0 && (
+                        (sum % 1000L == 0L && nextVal < 1000L) ||
+                            (sum % 100L == 0L && nextVal < 100L)
+                        )
+                    if (canCombine) {
+                        sum += nextVal!!
+                        consumed = (candidateIdx - i) + 1
+                        nextIdx = candidateIdx + 1
+                    } else {
+                        break
+                    }
+                }
+                out.add(sum.toString())
+                i += consumed
+            } else {
+                out.add(tokens[i])
+                i++
+            }
+        }
+        return out.joinToString(" ")
+    }
+
+    /**
+     * Safely parses user-edited amount text containing either Western or Bangla digits.
+     */
+    fun parseAmountText(amountText: String): Double {
+        return try {
+            val normalized = amountText.trim()
+                .map { banglaDigits[it] ?: it }
+                .joinToString("")
+                .replace(",", "")
+            normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        } catch (_: Exception) {
+            0.0
+        }
     }
 
     fun parse(
+        spokenText: String,
+        accounts: List<AccountEntity>,
+        categories: List<CategoryEntity>
+    ): ParsedVoiceTransaction {
+        return try {
+            parseInternal(spokenText, accounts, categories)
+        } catch (_: Exception) {
+            ParsedVoiceTransaction(
+                rawText = spokenText,
+                amount = 0.0,
+                type = TransactionType.EXPENSE,
+                categoryName = "",
+                subcategoryName = "",
+                matchedAccountId = null,
+                description = spokenText.trim(),
+                hasConfidentAmount = false,
+                hasConfidentCategory = false,
+                hasConfidentAccount = false,
+                hasConfidentDescription = spokenText.trim().length >= 2
+            )
+        }
+    }
+
+    private fun parseInternal(
         spokenText: String,
         accounts: List<AccountEntity>,
         categories: List<CategoryEntity>
@@ -181,7 +265,7 @@ object VoiceTransactionParser {
         val amountRegex = Regex("""(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""")
         val matchedAmounts = amountRegex.findAll(normalized)
             .mapNotNull { it.value.replace(",", "").toDoubleOrNull() }
-            .filter { it > 0.0 }
+            .filter { it.isFinite() && it > 0.0 }
             .toList()
 
         val amount = matchedAmounts.firstOrNull() ?: 0.0
@@ -258,7 +342,8 @@ object VoiceTransactionParser {
                     "lunch", "dinner", "breakfast", "food", "meal", "restaurant", "burger", "pizza", "biriyani",
                     "biryani", "kacchi", "tehari", "khichuri", "coffee", "tea", "cha", "snacks", "snack", "bakery",
                     "cafe", "fast food", "dining", "iftaar", "sehri", "nasta", "khabar", "hotel",
-                    "খাবার", "লাঞ্চ", "ডিনার", "নাস্তা", "রেস্টুরেন্ট", "বিরিয়ানি", "বিরিয়ানি", "চা", "কফি", "হোটেল", "ইফতার"
+                    "খাবার", "দুপুরের খাবার", "রাতের খাবার", "সকালের নাস্তা", "লাঞ্চ", "ডিনার", "নাস্তা", "চা নাস্তা",
+                    "রেস্টুরেন্ট", "বিরিয়ানি", "বিরিয়ানি", "চা", "কফি", "হোটেল", "ইফতার", "বিস্কুট", "মিষ্টি", "চিপস"
                 ),
                 "Food & Dining",
                 "Restaurant"
@@ -268,7 +353,7 @@ object VoiceTransactionParser {
                 listOf(
                     "grocery", "groceries", "supermarket", "vegetables", "fish", "meat", "milk", "eggs", "fruits", "rice",
                     "bazar", "bazaar", "kacha bazar", "mudir", "shobji", "sobji", "mach", "mangsho", "chal", "dal", "dim", "dudh",
-                    "বাজার", "মুদি", "সবজি", "মাছ", "মাংস", "চাল", "ডাল", "তেল", "দুধ", "ডিম", "ফল", "কাঁচাবাজার"
+                    "বাজার", "মুদি", "সবজি", "মাছ", "মাংস", "চাল", "ডাল", "তেল", "দুধ", "ডিম", "ফল", "ফলমূল", "কাঁচাবাজার"
                 ),
                 "Groceries",
                 "Market"
@@ -278,7 +363,7 @@ object VoiceTransactionParser {
                 listOf(
                     "uber", "pathao", "rickshaw", "riksha", "bus", "cng", "auto", "taxi", "train", "metro", "fuel", "octane",
                     "petrol", "fare", "transport", "ride", "commute", "parking", "toll", "bhara", "vara",
-                    "ভাড়া", "ভাড়া", "রিকশা", "বাস", "সিএনজি", "উবার", "পাঠাও", "ট্রেন", "মেট্রো", "তেল", "অকটেন", "যাতায়াত", "যাতায়াত"
+                    "ভাড়া", "ভাড়া", "রিকশা", "অটো", "বাস", "সিএনজি", "উবার", "পাঠাও", "ট্রেন", "মেট্রো", "তেল", "অকটেন", "পেট্রোল", "বাইক", "যাতায়াত", "যাতায়াত"
                 ),
                 "Transport",
                 "Commute"
@@ -308,7 +393,7 @@ object VoiceTransactionParser {
                 listOf(
                     "medicine", "doctor", "hospital", "pharmacy", "medical", "clinic", "health", "test", "vitamin",
                     "oshudh", "osudh", "daktar",
-                    "ওষুধ", "ঔষধ", "ডাক্তার", "হাসপাতাল", "ফার্মেসি", "চিকিৎসা", "টেস্ট"
+                    "ওষুধ", "ঔষধ", "ডাক্তার", "হাসপাতাল", "ফার্মেসি", "ফার্মেসী", "চিকিৎসা", "টেস্ট"
                 ),
                 "Health",
                 "Pharmacy"
@@ -396,7 +481,7 @@ object VoiceTransactionParser {
         // 5. Build clean Title / Description without inventing text when empty
         val noisePatterns = listOf(
             Regex("""\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?"""),
-            Regex("""(টাকা|taka|tk|bd|bdt|৳|\$)""", RegexOption.IGNORE_CASE),
+            Regex("""(টাকার|টাকা|taka|tk|bd|bdt|৳|\$)""", RegexOption.IGNORE_CASE),
             Regex("""(থেকে|দিয়ে|দিয়ে|তে|এ|জন্য| বাবদ|করেছি|করলাম|খরচ|হয়েছে|হয়েছে|দিলাম|পেলাম|পেয়েছি|পেয়েছি)"""),
             Regex("""\b(from|to|with|using|for|in|by|via|at|on|spent|paid|bought|got|received|korsi|korlam|khoroch|dilam|diyesi|pelam|peyesi|peyechi)\b""", RegexOption.IGNORE_CASE)
         )

@@ -38,7 +38,11 @@ import com.example.ui.components.ReceiptReviewDialog
 import com.example.ui.components.VoiceTransactionDialog
 import com.example.voice.VoiceTransactionParser
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,11 +96,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.ui.components.HishabPatiDatePickerDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -160,6 +166,7 @@ fun AddTransactionScreen(
     val transactions by viewModel.transactions.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
+    val categorySortTypes by viewModel.categorySortTypes.collectAsState()
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
 
     val effectiveAccounts = remember(accounts, optimisticAccounts) {
@@ -232,13 +239,21 @@ fun AddTransactionScreen(
         subcategories + optimisticSubcategories.filter { it.id !in existingIds }
     }
 
+    val orderedCurrentTypeCategories = remember(effectiveCategories, selectedType, categorySortTypes, transactions) {
+        com.example.ui.util.CategoryOrderingUtil.sortCategoriesForType(
+            categories = effectiveCategories,
+            type = selectedType,
+            sortTypes = categorySortTypes,
+            transactions = transactions,
+            activeOnly = true
+        )
+    }
+
     var selectedCategoryName by remember(txToEdit) {
         mutableStateOf(
             activeDraft?.selectedCategoryName
                 ?: txToEdit?.category
-                ?: effectiveCategories.firstOrNull {
-                    if (selectedType == TransactionType.INCOME) it.isIncome else (!it.isIncome && !it.isTransfer)
-                }?.name
+                ?: orderedCurrentTypeCategories.firstOrNull()?.name
                 ?: "Daily Essentials"
         )
     }
@@ -247,16 +262,13 @@ fun AddTransactionScreen(
         mutableStateOf(activeDraft?.selectedSubcategoryName ?: txToEdit?.subcategory ?: "")
     }
 
-    LaunchedEffect(effectiveCategories, selectedType) {
-        if (txToEdit == null && effectiveCategories.isNotEmpty() && selectedType != TransactionType.TRANSFER) {
-            val matchesCurrentType = effectiveCategories.any {
-                it.name.equals(selectedCategoryName, ignoreCase = true) &&
-                    (if (selectedType == TransactionType.INCOME) it.isIncome else (!it.isIncome && !it.isTransfer))
+    LaunchedEffect(orderedCurrentTypeCategories, selectedType) {
+        if (txToEdit == null && orderedCurrentTypeCategories.isNotEmpty() && selectedType != TransactionType.TRANSFER) {
+            val matchesCurrentType = orderedCurrentTypeCategories.any {
+                it.name.equals(selectedCategoryName, ignoreCase = true)
             }
             if (!matchesCurrentType) {
-                effectiveCategories.firstOrNull {
-                    if (selectedType == TransactionType.INCOME) it.isIncome else (!it.isIncome && !it.isTransfer)
-                }?.let { firstCat ->
+                orderedCurrentTypeCategories.firstOrNull()?.let { firstCat ->
                     selectedCategoryName = firstCat.name
                     selectedSubcategoryName = ""
                 }
@@ -442,16 +454,39 @@ fun AddTransactionScreen(
         }
     }
 
-    var pendingReceiptUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingReceiptUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var capturedReceiptBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingReceiptReview by remember { mutableStateOf<ParsedReceiptData?>(null) }
+    var activeOcrJob by remember { mutableStateOf<Job?>(null) }
+    var activeOcrRunId by remember { mutableStateOf(0) }
 
-    fun handleOcrResult(result: Result<ParsedReceiptData>) {
+    DisposableEffect(Unit) {
+        onDispose {
+            activeOcrJob?.cancel()
+            activeOcrJob = null
+            isScanningReceipt = false
+        }
+    }
+
+    fun handleOcrResult(result: Result<ParsedReceiptData>, isRefreshInReview: Boolean = false) {
         isScanningReceipt = false
         result.onSuccess { parsed ->
             if (parsed.hasText) {
                 receiptScanError = null
                 pendingReceiptReview = parsed
+                if (isRefreshInReview) {
+                    viewModel.userNotificationMessage.value = if (isBn) {
+                        "রসিদ পুনরায় স্ক্যান সম্পন্ন হয়েছে"
+                    } else {
+                        "Receipt re-scanned"
+                    }
+                }
+            } else if (isRefreshInReview) {
+                viewModel.userNotificationMessage.value = if (isBn) {
+                    "রসিদে কোনো স্পষ্ট লেখা পাওয়া যায়নি। চাইলে আবার ছবি তুলুন।"
+                } else {
+                    "No clearer text detected. Try rotating or retaking the photo."
+                }
             } else {
                 isReceiptNotice = false
                 receiptScanError = if (isBn) {
@@ -461,11 +496,79 @@ fun AddTransactionScreen(
                 }
             }
         }.onFailure {
-            isReceiptNotice = false
-            receiptScanError = if (isBn) {
-                "রশিদ স্ক্যান ত্রুটি। পুনরায় চেষ্টা করতে পারেন।"
+            if (isRefreshInReview) {
+                viewModel.userNotificationMessage.value = if (isBn) {
+                    "রসিদ পুনরায় স্ক্যান করা যায়নি। আবার চেষ্টা করুন।"
+                } else {
+                    "Could not re-scan receipt. Please try again."
+                }
             } else {
-                "Receipt scan failed. Please try again or enter details manually."
+                isReceiptNotice = false
+                receiptScanError = if (isBn) {
+                    "রশিদ স্ক্যান ত্রুটি। পুনরায় চেষ্টা করতে পারেন।"
+                } else {
+                    "Receipt scan failed. Please try again or enter details manually."
+                }
+            }
+        }
+    }
+
+    fun runReceiptOcr(
+        uri: Uri? = null,
+        bitmap: Bitmap? = null,
+        isRefreshInReview: Boolean = false
+    ) {
+        activeOcrJob?.cancel()
+        val runId = activeOcrRunId + 1
+        activeOcrRunId = runId
+        isScanningReceipt = true
+        if (!isRefreshInReview) {
+            receiptScanError = null
+            voiceOrReceiptNotice = null
+            isReceiptNotice = false
+        }
+        activeOcrJob = coroutineScope.launch {
+            try {
+                val targetBitmap = when {
+                    bitmap != null -> bitmap
+                    uri != null -> ReceiptOcrManager.decodeSampledBitmapFromUri(context, uri)
+                    else -> null
+                }
+                if (targetBitmap != null && activeOcrRunId == runId) {
+                    capturedReceiptBitmap = targetBitmap
+                }
+
+                val result = when {
+                    uri != null && bitmap == null -> {
+                        val uriResult = ReceiptOcrManager.processReceiptUri(context, uri, accounts, categories)
+                        if (uriResult.isSuccess) {
+                            uriResult
+                        } else if (targetBitmap != null) {
+                            ReceiptOcrManager.processReceiptBitmap(targetBitmap, accounts, categories)
+                        } else {
+                            uriResult
+                        }
+                    }
+                    targetBitmap != null -> {
+                        ReceiptOcrManager.processReceiptBitmap(targetBitmap, accounts, categories)
+                    }
+                    else -> {
+                        Result.failure(IllegalStateException("No receipt image available for OCR"))
+                    }
+                }
+                if (activeOcrRunId == runId) {
+                    handleOcrResult(result, isRefreshInReview = isRefreshInReview)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (activeOcrRunId == runId) {
+                    handleOcrResult(Result.failure(t), isRefreshInReview = isRefreshInReview)
+                }
+            } finally {
+                if (activeOcrRunId == runId) {
+                    isScanningReceipt = false
+                }
             }
         }
     }
@@ -473,49 +576,29 @@ fun AddTransactionScreen(
     val previewCameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
-        if (bitmap == null) return@rememberLauncherForActivityResult
-        capturedReceiptBitmap = bitmap
-        isScanningReceipt = true
-        receiptScanError = null
-        voiceOrReceiptNotice = null
-        isReceiptNotice = false
-        coroutineScope.launch {
-            val result = ReceiptOcrManager.processReceiptBitmap(bitmap, accounts, categories)
-            handleOcrResult(result)
+        if (bitmap == null) {
+            isScanningReceipt = false
+            return@rememberLauncherForActivityResult
         }
+        pendingReceiptUriString = null
+        capturedReceiptBitmap = bitmap
+        runReceiptOcr(uri = null, bitmap = bitmap, isRefreshInReview = false)
     }
 
     val fullResCameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val uri = pendingReceiptUri
-        if (!success || uri == null) return@rememberLauncherForActivityResult
-        isScanningReceipt = true
-        receiptScanError = null
-        voiceOrReceiptNotice = null
-        isReceiptNotice = false
-        coroutineScope.launch {
-            try {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    capturedReceiptBitmap = BitmapFactory.decodeStream(stream)
-                }
-            } catch (_: Exception) {
-            }
-            val uriResult = ReceiptOcrManager.processReceiptUri(context, uri, accounts, categories)
-            if (uriResult.isSuccess) {
-                handleOcrResult(uriResult)
-            } else {
-                val bmp = capturedReceiptBitmap
-                if (bmp != null) {
-                    handleOcrResult(ReceiptOcrManager.processReceiptBitmap(bmp, accounts, categories))
-                } else {
-                    handleOcrResult(uriResult)
-                }
-            }
+        val uri = pendingReceiptUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        if (!success || uri == null) {
+            isScanningReceipt = false
+            return@rememberLauncherForActivityResult
         }
+        runReceiptOcr(uri = uri, bitmap = null, isRefreshInReview = false)
     }
 
     fun startCameraCapture() {
+        activeOcrJob?.cancel()
+        isScanningReceipt = false
         try {
             val dir = File(context.cacheDir, "receipt_captures").apply { mkdirs() }
             val tempFile = File(dir, "receipt_${System.currentTimeMillis()}.jpg")
@@ -524,10 +607,19 @@ fun AddTransactionScreen(
                 "${context.packageName}.fileprovider",
                 tempFile
             )
-            pendingReceiptUri = uri
+            pendingReceiptUriString = uri.toString()
             fullResCameraLauncher.launch(uri)
         } catch (_: Exception) {
-            previewCameraLauncher.launch(null)
+            pendingReceiptUriString = null
+            try {
+                previewCameraLauncher.launch(null)
+            } catch (_: Exception) {
+                receiptScanError = if (isBn) {
+                    "ক্যামেরা চালু করা যায়নি। আবার চেষ্টা করুন।"
+                } else {
+                    "Could not open the camera. Please try again."
+                }
+            }
         }
     }
 
@@ -1651,7 +1743,9 @@ fun AddTransactionScreen(
                 showAddCategoryPage = true
             },
             onDismiss = { showCategorySheet = false },
-            newlyAddedCategoryName = newlyCreatedCategoryName
+            newlyAddedCategoryName = newlyCreatedCategoryName,
+            transactions = transactions,
+            categorySortTypes = categorySortTypes
         )
     }
 
@@ -1765,26 +1859,77 @@ fun AddTransactionScreen(
             isBangla = isBn,
             currencySymbol = currencySymbol,
             accounts = accounts,
-            categories = categories,
+            categories = com.example.ui.util.CategoryOrderingUtil.sortCategoriesForType(
+                categories = categories,
+                type = TransactionType.EXPENSE,
+                sortTypes = categorySortTypes,
+                transactions = transactions,
+                activeOnly = true
+            ),
             defaultAccountId = selectedAccountId,
             onRotateReceipt = {
                 val bmp = capturedReceiptBitmap ?: return@ReceiptReviewDialog
-                val rotated = ReceiptOcrManager.rotateBitmap(bmp, 90f)
-                capturedReceiptBitmap = rotated
+                if (isScanningReceipt) return@ReceiptReviewDialog
+                activeOcrJob?.cancel()
+                val runId = activeOcrRunId + 1
+                activeOcrRunId = runId
                 isScanningReceipt = true
-                coroutineScope.launch {
-                    val res = ReceiptOcrManager.processReceiptBitmap(rotated, accounts, categories)
-                    isScanningReceipt = false
-                    res.onSuccess { reparsed ->
-                        pendingReceiptReview = reparsed
+                activeOcrJob = coroutineScope.launch {
+                    try {
+                        val rotated = withContext(Dispatchers.Default) {
+                            ReceiptOcrManager.rotateBitmap(bmp, 90f)
+                        }
+                        if (activeOcrRunId == runId) {
+                            capturedReceiptBitmap = rotated
+                        }
+                        val res = ReceiptOcrManager.processReceiptBitmap(rotated, accounts, categories)
+                        if (activeOcrRunId == runId) {
+                            handleOcrResult(res, isRefreshInReview = true)
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        if (activeOcrRunId == runId) {
+                            handleOcrResult(Result.failure(t), isRefreshInReview = true)
+                        }
+                    } finally {
+                        if (activeOcrRunId == runId) {
+                            isScanningReceipt = false
+                        }
                     }
                 }
             },
             onRescanReceipt = {
+                if (isScanningReceipt) return@ReceiptReviewDialog
+                val currentBmp = capturedReceiptBitmap
+                val currentUri = pendingReceiptUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                if (currentBmp != null || currentUri != null) {
+                    runReceiptOcr(
+                        uri = currentUri,
+                        bitmap = currentBmp,
+                        isRefreshInReview = true
+                    )
+                } else {
+                    pendingReceiptReview = null
+                    launchCameraFlow()
+                }
+            },
+            onRetakeReceipt = {
+                activeOcrJob?.cancel()
+                isScanningReceipt = false
                 pendingReceiptReview = null
                 launchCameraFlow()
             },
+            onCopyExtractedText = {
+                viewModel.userNotificationMessage.value = if (isBn) {
+                    "রসিদের টেক্সট কপি হয়েছে"
+                } else {
+                    "Extracted receipt text copied"
+                }
+            },
             onApplyToForm = { confirmedDraft ->
+                activeOcrJob?.cancel()
+                isScanningReceipt = false
                 pendingReceiptReview = null
                 val filledFields = mutableListOf<String>()
                 if (confirmedDraft.amount > 0.0) {
@@ -1804,6 +1949,9 @@ fun AddTransactionScreen(
                     filledFields.add(if (isBn) "তারিখ" else "Date")
                 }
                 if (confirmedDraft.categoryName.isNotBlank()) {
+                    if (selectedCategoryName != confirmedDraft.categoryName) {
+                        selectedSubcategoryName = ""
+                    }
                     selectedCategoryName = confirmedDraft.categoryName
                     if (confirmedDraft.subcategoryName.isNotBlank()) {
                         selectedSubcategoryName = confirmedDraft.subcategoryName
@@ -1826,6 +1974,8 @@ fun AddTransactionScreen(
                 }
             },
             onConfirmAndSave = { confirmedDraft ->
+                activeOcrJob?.cancel()
+                isScanningReceipt = false
                 pendingReceiptReview = null
                 viewModel.saveTransaction(
                     id = txToEdit?.id,
@@ -1841,9 +1991,18 @@ fun AddTransactionScreen(
                     excludeFromBudgets = excludeFromBudgets,
                     assignedBudgetIds = if (!excludeFromBudgets) assignedBudgetIds else emptySet()
                 )
+                viewModel.userNotificationMessage.value = if (isBn) {
+                    "রসিদ থেকে খরচ সংরক্ষিত হয়েছে"
+                } else {
+                    "Expense saved from receipt"
+                }
                 onBack()
             },
-            onDismiss = { pendingReceiptReview = null }
+            onDismiss = {
+                activeOcrJob?.cancel()
+                isScanningReceipt = false
+                pendingReceiptReview = null
+            }
         )
     }
 

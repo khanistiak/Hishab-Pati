@@ -57,6 +57,8 @@ import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
+import com.example.ui.components.BentoCardDefaults
+import com.example.ui.components.TranslucentCard
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -272,14 +274,13 @@ fun AccountMonthlyFlowSparklineCard(
     val netColor = if (stats.last90DaysNet > 0.0) emerald else if (stats.last90DaysNet < 0.0) coral else MaterialTheme.colorScheme.onSurface
     val lineColor = if (stats.last90DaysNet >= 0.0) emerald else accentColor
 
-    Surface(
+    TranslucentCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .testTag("account_monthly_flow_sparkline_card"),
-        shape = RoundedCornerShape(22.dp),
-        color = cardBg,
-        shadowElevation = if (isDark) 0.dp else 1.5.dp
+        cornerRadius = BentoCardDefaults.CornerRadius,
+        isDarkTheme = isDark
     ) {
         Column(
             modifier = Modifier

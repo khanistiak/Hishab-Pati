@@ -88,6 +88,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
 import com.example.ui.ActivityFilterType
 import com.example.ui.InsightsPeriod
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.getIconForName
 import com.example.ui.util.CurrencyFormatter
@@ -341,16 +342,11 @@ fun FinancialOverviewCard(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
             .testTag("financial_overview_card"),
-        cornerRadius = 20.dp
+        cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    width = 1.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(20.dp)
-                )
                 .padding(16.dp)
         ) {
             Row(
@@ -655,16 +651,11 @@ fun BudgetStatusCard(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
             .testTag("budget_status_card"),
-        cornerRadius = 20.dp
+        cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    width = 1.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(20.dp)
-                )
                 .padding(16.dp)
         ) {
             Row(
@@ -841,16 +832,11 @@ fun SpendingTrendCard(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
             .testTag("spending_trend_card"),
-        cornerRadius = 20.dp
+        cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    width = 1.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(20.dp)
-                )
                 .padding(16.dp)
         ) {
             Row(
@@ -1336,16 +1322,11 @@ fun CategorySpendingCard(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
             .testTag("category_spending_card"),
-        cornerRadius = 20.dp
+        cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    width = 1.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(20.dp)
-                )
                 .padding(16.dp)
                 .animateContentSize(
                     animationSpec = spring(
@@ -2409,16 +2390,11 @@ fun SpendingHighlightsCard(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
             .testTag("spending_highlights_card"),
-        cornerRadius = 20.dp
+        cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    width = 1.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(20.dp)
-                )
                 .padding(16.dp)
         ) {
             Row(
@@ -2543,16 +2519,11 @@ fun CashFlowCard(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
             .testTag("cash_flow_card"),
-        cornerRadius = 20.dp
+        cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    width = 1.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(20.dp)
-                )
                 .padding(16.dp)
         ) {
             Row(

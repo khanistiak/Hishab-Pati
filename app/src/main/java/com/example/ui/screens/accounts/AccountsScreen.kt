@@ -74,7 +74,9 @@ import com.example.data.model.AccountSortOption
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.screens.home.resolveAccountCardColor
@@ -217,14 +219,12 @@ fun AccountsScreen(
             // 3. Accounts List (Grouped by category or SPEND FROM vs CREDIT CARDS)
             if (sortedAccounts.isEmpty()) {
                 item(key = "accounts_empty_card") {
-                    Surface(
+                    TranslucentCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(24.dp),
-                        color = bentoCardBg,
-                        border = bentoCardBorder,
-                        shadowElevation = if (isDark) 0.dp else 1.5.dp
+                        cornerRadius = BentoCardDefaults.CornerRadius,
+                        isDarkTheme = isDark
                     ) {
                         Column(
                             modifier = Modifier
@@ -389,12 +389,10 @@ fun AccountsScreen(
                             )
                         }
 
-                        Surface(
+                        TranslucentCard(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(24.dp),
-                            color = bentoCardBg,
-                            border = bentoCardBorder,
-                            shadowElevation = if (isDark) 0.dp else 1.5.dp
+                            cornerRadius = BentoCardDefaults.CornerRadius,
+                            isDarkTheme = isDark
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                                 archivedAccounts.forEachIndexed { idx, acc ->
@@ -1062,12 +1060,10 @@ private fun AccountSectionBentoBlock(
             )
         }
 
-        Surface(
+        TranslucentCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = cardBg,
-            border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0xFFE2E8F0)),
-            shadowElevation = if (isDark) 0.dp else 1.5.dp
+            cornerRadius = BentoCardDefaults.CornerRadius,
+            isDarkTheme = isDark
         ) {
             Column(
                 modifier = Modifier

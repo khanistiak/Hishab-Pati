@@ -54,7 +54,9 @@ import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.navigation.rememberNavigationScopeKey
@@ -530,10 +532,8 @@ fun AllSavingsGoalCardItem(
         Color(0xFFF59E0B)
     }
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = cardColor,
-        border = BorderStroke(1.dp, borderColor),
+    TranslucentCard(
+        cornerRadius = BentoCardDefaults.CornerRadius,
         modifier = modifier
             .fillMaxWidth()
             .testTag("savings_goal_card_${goal.id}"),

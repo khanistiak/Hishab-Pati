@@ -125,6 +125,8 @@ fun AddEditBudgetScreen(
     val settings by viewModel.settings.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val subcategories by viewModel.subcategories.collectAsState()
+    val transactions by viewModel.transactions.collectAsState()
+    val categorySortTypes by viewModel.categorySortTypes.collectAsState()
 
     val language = settings?.language ?: AppLanguage.ENGLISH
     val currencySymbol = settings?.currencySymbol ?: "৳"
@@ -136,8 +138,14 @@ fun AddEditBudgetScreen(
         initialBudget?.isOverall == true || (initialBudget == null && defaultIsOverall)
     }
 
-    val expenseCategories = remember(categories) {
-        categories.filter { !it.isIncome && !it.isTransfer }
+    val expenseCategories = remember(categories, categorySortTypes, transactions) {
+        com.example.ui.util.CategoryOrderingUtil.sortCategoriesForType(
+            categories = categories,
+            type = com.example.data.model.TransactionType.EXPENSE,
+            sortTypes = categorySortTypes,
+            transactions = transactions,
+            activeOnly = true
+        )
     }
 
     // Core form state
@@ -1053,7 +1061,7 @@ fun AddEditBudgetScreen(
                         exit = shrinkVertically() + fadeOut()
                     ) {
                         BudgetMultiCategoryPickerCard(
-                            categories = categories,
+                            categories = expenseCategories,
                             subcategories = subcategories,
                             enableSubcategories = enableSubcategories,
                             onToggleEnableSubcategories = { enabled ->

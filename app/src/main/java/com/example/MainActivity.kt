@@ -167,6 +167,7 @@ import com.example.ui.screens.backup.BackupRestoreScreen
 import com.example.ui.components.BackupRestoreModal
 import com.example.ui.components.UpdateDialog
 import com.example.ui.theme.LocalPrimaryCtaGradient
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MyWalletBackground
 import com.example.ui.theme.MyWalletTheme
 import com.example.ui.util.AppHaptics
@@ -468,6 +469,7 @@ fun MyWalletApp(viewModel: MainViewModel) {
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     viewModel.clearUpdatePermissionNoticeIfGranted(context)
+                    viewModel.checkAndSyncOnAppResume()
                 }
                 else -> {}
             }
@@ -507,7 +509,8 @@ fun MyWalletApp(viewModel: MainViewModel) {
     // SaveableStateHolder + currentSubScreenEntry so switching between Home, Activity, Plan, Insights,
     // and nested SubScreens preserves each screen instance's exact scroll position and state atomically.
     val currentSubScreenEntry by viewModel.currentSubScreenEntry.collectAsState()
-    val showBottomBar = currentSubScreenEntry == null
+    val isLocked = extendedSettings.useScreenLock && isDeviceSecure && !isUnlockedForSession
+    val showBottomBar = currentSubScreenEntry == null && !isLocked
     CurrencyFormatter.currentLanguage = settings?.language ?: AppLanguage.ENGLISH
 
     val existingBackdropState = LocalFrostedBackdropState.current
@@ -537,17 +540,19 @@ fun MyWalletApp(viewModel: MainViewModel) {
                     enter = fadeIn(animationSpec = tween(durationMillis = 220, delayMillis = 180)),
                     exit = fadeOut(animationSpec = tween(durationMillis = 180))
                 ) {
-                    MyWalletBottomNavigationBar(
-                        currentTab = currentTab,
-                        language = settings?.language ?: AppLanguage.ENGLISH,
-                        onTabSelected = { viewModel.setTab(it) },
-                        onAddClick = {
-                            viewModel.clearTransactionDraft()
-                            viewModel.transactionToEdit.value = null
-                            viewModel.newTransactionInitialType.value = TransactionType.EXPENSE
-                            viewModel.openSubScreen(SubScreen.ADD_EDIT_TRANSACTION)
-                        }
-                    )
+                    if (!isLocked) {
+                        MyWalletBottomNavigationBar(
+                            currentTab = currentTab,
+                            language = settings?.language ?: AppLanguage.ENGLISH,
+                            onTabSelected = { viewModel.setTab(it) },
+                            onAddClick = {
+                                viewModel.clearTransactionDraft()
+                                viewModel.transactionToEdit.value = null
+                                viewModel.newTransactionInitialType.value = TransactionType.EXPENSE
+                                viewModel.openSubScreen(SubScreen.ADD_EDIT_TRANSACTION)
+                            }
+                        )
+                    }
                 }
             }
         ) { _ ->
@@ -868,7 +873,8 @@ fun MyWalletApp(viewModel: MainViewModel) {
             }
         }
 
-            if (extendedSettings.useScreenLock && isDeviceSecure && !isUnlockedForSession) {
+            if (isLocked) {
+                val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
                 LaunchedEffect(hasAutoPromptedLock) {
                     if (!hasAutoPromptedLock) {
                         hasAutoPromptedLock = true
@@ -879,19 +885,29 @@ fun MyWalletApp(viewModel: MainViewModel) {
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("screen_lock_overlay"),
-                    color = MaterialTheme.colorScheme.background
+                    color = if (isDark) MaterialTheme.colorScheme.background else Color(0xFFF4F6F9)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        MaterialTheme.colorScheme.background,
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                        MaterialTheme.colorScheme.background
+                                if (isDark) {
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.background,
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                            MaterialTheme.colorScheme.background
+                                        )
                                     )
-                                )
+                                } else {
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xFFF4F6F9),
+                                            Color(0xFFEAF0F8),
+                                            Color(0xFFF4F6F9)
+                                        )
+                                    )
+                                }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -903,18 +919,18 @@ fun MyWalletApp(viewModel: MainViewModel) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            // Refined Frosted Ring Lock Badge
+                            // Refined Frosted Ring Lock Badge with Solid Royal Indigo and Crisp White Icon
                             Box(
                                 modifier = Modifier
                                     .size(96.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
+                                    .background(Color(0xFF3B38F5).copy(alpha = 0.15f))
                                     .border(
                                         width = 1.5.dp,
                                         brush = Brush.linearGradient(
                                             colors = listOf(
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                                                Color(0xFF3B38F5).copy(alpha = 0.4f),
+                                                Color(0xFF3B38F5).copy(alpha = 0.1f)
                                             )
                                         ),
                                         shape = CircleShape
@@ -923,16 +939,16 @@ fun MyWalletApp(viewModel: MainViewModel) {
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                    color = Color(0xFF3B38F5),
                                     modifier = Modifier.size(72.dp),
-                                    shadowElevation = 4.dp
+                                    shadowElevation = 6.dp
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.Lock,
                                             contentDescription = "Locked",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(34.dp)
+                                            tint = Color.White,
+                                            modifier = Modifier.size(36.dp)
                                         )
                                     }
                                 }
@@ -1287,7 +1303,7 @@ internal fun MyWalletBottomNavigationBar(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Circular 56.dp "+" quick-add FAB with rich opaque Royal Indigo-to-Electric Violet gradient
+        // Circular 56.dp "+" quick-add FAB with opaque Royal Indigo frosted glass texture (zero bleed-through)
         val fabInteractionSource = remember { MutableInteractionSource() }
         val isFabPressed by fabInteractionSource.collectIsPressedAsState()
         val fabScale by animateFloatAsState(
@@ -1298,22 +1314,47 @@ internal fun MyWalletBottomNavigationBar(
             ),
             label = "quick_add_fab_press_scale"
         )
-        val royalIndigoColor = Color(0xFF3B38F5)
-        val fabGradientBrush = remember(isDark, royalIndigoColor) {
+        val royalIndigoTop = Color(0xFF514EFF)
+        val royalIndigoCore = Color(0xFF3B38F5)
+        val royalIndigoDeep = Color(0xFF2824C9)
+        val fabBaseBrush = remember {
             Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF818CF8).copy(alpha = 0.88f), // frosted bright top sheen
-                    royalIndigoColor.copy(alpha = 0.84f)    // rich Royal Indigo frosted glass fill (~84% opacity)
+                colorStops = arrayOf(
+                    0.0f to royalIndigoTop,
+                    0.48f to royalIndigoCore,
+                    1.0f to royalIndigoDeep
+                )
+            )
+        }
+        val fabFrostedSheenBrush = remember {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = 0.28f),
+                    0.38f to Color(0xFFC7D2FE).copy(alpha = 0.11f),
+                    0.68f to Color.Transparent,
+                    1.0f to Color(0xFF14116E).copy(alpha = 0.28f)
                 )
             )
         }
         val fabRimBorder = remember(isDark) {
             BorderStroke(
-                width = 1.dp,
-                brush = Brush.linearGradient(
+                width = 1.25.dp,
+                brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color(0x73FFFFFF), // thin rim 0x73FFFFFF
-                        Color(0x26FFFFFF)  // frosted highlight
+                        Color.White.copy(alpha = if (isDark) 0.50f else 0.68f),
+                        Color(0xFFA5B4FC).copy(alpha = 0.34f),
+                        Color.White.copy(alpha = if (isDark) 0.16f else 0.22f)
+                    )
+                )
+            )
+        }
+        val fabInnerRingBorder = remember {
+            BorderStroke(
+                width = 0.75.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.24f),
+                        Color.Transparent
                     )
                 )
             )
@@ -1329,11 +1370,11 @@ internal fun MyWalletBottomNavigationBar(
                 .shadow(
                     elevation = 10.dp,
                     shape = CircleShape,
-                    ambientColor = royalIndigoColor.copy(alpha = 0.35f),
-                    spotColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                    ambientColor = royalIndigoCore.copy(alpha = 0.38f),
+                    spotColor = royalIndigoDeep.copy(alpha = 0.48f)
                 )
                 .clip(CircleShape)
-                .background(fabGradientBrush)
+                .background(fabBaseBrush)
                 .border(fabRimBorder, CircleShape)
                 .clickable(
                     interactionSource = fabInteractionSource,
@@ -1346,19 +1387,28 @@ internal fun MyWalletBottomNavigationBar(
                 .testTag("floating_add_transaction_button"),
             contentAlignment = Alignment.Center
         ) {
-            // Subtle frosted glass highlight sheen
+            // Layered frosted glass radial catchlight + satin vertical sheen + subtle inner rim
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0x26FFFFFF), // subtle frosted highlight
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.12f)
+                    .drawBehind {
+                        if (size.minDimension > 0f) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.26f),
+                                        Color(0xFFA5B4FC).copy(alpha = 0.09f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.30f, size.height * 0.22f),
+                                    radius = size.minDimension * 0.72f
+                                )
                             )
-                        )
-                    )
+                        }
+                    }
+                    .background(fabFrostedSheenBrush)
+                    .padding(1.25.dp)
+                    .border(fabInnerRingBorder, CircleShape)
             )
             Icon(
                 imageVector = Icons.Rounded.Add,

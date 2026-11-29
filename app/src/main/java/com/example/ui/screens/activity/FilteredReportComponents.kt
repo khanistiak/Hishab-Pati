@@ -103,6 +103,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.loadCategorySortType
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
@@ -1000,6 +1001,8 @@ fun ApplyFiltersBottomSheet(
     categories: List<CategoryEntity>,
     currencySymbol: String,
     language: AppLanguage,
+    transactions: List<TransactionEntity> = emptyList(),
+    categorySortTypes: Map<Int, com.example.data.local.CategorySortType>? = null,
     onApply: (type: ActivityFilterType, timeRange: String, customDateRange: Pair<Long, Long>?, category: String?, accountId: String?) -> Unit
 ) {
     val isBn = language == AppLanguage.BANGLA
@@ -1387,12 +1390,40 @@ fun ApplyFiltersBottomSheet(
 
                 // If All Categories toggle is OFF, show category selection chips
                 AnimatedVisibility(visible = !tempAllCategories) {
-                    val matchingCategories = categories.filter { cat ->
+                    val effectiveSortTypes = categorySortTypes ?: mapOf(
+                        com.example.ui.util.CategoryOrderingUtil.TAB_EXPENSE to com.example.data.local.UserSettingsPreferences.loadCategorySortType(context, com.example.ui.util.CategoryOrderingUtil.TAB_EXPENSE),
+                        com.example.ui.util.CategoryOrderingUtil.TAB_INCOME to com.example.data.local.UserSettingsPreferences.loadCategorySortType(context, com.example.ui.util.CategoryOrderingUtil.TAB_INCOME),
+                        com.example.ui.util.CategoryOrderingUtil.TAB_TRANSFER to com.example.data.local.UserSettingsPreferences.loadCategorySortType(context, com.example.ui.util.CategoryOrderingUtil.TAB_TRANSFER)
+                    )
+                    val matchingCategories = remember(categories, tempType, effectiveSortTypes, transactions) {
                         when (tempType) {
-                            ActivityFilterType.EXPENSES -> !cat.isIncome && !cat.isTransfer
-                            ActivityFilterType.INCOME -> cat.isIncome && !cat.isTransfer
-                            ActivityFilterType.TRANSFERS -> cat.isTransfer
-                            ActivityFilterType.ALL -> true
+                            ActivityFilterType.EXPENSES -> com.example.ui.util.CategoryOrderingUtil.sortCategoriesForType(
+                                categories = categories,
+                                type = TransactionType.EXPENSE,
+                                sortTypes = effectiveSortTypes,
+                                transactions = transactions,
+                                activeOnly = true
+                            )
+                            ActivityFilterType.INCOME -> com.example.ui.util.CategoryOrderingUtil.sortCategoriesForType(
+                                categories = categories,
+                                type = TransactionType.INCOME,
+                                sortTypes = effectiveSortTypes,
+                                transactions = transactions,
+                                activeOnly = true
+                            )
+                            ActivityFilterType.TRANSFERS -> com.example.ui.util.CategoryOrderingUtil.sortCategoriesForType(
+                                categories = categories,
+                                type = TransactionType.TRANSFER,
+                                sortTypes = effectiveSortTypes,
+                                transactions = transactions,
+                                activeOnly = true
+                            )
+                            ActivityFilterType.ALL -> com.example.ui.util.CategoryOrderingUtil.sortAllCategories(
+                                categories = categories,
+                                sortTypes = effectiveSortTypes,
+                                transactions = transactions,
+                                activeOnly = true
+                            )
                         }
                     }
 

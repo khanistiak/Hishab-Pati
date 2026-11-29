@@ -113,6 +113,7 @@ fun ActivityScreen(
     val accounts by viewModel.accounts.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val categorySortTypes by viewModel.categorySortTypes.collectAsState()
 
     val searchQuery by viewModel.activitySearchQuery.collectAsState()
     val selectedFilter by viewModel.activityFilter.collectAsState()
@@ -1171,6 +1172,8 @@ fun ActivityScreen(
             categories = categories,
             currencySymbol = currencySymbol,
             language = language,
+            transactions = transactions,
+            categorySortTypes = categorySortTypes,
             onApply = { type, timeRange, customRange, cat, accId ->
                 viewModel.activityFilter.value = type
                 selectedTimeRange = timeRange

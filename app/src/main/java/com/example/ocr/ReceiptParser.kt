@@ -52,7 +52,44 @@ object ReceiptParser {
         return text.map { banglaDigits[it] ?: it }.joinToString("")
     }
 
+    /**
+     * Parses user-edited amount text containing either Western or Bangla digits safely.
+     */
+    fun parseAmountText(amountText: String): Double {
+        return try {
+            val normalized = normalizeDigits(amountText.trim()).replace(",", "")
+            normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        } catch (_: Exception) {
+            0.0
+        }
+    }
+
     fun parse(
+        rawOcrText: String,
+        accounts: List<AccountEntity>,
+        categories: List<CategoryEntity>
+    ): ParsedReceiptData {
+        return try {
+            parseInternal(rawOcrText, accounts, categories)
+        } catch (_: Exception) {
+            ParsedReceiptData(
+                rawText = rawOcrText,
+                totalAmount = null,
+                merchantName = null,
+                dateMillis = null,
+                detectedCurrency = null,
+                suggestedCategory = null,
+                suggestedSubcategory = null,
+                suggestedAccountId = null,
+                hasText = rawOcrText.isNotBlank(),
+                candidateAmounts = emptyList(),
+                isAmountAmbiguous = false,
+                matchedTotalLabel = null
+            )
+        }
+    }
+
+    private fun parseInternal(
         rawOcrText: String,
         accounts: List<AccountEntity>,
         categories: List<CategoryEntity>
@@ -82,7 +119,7 @@ object ReceiptParser {
         // 1. Detect Currency Symbol / Code
         val detectedCurrency = detectCurrency(cleanedText)
 
-        // 2. Extract Merchant / Store Name
+        // 2. Extract Clean Merchant / Store Name (rejecting garbled symbol noise)
         val merchantName = extractMerchantName(lines)
 
         // 3. Extract Total Amount & Candidate Amounts with context-aware rules
@@ -117,7 +154,7 @@ object ReceiptParser {
         val lower = text.lowercase(Locale.getDefault())
         return when {
             text.contains("৳") || lower.contains("bdt") || lower.contains("taka") ||
-                    Regex("""\btk\.?\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
+                    Regex("""(?:^|\s|\d)tk\.?(?:\s|\d|$)""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
                     text.contains("টাকা") -> "৳"
             text.contains("$") || lower.contains("usd") -> "$"
             text.contains("€") || lower.contains("eur") -> "€"
@@ -129,26 +166,61 @@ object ReceiptParser {
 
     private fun extractMerchantName(lines: List<String>): String? {
         val skipPatterns = listOf(
-            "receipt", "invoice", "tax invoice", "cash memo", "bill", "welcome", "thank you",
-            "date", "time", "tel", "phone", "mobile", "cell", "hotline", "vat", "bin", "tin",
-            "mushak", "musak", "order", "table", "token", "cashier", "served by", "customer",
-            "রসিদ", "ক্যাশ মেমো", "স্বাগতম", "ধন্যবাদ", "তারিখ", "ফোন", "মোবাইল", "ভ্যাট", "চালান"
+            "receipt", "invoice", "tax invoice", "cash memo", "memo", "bill", "welcome", "thank you",
+            "thanks", "date", "time", "tel", "phone", "mobile", "cell", "hotline", "vat", "bin", "tin",
+            "mushak", "musak", "order", "table", "token", "cashier", "served by", "customer", "guest",
+            "qty", "item", "price", "amount", "total", "subtotal", "grand total", "net total",
+            "road", "house", "plot", "sector", "block", "floor", "dhaka", "chittagong", "chattogram",
+            "sylhet", "khulna", "rajshahi", "bangladesh", "branch", "outlet",
+            "রসিদ", "ক্যাশ মেমো", "স্বাগতম", "ধন্যবাদ", "তারিখ", "ফোন", "মোবাইল", "ভ্যাট", "চালান", "মোট", "সর্বমোট"
         )
-        for (line in lines.take(6)) {
-            val lower = line.lowercase(Locale.getDefault())
-            val digitCount = line.count { it.isDigit() || banglaDigits.containsKey(it) }
-            val letterCount = line.count { it.isLetter() }
-            if (letterCount >= 3 &&
-                digitCount <= letterCount &&
-                line.length in 3..55 &&
-                skipPatterns.none { lower.startsWith(it) || lower == it } &&
-                !lower.startsWith("www.") &&
-                !lower.startsWith("http")
-            ) {
-                return line
-            }
+        for (rawLine in lines.take(7)) {
+            val cleaned = cleanMerchantCandidate(rawLine) ?: continue
+            val lower = cleaned.lowercase(Locale.getDefault())
+            val nonSpaceChars = cleaned.filter { !it.isWhitespace() }
+            if (nonSpaceChars.length < 3 || cleaned.length > 52) continue
+
+            val digitCount = nonSpaceChars.count { it.isDigit() || banglaDigits.containsKey(it) }
+            val letterCount = nonSpaceChars.count { it.isLetter() }
+            val allowedPunctCount = nonSpaceChars.count { it in setOf('&', '\'', '-', '.', '(', ')', ',') }
+            val garbageSymbolCount = nonSpaceChars.length - letterCount - digitCount - allowedPunctCount
+
+            // Reject symbol-heavy / garbled OCR lines (e.g. "x#9! @pL &*%", "### || ---")
+            if (letterCount < 3) continue
+            if (garbageSymbolCount > 1) continue
+            if (digitCount > letterCount / 2 && digitCount >= 3) continue
+            val letterRatio = letterCount.toFloat() / nonSpaceChars.length.toFloat()
+            if (letterRatio < 0.60f) continue
+
+            // Reject single-character repeated artifacts (e.g., "llllll", "IIII")
+            val uniqueLetters = nonSpaceChars.filter { it.isLetter() }.map { it.lowercaseChar() }.toSet()
+            if (uniqueLetters.size < 2) continue
+
+            if (skipPatterns.any { lower.startsWith(it) || lower == it }) continue
+            if (lower.startsWith("www.") || lower.startsWith("http") || lower.contains("@")) continue
+
+            return cleaned
         }
         return null
+    }
+
+    private fun cleanMerchantCandidate(rawLine: String): String? {
+        // Strip spatially merged dates, times, or trailing currency prices on the same top line
+        val withoutDateOrPrice = rawLine
+            .replace(Regex("""\b\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}\b"""), " ")
+            .replace(Regex("""\b\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2}\b"""), " ")
+            .replace(Regex("""\b\d{1,2}:\d{2}(?::\d{2})?(?:\s*[aApP][mM])?\b"""), " ")
+            .replace(Regex("""(?:৳|bdt|tk\.?)\s*\d+(?:[.,]\d{1,2})?""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s{2,}.*\d+\.\d{2}$"""), " ")
+            .trim()
+
+        // Trim leading/trailing decorative symbols (pipes, stars, dashes, hash, quotes)
+        val trimmed = withoutDateOrPrice
+            .trim { ch -> !ch.isLetterOrDigit() && ch != ')' }
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        return trimmed.takeIf { it.length >= 3 }
     }
 
     private data class TotalExtractionResult(
@@ -166,18 +238,19 @@ object ReceiptParser {
         val score: Int
     )
 
-    // Tier 1: Unambiguous final payable total labels
+    // Tier 1: Unambiguous final payable total labels (including common OCR variations)
     private val tier1TotalPhrases = listOf(
-        "grand total", "net total", "total payable", "net payable", "payable amount",
+        "grand total", "grand t0tal", "grnd total", "net total", "net t0tal",
+        "total payable", "net payable", "net pay", "payable amount", "payable", "payble",
         "amount payable", "amount due", "balance due", "total due", "final total",
-        "net bill", "total bill", "bill payable", "total to pay", "you pay",
-        "সর্বমোট", "মোট প্রদেয়", "মোট প্রদেয়", "নেট বিল", "নেট মোট", "পরিশোধযোগ্য"
+        "net bill", "total bill", "bill payable", "total to pay", "you pay", "to pay",
+        "সর্বমোট", "মোট প্রদেয়", "মোট প্রদেয়", "নেট বিল", "নেট মোট", "পরিশোধযোগ্য", "মোট পরিশোধ"
     )
 
     // Tier 2: Standard total labels (must not be modified by sub/discount/vat/paid/change/qty)
     private val tier2TotalPhrases = listOf(
         "total amount", "net amount", "bill amount", "invoice total", "sale total",
-        "total tk", "total bdt", "total (bdt)", "total (tk)",
+        "total tk", "total bdt", "total (bdt)", "total (tk)", "t0tal", "totai", "tota1",
         "মোট টাকা", "মোট বিল", "মোট মূল্য", "মোট", "total"
     )
 
@@ -330,8 +403,9 @@ object ReceiptParser {
 
         // Case 4: No labeled totals at all.
         // Do NOT assume the largest number is the total!
-        // Collect plausible unlabeled currency/decimal amounts near the bottom of the receipt as low-confidence
-        // candidates for the user to pick in Review Receipt, leaving selectedTotal = null.
+        // First collect plausible unlabeled currency/decimal amounts near the bottom of the receipt;
+        // then if needed, also collect clean integer amounts (e.g. "450", "Burger 450") as tappable
+        // candidates in Review Receipt, leaving selectedTotal = null so the user taps or confirms.
         val unlabeledCandidates = mutableListOf<ReceiptAmountCandidate>()
         for (i in normalizedLines.indices.reversed()) {
             val line = normalizedLines[i]
@@ -339,16 +413,47 @@ object ReceiptParser {
             if (isMetadataOrCountLine(lower)) continue
             if (classifyReceiptLine(lower)?.first == 99) continue // Skip tax/discount/tendered/change
             val amt = extractMonetaryAmountFromLine(line, requireDecimalOrCurrency = true)
-            if (amt != null && amt > 0.0 && unlabeledCandidates.none { it.amount == amt }) {
+            if (amt != null && amt > 0.0 && unlabeledCandidates.none { kotlin.math.abs(it.amount - amt) < 0.005 }) {
                 unlabeledCandidates.add(
                     ReceiptAmountCandidate(
                         amount = amt,
-                        label = line.take(28),
-                        confidenceScore = 35,
+                        label = cleanCandidateLineLabel(line),
+                        confidenceScore = 40,
                         isPrimaryTotal = false
                     )
                 )
-                if (unlabeledCandidates.size >= 4) break
+                if (unlabeledCandidates.size >= 5) break
+            }
+        }
+
+        // Secondary pass for clean integer receipt amounts (e.g., "450", "320", "Cha 50") when
+        // OCR omitted decimals/currency symbols so the user still gets tappable candidate chips.
+        if (unlabeledCandidates.size < 4) {
+            for (i in normalizedLines.indices.reversed()) {
+                val line = normalizedLines[i]
+                val lower = line.lowercase(Locale.getDefault())
+                if (isMetadataOrCountLine(lower)) continue
+                if (classifyReceiptLine(lower)?.first == 99) continue
+                if (isGarbledNoiseLine(line)) continue
+                val amt = extractMonetaryAmountFromLine(
+                    normalizedLine = line,
+                    requireExplicitCurrencyOrStandalone = false,
+                    requireDecimalOrCurrency = false,
+                    allowPlainIntegerFallback = true
+                )
+                if (amt != null && amt >= 10.0 && amt < 500_000.0 &&
+                    unlabeledCandidates.none { kotlin.math.abs(it.amount - amt) < 0.005 }
+                ) {
+                    unlabeledCandidates.add(
+                        ReceiptAmountCandidate(
+                            amount = amt,
+                            label = cleanCandidateLineLabel(line),
+                            confidenceScore = 25,
+                            isPrimaryTotal = false
+                        )
+                    )
+                    if (unlabeledCandidates.size >= 5) break
+                }
             }
         }
 
@@ -358,6 +463,25 @@ object ReceiptParser {
             candidates = unlabeledCandidates,
             isAmbiguous = unlabeledCandidates.isNotEmpty()
         )
+    }
+
+    private fun cleanCandidateLineLabel(line: String): String {
+        val cleaned = line
+            .replace(Regex("""\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?"""), " ")
+            .replace(Regex("""(৳|bdt|tk\.?|taka|usd|\$|€|£|₹|টাকা)""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""[:=\-|]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        return if (cleaned.length >= 2) cleaned.take(20) else "Amount"
+    }
+
+    private fun isGarbledNoiseLine(line: String): Boolean {
+        val nonSpace = line.filter { !it.isWhitespace() }
+        if (nonSpace.isEmpty()) return true
+        val weirdSymbols = nonSpace.count {
+            !it.isLetterOrDigit() && it !in setOf('.', ',', ':', '-', '/', '৳', '$', '€', '£', '₹', '(', ')', '&', '+', '=')
+        }
+        return weirdSymbols >= 2 && (weirdSymbols.toFloat() / nonSpace.length.toFloat()) > 0.2f
     }
 
     /**
@@ -436,17 +560,26 @@ object ReceiptParser {
     private fun extractMonetaryAmountFromLine(
         normalizedLine: String,
         requireExplicitCurrencyOrStandalone: Boolean = false,
-        requireDecimalOrCurrency: Boolean = false
+        requireDecimalOrCurrency: Boolean = false,
+        allowPlainIntegerFallback: Boolean = false
     ): Double? {
         val hasCurrency = detectCurrency(normalizedLine) != null
 
+        // Normalize OCR comma decimals like "450,00" -> "450.00" (without breaking lakh grouping like "1,25,000")
+        // and separate attached currency tokens ("Tk450" -> "Tk 450")
+        val preNormalized = normalizedLine
+            .replace(Regex("""(?<!,)(\d+),(\d{2})(?!\d|,)"""), "$1.$2")
+            .replace(Regex("""(৳|bdt|tk\.?|taka|টাকা)(\d)""", RegexOption.IGNORE_CASE), "$1 $2")
+            .replace(Regex("""(\d)(tk\.?|bdt|taka|টাকা)\b""", RegexOption.IGNORE_CASE), "$1 $2")
+
         // Strip dates (dd/mm/yyyy, yyyy-mm-dd), times (hh:mm), and percentages (15%) before matching numbers
-        val cleaned = normalizedLine
+        val cleaned = preNormalized
             .replace(Regex("""\b\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}\b"""), " ")
             .replace(Regex("""\b\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2}\b"""), " ")
             .replace(Regex("""\b\d{1,2}:\d{2}(?::\d{2})?(?:\s*[aApP][mM])?\b"""), " ")
             .replace(Regex("""\b\d+(?:\.\d+)?\s*%"""), " ")
             .replace(Regex("""\b\d+\s*[xX*]\s*"""), " ") // Strip "2 x " quantity multiplier prefix
+            .replace(Regex("""\b\d+\s*(?:kg|gm|g|ml|l|ltr|pcs|pc|pack|pkt)\b""", RegexOption.IGNORE_CASE), " ")
 
         if (requireExplicitCurrencyOrStandalone) {
             val strippedLetters = cleaned
@@ -467,16 +600,16 @@ object ReceiptParser {
             val hasComma = rawToken.contains(",")
             val digitsOnly = rawToken.replace(",", "").replace(".", "")
 
-            // Skip long integer IDs / barcodes / phone numbers (7+ digits with no decimal or comma)
-            if (!hasDecimal && !hasComma && digitsOnly.length >= 7) continue
+            // Skip long integer IDs / barcodes / phone numbers (6+ digits in fallback, 7+ otherwise)
+            if (!hasDecimal && !hasComma && digitsOnly.length >= (if (allowPlainIntegerFallback) 6 else 7)) continue
 
             // Skip 4-digit years like 2024, 2025, 2026 if there's no decimal and no currency symbol
             val parsed = rawToken.replace(",", "").toDoubleOrNull() ?: continue
-            if (!hasDecimal && !hasCurrency && parsed in 1990.0..2035.0 && matches.size > 1) continue
+            if (!hasDecimal && !hasCurrency && parsed in 1990.0..2035.0 && (matches.size > 1 || allowPlainIntegerFallback)) continue
 
             if (requireDecimalOrCurrency && !hasDecimal && !hasCurrency && !hasComma) continue
 
-            if (parsed > 0.0 && parsed < 10_000_000.0) {
+            if (parsed.isFinite() && parsed > 0.0 && parsed < 10_000_000.0) {
                 return parsed
             }
         }

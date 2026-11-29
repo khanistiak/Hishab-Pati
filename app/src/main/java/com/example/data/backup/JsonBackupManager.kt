@@ -2,6 +2,7 @@ package com.example.data.backup
 
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
+import com.example.data.local.CategorySortType
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.AppSettingsEntity
 import com.example.data.local.entity.BudgetEntity
@@ -55,9 +56,17 @@ class JsonBackupManager(private val db: AppDatabase) {
 
     fun isRestoring(): Boolean = isRestoreInProgress.get()
 
-    suspend fun createBackupJson(): String = createBackupSnapshot(prettyPrint = true).json
+    suspend fun createBackupJson(
+        categorySortTypes: Map<Int, CategorySortType>? = null
+    ): String = createBackupSnapshot(
+        prettyPrint = true,
+        categorySortTypes = categorySortTypes
+    ).json
 
-    suspend fun createBackupSnapshot(prettyPrint: Boolean = false): BackupExportSnapshot = withContext(Dispatchers.IO) {
+    suspend fun createBackupSnapshot(
+        prettyPrint: Boolean = false,
+        categorySortTypes: Map<Int, CategorySortType>? = null
+    ): BackupExportSnapshot = withContext(Dispatchers.IO) {
         val root = JSONObject()
         root.put("appName", "Hishab Pati")
         root.put("schemaVersion", BackupMigrationEngine.CURRENT_SCHEMA_VERSION)
@@ -82,6 +91,13 @@ class JsonBackupManager(private val db: AppDatabase) {
             put("appLockEnabled", settings.appLockEnabled)
             put("screenshotProtectionEnabled", settings.screenshotProtectionEnabled)
             put("notificationsEnabled", settings.notificationsEnabled)
+            if (!categorySortTypes.isNullOrEmpty()) {
+                val sortObj = JSONObject()
+                categorySortTypes.forEach { (tabIdx, sortType) ->
+                    sortObj.put(tabIdx.toString(), sortType.name)
+                }
+                put("categorySortTypes", sortObj)
+            }
         }
         root.put("settings", settingsObj)
 
@@ -267,6 +283,36 @@ class JsonBackupManager(private val db: AppDatabase) {
             savingsGoalsCount = goals.size,
             rawSizeBytes = json.toByteArray(Charsets.UTF_8).size.toLong()
         )
+    }
+
+    /**
+     * Null-safe extraction of saved per-tab category sort modes (Expense=0, Income=1, Transfer=2)
+     * from a backup JSON payload. Returns emptyMap() if missing or malformed.
+     */
+    fun extractCategorySortTypes(jsonString: String): Map<Int, CategorySortType> {
+        return try {
+            val trimmed = jsonString.trimStart()
+            if (!trimmed.startsWith("{")) return emptyMap()
+            val root = JSONObject(trimmed)
+            val sortObj = root.optJSONObject("settings")?.optJSONObject("categorySortTypes")
+                ?: root.optJSONObject("categorySortTypes")
+                ?: return emptyMap()
+            val result = mutableMapOf<Int, CategorySortType>()
+            val keys = sortObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val tabIdx = key.toIntOrNull() ?: continue
+                val value = sortObj.optString(key, "").trim()
+                if (value.isNotEmpty()) {
+                    runCatching { CategorySortType.valueOf(value) }.getOrNull()?.let { parsed ->
+                        result[tabIdx] = parsed
+                    }
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     suspend fun createBackupCsv(): String = withContext(Dispatchers.IO) {

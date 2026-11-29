@@ -67,7 +67,9 @@ import com.example.data.model.AppLanguage
 import com.example.ui.BudgetDetailsArgs
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.TranslucentCard
 import com.example.ui.components.getIconForName
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
@@ -144,6 +146,7 @@ fun BudgetDashboardScreen(
     val transactions by viewModel.transactions.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val pinnedBudgetKeys by viewModel.pinnedBudgetKeys.collectAsState()
+    val categorySortTypes by viewModel.categorySortTypes.collectAsState()
 
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
@@ -299,7 +302,7 @@ fun BudgetDashboardScreen(
             )
     }
 
-    val unbudgetedModels = remember(activeCategoryBudgets, categories, monthExpenses, language) {
+    val unbudgetedModels = remember(activeCategoryBudgets, categories, monthExpenses, language, categorySortTypes, transactions) {
         val budgetedCatNames = activeCategoryBudgets
             .filter { !it.isManual }
             .flatMap { b ->
@@ -309,7 +312,13 @@ fun BudgetDashboardScreen(
             .map { it.lowercase(Locale.ENGLISH) }
             .toSet()
 
-        val expenseCategories = categories.filter { !it.isIncome && !it.isTransfer }
+        val expenseCategories = com.example.ui.util.CategoryOrderingUtil.sortCategoriesForType(
+            categories = categories,
+            type = com.example.data.model.TransactionType.EXPENSE,
+            sortTypes = categorySortTypes,
+            transactions = transactions,
+            activeOnly = true
+        )
         val knownNames = expenseCategories.map { it.name.lowercase(Locale.ENGLISH) }.toSet()
 
         val fromDefinedCategories = expenseCategories
@@ -375,11 +384,11 @@ fun BudgetDashboardScreen(
         unbudgetedModels.filter { it.spent > 0.001 }.sortedByDescending { it.spent }
     }
     val unbudgetedZeroSpend = remember(unbudgetedModels) {
-        unbudgetedModels.filter { it.spent <= 0.001 }.sortedBy { it.displayName.lowercase(Locale.ENGLISH) }
+        unbudgetedModels.filter { it.spent <= 0.001 }
     }
 
-    val cardColor = if (isDark) CardBackgroundDark else Color.White
-    val cardBorderColor = if (isDark) Color(0x28A5B4FC) else Color(0x1A6366F1)
+    val cardColor = BentoCardDefaults.containerColor(isDark)
+    val cardBorderColor = BentoCardDefaults.borderColor(isDark)
     val listState = viewModel.rememberScreenLazyListState(
         subKey = "budget_dashboard_list",
         screenOverride = SubScreen.BUDGET_DASHBOARD
@@ -421,8 +430,8 @@ fun BudgetDashboardScreen(
                     Surface(
                         shape = CircleShape,
                         color = cardColor,
-                        shadowElevation = if (isDark) 0.dp else 1.dp,
-                        border = BorderStroke(1.dp, cardBorderColor)
+                        shadowElevation = 0.dp,
+                        border = BentoCardDefaults.borderStroke(isDark)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -593,10 +602,9 @@ fun BudgetDashboardScreen(
 
             if (activeBudgetModels.isEmpty()) {
                 item(key = "no_active_budgets_card") {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = cardColor,
-                        border = BorderStroke(1.dp, cardBorderColor),
+                    TranslucentCard(
+                        cornerRadius = BentoCardDefaults.CornerRadius,
+                        isDarkTheme = isDark,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -1016,11 +1024,9 @@ private fun OverallBudgetHeroCard(
         else -> IncomeGreen
     }
 
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = cardColor,
-        shadowElevation = if (isDark) 0.dp else 2.dp,
-        border = BorderStroke(1.dp, borderColor),
+    TranslucentCard(
+        cornerRadius = BentoCardDefaults.CornerRadius,
+        isDarkTheme = isDark,
         modifier = modifier
             .fillMaxWidth()
             .testTag("overall_budget_hero_card")
@@ -1340,14 +1346,14 @@ private fun ActiveBudgetBentoTile(
     val pctInt = model.percentage.roundToInt()
     val pctStr = if (isBn) CurrencyFormatter.convertToBanglaDigits(pctInt.toString()) else pctInt.toString()
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = cardColor,
-        shadowElevation = if (isDark) 0.dp else 1.5.dp,
-        border = BorderStroke(
-            width = if (isPinned) 1.25.dp else 1.dp,
-            color = if (isPinned) BudgetRoyalIndigo.copy(alpha = if (isDark) 0.55f else 0.35f) else borderColor
-        ),
+    TranslucentCard(
+        cornerRadius = BentoCardDefaults.CompactCornerRadius,
+        border = if (isPinned) {
+            BorderStroke(1.25.dp, BudgetRoyalIndigo.copy(alpha = if (isDark) 0.55f else 0.35f))
+        } else {
+            null
+        },
+        isDarkTheme = isDark,
         onClick = onCardClick,
         modifier = modifier.testTag("budget_category_card_${model.uniqueKey}")
     ) {
@@ -1509,11 +1515,9 @@ private fun UnbudgetedCategoryCard(
         }
     }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = cardColor,
-        shadowElevation = if (isDark) 0.dp else 1.dp,
-        border = BorderStroke(1.dp, borderColor),
+    TranslucentCard(
+        cornerRadius = BentoCardDefaults.CompactCornerRadius,
+        isDarkTheme = isDark,
         onClick = onCardClick,
         modifier = modifier
             .fillMaxWidth()

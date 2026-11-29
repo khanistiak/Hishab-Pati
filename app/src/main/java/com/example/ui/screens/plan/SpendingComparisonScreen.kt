@@ -54,7 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.TranslucentCard
 import com.example.ui.components.getIconForName
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
@@ -221,11 +223,9 @@ fun SpendingComparisonScreen(
         ) {
             // 1. Sleek Compact Single-Row Top Month Comparison Bar (48.dp height, 20.dp radius)
             item(key = "month_comparison_bar") {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = cardColor,
-                    border = BorderStroke(1.dp, cardBorderColor),
-                    shadowElevation = 1.dp,
+                TranslucentCard(
+                    cornerRadius = BentoCardDefaults.CompactCornerRadius,
+                    isDarkTheme = isDark,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -346,11 +346,9 @@ fun SpendingComparisonScreen(
 
             // 2. Enriched Overview Bento Card (Expense + Daily Pace | Income | Net Savings Cashflow)
             item(key = "overview_bento_card") {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = cardColor,
-                    border = BorderStroke(1.dp, cardBorderColor),
-                    shadowElevation = 1.5.dp,
+                TranslucentCard(
+                    cornerRadius = BentoCardDefaults.CornerRadius,
+                    isDarkTheme = isDark,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
@@ -654,11 +652,9 @@ fun SpendingComparisonScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     // Biggest Increase Card
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = cardColor,
-                        border = BorderStroke(1.dp, cardBorderColor),
-                        shadowElevation = 1.dp,
+                    TranslucentCard(
+                        cornerRadius = BentoCardDefaults.CompactCornerRadius,
+                        isDarkTheme = isDark,
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
@@ -744,11 +740,9 @@ fun SpendingComparisonScreen(
                     }
 
                     // Biggest Decrease Card
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = cardColor,
-                        border = BorderStroke(1.dp, cardBorderColor),
-                        shadowElevation = 1.dp,
+                    TranslucentCard(
+                        cornerRadius = BentoCardDefaults.CompactCornerRadius,
+                        isDarkTheme = isDark,
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
@@ -1164,11 +1158,9 @@ private fun ComparisonCategoryBentoCard(
     val currentMonthColor = if (isDark) Color(0xFF60A5FA) else CurrentMonthBlueText
     val previousMonthColor = if (isDark) PreviousMonthGreenFill else PreviousMonthGreenText
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = cardColor,
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = 1.dp,
+    TranslucentCard(
+        cornerRadius = BentoCardDefaults.CornerRadius,
+        isDarkTheme = isDark,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp)) {

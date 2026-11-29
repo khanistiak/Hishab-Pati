@@ -47,7 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
+import com.example.ui.components.TranslucentCard
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
@@ -203,11 +205,9 @@ fun BudgetInsightsModalSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Remaining Daily Allowance
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = cardBg,
-                    border = BorderStroke(1.dp, cardBorder),
-                    shadowElevation = if (isDark) 0.dp else 1.5.dp,
+                TranslucentCard(
+                    cornerRadius = BentoCardDefaults.CompactCornerRadius,
+                    isDarkTheme = isDark,
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -254,11 +254,9 @@ fun BudgetInsightsModalSheet(
                 }
 
                 // Average / Day vs Target Daily Budget
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = cardBg,
-                    border = BorderStroke(1.dp, cardBorder),
-                    shadowElevation = if (isDark) 0.dp else 1.5.dp,
+                TranslucentCard(
+                    cornerRadius = BentoCardDefaults.CompactCornerRadius,
+                    isDarkTheme = isDark,
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -304,11 +302,9 @@ fun BudgetInsightsModalSheet(
             }
 
             // 2. Budget Burn Rate & Avg. Transaction Card
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, cardBorder),
-                shadowElevation = if (isDark) 0.dp else 1.5.dp,
+            TranslucentCard(
+                cornerRadius = BentoCardDefaults.CornerRadius,
+                isDarkTheme = isDark,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -425,11 +421,9 @@ fun BudgetInsightsModalSheet(
             }
 
             // 3. Projected Total Card
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, cardBorder),
-                shadowElevation = if (isDark) 0.dp else 1.5.dp,
+            TranslucentCard(
+                cornerRadius = BentoCardDefaults.CornerRadius,
+                isDarkTheme = isDark,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -489,11 +483,9 @@ fun BudgetInsightsModalSheet(
             }
 
             // 4. Historical Analysis Bento Card
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, cardBorder),
-                shadowElevation = if (isDark) 0.dp else 1.5.dp,
+            TranslucentCard(
+                cornerRadius = BentoCardDefaults.CornerRadius,
+                isDarkTheme = isDark,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {

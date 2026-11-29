@@ -790,6 +790,8 @@ private fun AllCurrenciesBentoCard(
 ) {
     val primary = MaterialTheme.colorScheme.primary
 
+    val rowShape = RoundedCornerShape(16.dp)
+
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = cardColor,
@@ -799,18 +801,21 @@ private fun AllCurrenciesBentoCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             currencies.forEachIndexed { index, targetCur ->
-                if (index > 0) {
+                val isSelectedTarget = targetCur.code == selectedToCode
+                val isPrevSelected = index > 0 && currencies[index - 1].code == selectedToCode
+
+                if (index > 0 && !isSelectedTarget && !isPrevSelected) {
                     HorizontalDivider(
                         thickness = 0.8.dp,
                         color = dividerColor,
-                        modifier = Modifier.padding(horizontal = 16.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp)
                     )
                 }
 
-                val isSelectedTarget = targetCur.code == selectedToCode
                 val (pairRate, isPairCustom) = CurrencyRateRepository.getEffectivePairRate(
                     fromCode = fromCurrency.code,
                     toCode = targetCur.code,
@@ -824,22 +829,26 @@ private fun AllCurrenciesBentoCard(
                     Color.Transparent
                 }
 
-                Row(
+                Surface(
+                    onClick = { onSelectTargetCurrency(targetCur.code) },
+                    shape = rowShape,
+                    color = rowTint,
+                    border = if (isSelectedTarget) {
+                        BorderStroke(1.5.dp, primary.copy(alpha = 0.65f))
+                    } else {
+                        null
+                    },
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(rowTint)
-                        .then(
-                            if (isSelectedTarget) {
-                                Modifier.border(BorderStroke(1.5.dp, primary.copy(alpha = 0.65f)), RoundedCornerShape(12.dp))
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clickable { onSelectTargetCurrency(targetCur.code) }
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                        .testTag("all_currency_row_${targetCur.code}"),
-                    verticalAlignment = Alignment.CenterVertically
+                        .testTag("all_currency_row_${targetCur.code}")
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                     CurrencyFlagBadge(
                         currency = targetCur,
                         isDark = isDark,
@@ -907,6 +916,7 @@ private fun AllCurrenciesBentoCard(
                         ),
                         maxLines = 1
                     )
+                    }
                 }
             }
         }

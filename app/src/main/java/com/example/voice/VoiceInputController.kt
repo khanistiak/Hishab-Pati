@@ -27,10 +27,12 @@ data class VoiceInputUiState(
     val selectedLocale: VoiceLocaleOption = VoiceLocaleOption.ENGLISH,
     val isBanglaUi: Boolean = false,
     val isListening: Boolean = false,
+    val isSystemDialogLaunching: Boolean = false,
     val isPermissionGranted: Boolean = false,
     val isPermissionDenied: Boolean = false,
     val isServiceAvailable: Boolean = true,
     val recognizedText: String = "",
+    val statusNotice: String? = null,
     val errorMessage: String? = null,
     val lastErrorCode: Int? = null,
     val lastCallback: String? = null,
@@ -83,6 +85,7 @@ class VoiceInputController(
         _state.update {
             it.copy(
                 selectedLocale = locale,
+                statusNotice = null,
                 errorMessage = null,
                 lastErrorCode = null
             )
@@ -98,6 +101,7 @@ class VoiceInputController(
                     isPermissionGranted = true,
                     isPermissionDenied = false,
                     lastCallback = "permissionGranted",
+                    statusNotice = null,
                     errorMessage = null,
                     lastErrorCode = null
                 )
@@ -108,8 +112,10 @@ class VoiceInputController(
                     isPermissionGranted = false,
                     isPermissionDenied = true,
                     isListening = false,
+                    isSystemDialogLaunching = false,
                     lastCallback = "permissionDenied",
                     lastErrorCode = SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+                    statusNotice = null,
                     errorMessage = if (isBn) {
                         "মাইক্রোফোন পারমিশন দেওয়া হয়নি (Error 9: ERROR_INSUFFICIENT_PERMISSIONS)। কথা বলতে 'পারমিশন দিন ও আবার চেষ্টা করুন' চাপুন অথবা নিচে খরচের কথা লিখুন।"
                     } else {
@@ -135,14 +141,58 @@ class VoiceInputController(
                 it.copy(
                     isServiceAvailable = false,
                     isListening = false,
+                    isSystemDialogLaunching = false,
                     lastCallback = "serviceUnavailable",
+                    statusNotice = null,
                     errorMessage = if (isBn) {
-                        "এই ডিভাইসে স্পিচ রিকগনিশন সার্ভিস উপলব্ধ নেই। গুগল স্পিচ সার্ভিস সক্রিয় করুন অথবা নিচে আপনার খরচের কথা লিখুন।"
+                        "এই ডিভাইসে স্পিচ রিকগনিশন সার্ভিস উপলব্ধ নেই। গুগল স্পিচ সার্ভিস ইনস্টল/সক্রিয় করুন অথবা নিচে আপনার খরচের কথা লিখুন।"
                     } else {
-                        "Speech recognition service is not available on this device. Enable Google Speech Services or type your expense below."
+                        "Speech recognition service is not available on this device. Install/enable Google Speech Services or type your expense below."
                     }
                 )
             }
+        }
+    }
+
+    fun onSystemRecognizerLaunching(
+        locale: VoiceLocaleOption = _state.value.selectedLocale,
+        isFallback: Boolean = false
+    ) {
+        val isBn = _state.value.isBanglaUi
+        committedPrefix = _state.value.recognizedText.trim()
+        Log.d(TAG, "onSystemRecognizerLaunching: locale=${locale.languageTag}, isFallback=$isFallback")
+        _state.update {
+            it.copy(
+                isListening = true,
+                isSystemDialogLaunching = true,
+                lastCallback = if (isFallback) "systemFallbackLaunched" else "systemRecognizerLaunched",
+                errorMessage = null,
+                lastErrorCode = null,
+                statusNotice = if (isBn) {
+                    "গুগল স্পিচ রিকগনিশন (${locale.labelBn}) চালু হচ্ছে..."
+                } else {
+                    "Opening Google Speech Recognition (${locale.labelEn})..."
+                }
+            )
+        }
+    }
+
+    fun onSystemRecognizerCancelled() {
+        val isBn = _state.value.isBanglaUi
+        Log.d(TAG, "onSystemRecognizerCancelled")
+        _state.update { current ->
+            current.copy(
+                isListening = false,
+                isSystemDialogLaunching = false,
+                lastCallback = "systemRecognizerCancelled",
+                statusNotice = if (current.hasUsableText) {
+                    null
+                } else if (isBn) {
+                    "ভয়েস ইনপুট বাতিল হয়েছে। আবার বলতে মাইকে ট্যাপ করুন অথবা নিচে লিখুন।"
+                } else {
+                    "Voice input cancelled. Tap the mic to speak again or type below."
+                }
+            )
         }
     }
 
@@ -171,7 +221,9 @@ class VoiceInputController(
                 isPermissionDenied = false,
                 isServiceAvailable = true,
                 isListening = true,
+                isSystemDialogLaunching = false,
                 lastCallback = "startListening",
+                statusNotice = null,
                 errorMessage = null,
                 lastErrorCode = null,
                 retryCount = if (hadError) it.retryCount + 1 else it.retryCount
@@ -248,6 +300,7 @@ class VoiceInputController(
         _state.update {
             it.copy(
                 isListening = false,
+                isSystemDialogLaunching = false,
                 lastCallback = "onEndOfSpeech"
             )
         }
@@ -271,6 +324,7 @@ class VoiceInputController(
                 recognizedText = fullText,
                 lastCallback = "onPartialResults",
                 hasReceivedTranscript = true,
+                statusNotice = null,
                 errorMessage = null,
                 lastErrorCode = null
             )
@@ -299,9 +353,11 @@ class VoiceInputController(
             _state.update {
                 it.copy(
                     isListening = false,
+                    isSystemDialogLaunching = false,
                     recognizedText = fullText,
                     lastCallback = "onResults",
                     hasReceivedTranscript = true,
+                    statusNotice = null,
                     errorMessage = null,
                     lastErrorCode = null
                 )
@@ -314,7 +370,9 @@ class VoiceInputController(
                 _state.update {
                     it.copy(
                         isListening = false,
+                        isSystemDialogLaunching = false,
                         lastCallback = "onResults(preserved)",
+                        statusNotice = null,
                         errorMessage = null,
                         lastErrorCode = null
                     )
@@ -323,8 +381,10 @@ class VoiceInputController(
                 _state.update {
                     it.copy(
                         isListening = false,
+                        isSystemDialogLaunching = false,
                         lastCallback = "onResults(empty)",
                         lastErrorCode = SpeechRecognizer.ERROR_NO_MATCH,
+                        statusNotice = null,
                         errorMessage = if (isBn) {
                             "কোনো কথা স্পষ্টভাবে শনাক্ত করা যায়নি (Error 7: ERROR_NO_MATCH)। মাইকে ট্যাপ করে আবার বলুন অথবা নিচে খরচের কথা লিখুন।"
                         } else {
@@ -455,8 +515,10 @@ class VoiceInputController(
         _state.update {
             it.copy(
                 isListening = false,
+                isSystemDialogLaunching = false,
                 lastCallback = "onError($errorCode:$errorName)",
                 lastErrorCode = errorCode,
+                statusNotice = null,
                 errorMessage = message
             )
         }
@@ -470,6 +532,7 @@ class VoiceInputController(
                 recognizedText = text,
                 hasReceivedTranscript = if (hasUsable) true else it.hasReceivedTranscript,
                 lastCallback = "manualTextUpdate",
+                statusNotice = if (hasUsable) null else it.statusNotice,
                 errorMessage = if (hasUsable) null else it.errorMessage,
                 lastErrorCode = if (hasUsable) null else it.lastErrorCode
             )
@@ -483,6 +546,7 @@ class VoiceInputController(
                 recognizedText = "",
                 hasReceivedTranscript = false,
                 lastCallback = "clearRecognizedText",
+                statusNotice = null,
                 errorMessage = null,
                 lastErrorCode = null
             )
@@ -586,10 +650,14 @@ class VoiceInputController(
         }
 
         fun hasRecordAudioPermission(context: Context): Boolean {
-            return ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
+            return try {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+            } catch (_: Exception) {
+                false
+            }
         }
 
         fun resolveRecognitionServiceComponent(context: Context): ComponentName? {
@@ -601,6 +669,9 @@ class VoiceInputController(
                 ).orEmpty()
                 val preferred = services.firstOrNull { info ->
                     val pkg = info.serviceInfo?.packageName.orEmpty()
+                    pkg.contains("googlequicksearchbox", ignoreCase = true)
+                } ?: services.firstOrNull { info ->
+                    val pkg = info.serviceInfo?.packageName.orEmpty()
                     pkg.contains("google", ignoreCase = true)
                 } ?: services.firstOrNull()
                 preferred?.serviceInfo?.let { ComponentName(it.packageName, it.name) }
@@ -609,36 +680,66 @@ class VoiceInputController(
             }
         }
 
-        fun isSpeechServiceAvailable(context: Context): Boolean {
+        fun isDirectRecognizerAvailable(context: Context): Boolean {
             return try {
-                val directAvailable = SpeechRecognizer.isRecognitionAvailable(context)
-                if (directAvailable) return true
-                if (resolveRecognitionServiceComponent(context) != null) return true
-                val pm = context.packageManager
-                val activityHandlers = pm.queryIntentActivities(
-                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),
-                    0
-                )
-                !activityHandlers.isNullOrEmpty()
+                SpeechRecognizer.isRecognitionAvailable(context) ||
+                    resolveRecognitionServiceComponent(context) != null
             } catch (_: Exception) {
                 false
             }
         }
 
+        fun isActivityRecognizerAvailable(context: Context): Boolean {
+            return try {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                val pm = context.packageManager
+                val handlers = pm.queryIntentActivities(intent, 0)
+                if (!handlers.isNullOrEmpty()) return true
+                intent.resolveActivity(pm) != null
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun isSpeechServiceAvailable(context: Context): Boolean {
+            return isDirectRecognizerAvailable(context) || isActivityRecognizerAvailable(context)
+        }
+
+        /**
+         * Returns true when an in-app SpeechRecognizer error should automatically fall back
+         * to the system RecognizerIntent.ACTION_RECOGNIZE_SPEECH dialog if installed.
+         */
+        fun shouldAutoFallbackToSystemRecognizer(errorCode: Int): Boolean {
+            return errorCode == SpeechRecognizer.ERROR_CLIENT ||
+                errorCode == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                errorCode == SpeechRecognizer.ERROR_SERVER ||
+                errorCode == ERROR_SERVER_DISCONNECTED ||
+                errorCode == ERROR_LANGUAGE_NOT_SUPPORTED ||
+                errorCode == ERROR_LANGUAGE_UNAVAILABLE ||
+                errorCode == SpeechRecognizer.ERROR_NO_MATCH
+        }
+
         /**
          * Builds a standard, broadly compatible RecognizerIntent for English (en-US) or Bangla (bn-BD).
-         * Avoids non-standard silence length extras (`EXTRA_SPEECH_INPUT_*_MILLIS`) which cause
-         * Google Speech Services to reject requests with `SpeechRecognizer.ERROR_SERVER` (4).
+         * Sets EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE = false so mixed Bangla/English speech
+         * ("500 taka bazar" or "৫০০ টাকা bKash") is never silently dropped.
          */
         fun buildRecognizerIntent(
             languageTag: String,
-            callingPackage: String? = null
+            callingPackage: String? = null,
+            useFallbackLocale: Boolean = false
         ): Intent {
             val normalizedTag = normalizeLanguageTag(languageTag)
+            val targetTag = if (useFallbackLocale && normalizedTag.equals("bn-BD", ignoreCase = true)) {
+                "bn"
+            } else {
+                normalizedTag
+            }
             return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, normalizedTag)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, normalizedTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, targetTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, targetTag)
+                putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 if (!callingPackage.isNullOrBlank()) {
@@ -704,6 +805,19 @@ class VoiceInputController(
          */
         fun extractStringFromBundle(bundle: Bundle, key: String): String {
             return try {
+                // Fast typed path for standard ArrayList<String> used by SpeechRecognizer & RecognizerIntent
+                val typedList = try {
+                    bundle.getStringArrayList(key)
+                } catch (_: Exception) {
+                    null
+                }
+                val fromTypedList = typedList
+                    ?.firstOrNull { !it.isNullOrBlank() }
+                    ?.trim()
+                    .orEmpty()
+                if (fromTypedList.isNotBlank()) return fromTypedList
+
+                @Suppress("DEPRECATION")
                 val raw = bundle.get(key) ?: return ""
                 when (raw) {
                     is CharSequence -> {
@@ -734,7 +848,23 @@ class VoiceInputController(
          */
         fun extractBestCandidateFromIntent(intent: Intent?): String {
             if (intent == null) return ""
-            val bundle = intent.extras
+            try {
+                val fromResultsList = intent.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                    ?.firstOrNull { !it.isNullOrBlank() }
+                    ?.trim()
+                if (!fromResultsList.isNullOrBlank()) return fromResultsList
+
+                val fromRecognitionList = intent.getStringArrayListExtra(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull { !it.isNullOrBlank() }
+                    ?.trim()
+                if (!fromRecognitionList.isNullOrBlank()) return fromRecognitionList
+            } catch (_: Exception) {
+            }
+            val bundle = try {
+                intent.extras
+            } catch (_: Exception) {
+                null
+            }
             if (bundle != null) {
                 val candidate = extractBestRecognitionCandidate(
                     bundle,
@@ -743,9 +873,17 @@ class VoiceInputController(
                 )
                 if (candidate.isNotBlank()) return candidate
             }
-            val fromExtra = intent.getStringExtra(RecognizerIntent.EXTRA_RESULTS)
+            val fromExtra = try {
+                intent.getStringExtra(RecognizerIntent.EXTRA_RESULTS)
+            } catch (_: Exception) {
+                null
+            }
             if (!fromExtra.isNullOrBlank()) return fromExtra.trim()
-            val fromCharSequence = intent.getCharSequenceExtra(RecognizerIntent.EXTRA_RESULTS)
+            val fromCharSequence = try {
+                intent.getCharSequenceExtra(RecognizerIntent.EXTRA_RESULTS)
+            } catch (_: Exception) {
+                null
+            }
             if (!fromCharSequence.isNullOrBlank()) return fromCharSequence.toString().trim()
             return ""
         }

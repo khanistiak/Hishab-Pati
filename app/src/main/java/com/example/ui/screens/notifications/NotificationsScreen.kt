@@ -908,48 +908,50 @@ fun generateRealNotifications(
         }
     }
 
-    // 3. Debt Alerts: Triggered for real unsettled debts
-    for (debt in debts) {
-        if (!debt.isSettled) {
-            val remaining = debt.amount - debt.paidAmount
-            if (remaining > 0.0) {
-                val notifId = "debt_alert_${debt.id}"
-                if (!dismissedIds.contains(notifId)) {
-                    val isLent = debt.type == DebtType.LENT
-                    val title = if (isLent) "Upcoming Debt Collection: ${debt.personName}" else "Debt Payment Reminder: ${debt.personName}"
-                    val titleBn = if (isLent) "আসন্ন ঋণ সংগ্রহ: ${debt.personName}" else "ঋণ পরিশোধের অনুস্মারক: ${debt.personName}"
-                    val message = if (debt.dueDate.isNotBlank()) {
-                        "Remaining ${CurrencyFormatter.format(remaining, currencySymbol)} due on ${debt.dueDate}."
-                    } else {
-                        "Outstanding debt of ${CurrencyFormatter.format(remaining, currencySymbol)} with ${debt.personName}."
-                    }
-                    val messageBn = if (debt.dueDate.isNotBlank()) {
-                        "${debt.dueDate}-এ অবশিষ্ট ${CurrencyFormatter.format(remaining, currencySymbol, language = AppLanguage.BANGLA)} পরিশোধযোগ্য।"
-                    } else {
-                        "${debt.personName}-এর সাথে ${CurrencyFormatter.format(remaining, currencySymbol, language = AppLanguage.BANGLA)} বকেয়া রয়েছে।"
-                    }
+    // 3. Debt / Borrow & Lending Alerts: Triggered for real unsettled debts when enabled
+    if (extendedSettings.borrowLendingAlertsEnabled || extendedSettings.overdueAlertsEnabled) {
+        for (debt in debts) {
+            if (!debt.isSettled) {
+                val remaining = debt.amount - debt.paidAmount
+                if (remaining > 0.0) {
+                    val notifId = "debt_alert_${debt.id}"
+                    if (!dismissedIds.contains(notifId)) {
+                        val isLent = debt.type == DebtType.LENT
+                        val title = if (isLent) "Upcoming Debt Collection: ${debt.personName}" else "Debt Payment Reminder: ${debt.personName}"
+                        val titleBn = if (isLent) "আসন্ন ঋণ সংগ্রহ: ${debt.personName}" else "ঋণ পরিশোধের অনুস্মারক: ${debt.personName}"
+                        val message = if (debt.dueDate.isNotBlank()) {
+                            "Remaining ${CurrencyFormatter.format(remaining, currencySymbol)} due on ${debt.dueDate}."
+                        } else {
+                            "Outstanding debt of ${CurrencyFormatter.format(remaining, currencySymbol)} with ${debt.personName}."
+                        }
+                        val messageBn = if (debt.dueDate.isNotBlank()) {
+                            "${debt.dueDate}-এ অবশিষ্ট ${CurrencyFormatter.format(remaining, currencySymbol, language = AppLanguage.BANGLA)} পরিশোধযোগ্য।"
+                        } else {
+                            "${debt.personName}-এর সাথে ${CurrencyFormatter.format(remaining, currencySymbol, language = AppLanguage.BANGLA)} বকেয়া রয়েছে।"
+                        }
 
-                    results.add(
-                        AppNotification(
-                            id = notifId,
-                            title = title,
-                            titleBn = titleBn,
-                            message = message,
-                            messageBn = messageBn,
-                            timeAgo = if (debt.dueDate.isNotBlank()) debt.dueDate else "Active",
-                            timeAgoBn = if (debt.dueDate.isNotBlank()) debt.dueDate else "সক্রিয়",
-                            group = "EARLIER",
-                            groupBn = "পূর্বে",
-                            icon = Icons.Default.Payments,
-                            iconColor = Color(0xFF10B981),
-                            iconBgColor = Color(0xFFD1FAE5),
-                            category = NotificationCategory.ALERTS,
-                            isRead = readIds.contains(notifId),
-                            destinationType = NotificationDestinationType.DEBT,
-                            targetSearchQuery = debt.personName,
-                            targetEntityId = debt.id
+                        results.add(
+                            AppNotification(
+                                id = notifId,
+                                title = title,
+                                titleBn = titleBn,
+                                message = message,
+                                messageBn = messageBn,
+                                timeAgo = if (debt.dueDate.isNotBlank()) debt.dueDate else "Active",
+                                timeAgoBn = if (debt.dueDate.isNotBlank()) debt.dueDate else "সক্রিয়",
+                                group = "EARLIER",
+                                groupBn = "পূর্বে",
+                                icon = Icons.Default.Payments,
+                                iconColor = Color(0xFF10B981),
+                                iconBgColor = Color(0xFFD1FAE5),
+                                category = NotificationCategory.ALERTS,
+                                isRead = readIds.contains(notifId),
+                                destinationType = NotificationDestinationType.DEBT,
+                                targetSearchQuery = debt.personName,
+                                targetEntityId = debt.id
+                            )
                         )
-                    )
+                    }
                 }
             }
         }

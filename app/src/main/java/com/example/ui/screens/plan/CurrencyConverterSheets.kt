@@ -267,16 +267,20 @@ internal fun CurrencySearchBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 420.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp)
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     itemsIndexed(filteredCurrencies, key = { _, item -> item.code }) { index, currency ->
-                        if (index > 0) {
+                        val isSelected = currency.code == selectedCode
+                        val isPrevSelected = index > 0 && filteredCurrencies[index - 1].code == selectedCode
+
+                        if (index > 0 && !isSelected && !isPrevSelected) {
                             HorizontalDivider(
                                 thickness = 0.8.dp,
-                                color = if (isDark) Color(0x18FFFFFF) else Color(0xFFF1F5F9)
+                                color = if (isDark) Color(0x18FFFFFF) else Color(0xFFF1F5F9),
+                                modifier = Modifier.padding(horizontal = 8.dp)
                             )
                         }
-                        val isSelected = currency.code == selectedCode
                         val (pairRate, isCustom) = CurrencyRateRepository.getEffectivePairRate(
                             fromCode = referenceCurrency.code,
                             toCode = currency.code,
@@ -291,23 +295,27 @@ internal fun CurrencySearchBottomSheet(
                             Color.Transparent
                         }
 
-                        Row(
+                        Surface(
+                            onClick = { onSelect(currency) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = rowBg,
+                            border = if (isSelected) {
+                                BorderStroke(1.5.dp, primary.copy(alpha = 0.65f))
+                            } else {
+                                null
+                            },
+                            shadowElevation = 0.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(rowBg)
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(BorderStroke(1.5.dp, primary.copy(alpha = 0.65f)), RoundedCornerShape(14.dp))
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable { onSelect(currency) }
-                                .padding(horizontal = 8.dp, vertical = 12.dp)
-                                .testTag("currency_picker_item_${currency.code}"),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 2.dp)
+                                .testTag("currency_picker_item_${currency.code}")
                         ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                             CurrencyFlagBadge(
                                 currency = currency,
                                 isDark = isDark,
@@ -377,6 +385,7 @@ internal fun CurrencySearchBottomSheet(
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
                             }
                         }
                     }

@@ -64,32 +64,57 @@ import com.example.ui.theme.LocalIsDarkTheme
 
 import androidx.compose.ui.graphics.luminance
 
+/**
+ * Centralized signature Bento box card styling shared across Home, Activity, Plan, Insights,
+ * Budget Dashboard, and sub-screens for a cohesive light surface, crisp border, and ultra-soft elevation.
+ */
+object BentoCardDefaults {
+    val CornerRadius: Dp = 24.dp
+    val CompactCornerRadius: Dp = 20.dp
+    val DefaultElevation: Dp = 1.5.dp
+
+    fun containerColor(isDarkTheme: Boolean): Color =
+        if (isDarkTheme) CardBackgroundDark else CardBackgroundLight
+
+    fun borderColor(isDarkTheme: Boolean): Color =
+        if (isDarkTheme) Color(0x22FFFFFF) else CardBorderLight
+
+    fun borderStroke(isDarkTheme: Boolean, width: Dp = 1.dp): BorderStroke =
+        BorderStroke(width, borderColor(isDarkTheme))
+
+    fun shadowAmbientColor(isDarkTheme: Boolean): Color =
+        if (isDarkTheme) Color.Transparent else Color(0xFF4F46E5).copy(alpha = 0.06f)
+
+    fun shadowSpotColor(isDarkTheme: Boolean): Color =
+        if (isDarkTheme) Color.Transparent else Color(0xFF4F46E5).copy(alpha = 0.10f)
+}
+
 @Composable
 fun TranslucentCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 24.dp,
-    elevation: Dp = 2.dp,
+    cornerRadius: Dp = BentoCardDefaults.CornerRadius,
+    elevation: Dp = BentoCardDefaults.DefaultElevation,
     border: BorderStroke? = null,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val bgColor = remember(isDarkTheme) {
-        if (isDarkTheme) CardBackgroundDark else CardBackgroundLight
+        BentoCardDefaults.containerColor(isDarkTheme)
     }
     val cardContentColor = MaterialTheme.colorScheme.onSurface
     val effectiveBorder = remember(isDarkTheme, border) {
-        border ?: if (isDarkTheme) BorderStroke(1.dp, Color(0x22FFFFFF)) else BorderStroke(1.dp, CardBorderLight)
+        border ?: BentoCardDefaults.borderStroke(isDarkTheme)
     }
 
     val cardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val shadowAmbientColor = remember(isDarkTheme) {
-        if (isDarkTheme) Color.Black.copy(alpha = 0.32f) else Color(0xFF4F46E5).copy(alpha = 0.08f)
+        BentoCardDefaults.shadowAmbientColor(isDarkTheme)
     }
     val shadowSpotColor = remember(isDarkTheme) {
-        if (isDarkTheme) Color.Black.copy(alpha = 0.42f) else Color(0xFF4F46E5).copy(alpha = 0.12f)
+        BentoCardDefaults.shadowSpotColor(isDarkTheme)
     }
-    val cardModifier = if (elevation > 0.dp) {
+    val cardModifier = if (!isDarkTheme && elevation > 0.dp) {
         modifier
             .shadow(
                 elevation = elevation,

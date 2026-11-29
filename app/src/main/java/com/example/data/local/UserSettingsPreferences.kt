@@ -28,29 +28,39 @@ enum class CreditPaymentRemindMeOption(
 ) {
     ON_DUE_DATE("On the due date", "On the due date", "নির্ধারিত তারিখে", 0),
     ONE_DAY_BEFORE("1 day before", "1 day before", "১ দিন আগে", 1),
+    THREE_DAYS_BEFORE("3 days before", "3 days before", "৩ দিন আগে", 3),
     ONE_WEEK_BEFORE("1 week before", "1 week before", "১ সপ্তাহ আগে", 7);
 
     companion object {
-        fun fromKey(key: String): CreditPaymentRemindMeOption {
+        fun fromKey(key: String?): CreditPaymentRemindMeOption {
+            if (key.isNullOrBlank()) return ONE_DAY_BEFORE
             return entries.firstOrNull { it.storageKey.equals(key, ignoreCase = true) } ?: ONE_DAY_BEFORE
         }
     }
 }
 
 data class ExtendedSettingsState(
-    // Notification Manager
+    // Notification Manager (calm, high-value defaults; Daily Expense Reminder opt-in OFF by default)
     val notificationsEnabled: Boolean = true,
-    val dailyLoggingReminderEnabled: Boolean = true,
+    val dailyLoggingReminderEnabled: Boolean = false,
     val dailyLoggingReminderHour: Int = 20, // 8:00 PM
     val dailyLoggingReminderMinute: Int = 0,
     val creditPaymentDueReminderEnabled: Boolean = true,
     val creditPaymentRemindMeOption: String = CreditPaymentRemindMeOption.ONE_DAY_BEFORE.storageKey,
+    val billReminderHour: Int = 9, // 9:00 AM
+    val billReminderMinute: Int = 0,
+    val overdueAlertsEnabled: Boolean = true,
+    val goalMilestoneAlertsEnabled: Boolean = true,
+    val borrowLendingAlertsEnabled: Boolean = true,
     val creditStatementClosingReminderEnabled: Boolean = true,
     val plannedPaymentsSummaryEnabled: Boolean = true,
     val plannedPaymentsReminderHour: Int = 9, // 9:00 AM
     val plannedPaymentsReminderMinute: Int = 0,
-    val savedDailyLoggingReminderEnabled: Boolean = true,
+    val savedDailyLoggingReminderEnabled: Boolean = false,
     val savedCreditPaymentDueReminderEnabled: Boolean = true,
+    val savedOverdueAlertsEnabled: Boolean = true,
+    val savedGoalMilestoneAlertsEnabled: Boolean = true,
+    val savedBorrowLendingAlertsEnabled: Boolean = true,
     val savedCreditStatementClosingReminderEnabled: Boolean = true,
     val savedPlannedPaymentsSummaryEnabled: Boolean = true,
 
@@ -70,16 +80,25 @@ data class ExtendedSettingsState(
         return if (!enabled) {
             val snapDaily = if (this.notificationsEnabled) this.dailyLoggingReminderEnabled else this.savedDailyLoggingReminderEnabled
             val snapCreditDue = if (this.notificationsEnabled) this.creditPaymentDueReminderEnabled else this.savedCreditPaymentDueReminderEnabled
+            val snapOverdue = if (this.notificationsEnabled) this.overdueAlertsEnabled else this.savedOverdueAlertsEnabled
+            val snapGoals = if (this.notificationsEnabled) this.goalMilestoneAlertsEnabled else this.savedGoalMilestoneAlertsEnabled
+            val snapBorrow = if (this.notificationsEnabled) this.borrowLendingAlertsEnabled else this.savedBorrowLendingAlertsEnabled
             val snapStatement = if (this.notificationsEnabled) this.creditStatementClosingReminderEnabled else this.savedCreditStatementClosingReminderEnabled
             val snapPlanned = if (this.notificationsEnabled) this.plannedPaymentsSummaryEnabled else this.savedPlannedPaymentsSummaryEnabled
             copy(
                 notificationsEnabled = false,
                 dailyLoggingReminderEnabled = false,
                 creditPaymentDueReminderEnabled = false,
+                overdueAlertsEnabled = false,
+                goalMilestoneAlertsEnabled = false,
+                borrowLendingAlertsEnabled = false,
                 creditStatementClosingReminderEnabled = false,
                 plannedPaymentsSummaryEnabled = false,
                 savedDailyLoggingReminderEnabled = snapDaily,
                 savedCreditPaymentDueReminderEnabled = snapCreditDue,
+                savedOverdueAlertsEnabled = snapOverdue,
+                savedGoalMilestoneAlertsEnabled = snapGoals,
+                savedBorrowLendingAlertsEnabled = snapBorrow,
                 savedCreditStatementClosingReminderEnabled = snapStatement,
                 savedPlannedPaymentsSummaryEnabled = snapPlanned
             )
@@ -88,6 +107,9 @@ data class ExtendedSettingsState(
                 notificationsEnabled = true,
                 dailyLoggingReminderEnabled = this.savedDailyLoggingReminderEnabled,
                 creditPaymentDueReminderEnabled = this.savedCreditPaymentDueReminderEnabled,
+                overdueAlertsEnabled = this.savedOverdueAlertsEnabled,
+                goalMilestoneAlertsEnabled = this.savedGoalMilestoneAlertsEnabled,
+                borrowLendingAlertsEnabled = this.savedBorrowLendingAlertsEnabled,
                 creditStatementClosingReminderEnabled = this.savedCreditStatementClosingReminderEnabled,
                 plannedPaymentsSummaryEnabled = this.savedPlannedPaymentsSummaryEnabled
             )
@@ -109,13 +131,44 @@ data class ExtendedSettingsState(
 
     fun withCreditPaymentDueReminder(
         enabled: Boolean = this.creditPaymentDueReminderEnabled,
-        remindMeOption: String = this.creditPaymentRemindMeOption
+        remindMeOption: String = this.creditPaymentRemindMeOption,
+        hour: Int = this.billReminderHour,
+        minute: Int = this.billReminderMinute
     ): ExtendedSettingsState {
         val normalizedOption = CreditPaymentRemindMeOption.fromKey(remindMeOption).storageKey
         return copy(
             creditPaymentDueReminderEnabled = if (this.notificationsEnabled) enabled else false,
             savedCreditPaymentDueReminderEnabled = enabled,
-            creditPaymentRemindMeOption = normalizedOption
+            creditPaymentRemindMeOption = normalizedOption,
+            billReminderHour = hour.coerceIn(0, 23),
+            billReminderMinute = minute.coerceIn(0, 59)
+        )
+    }
+
+    fun withOverdueAlerts(
+        enabled: Boolean = this.overdueAlertsEnabled
+    ): ExtendedSettingsState {
+        return copy(
+            overdueAlertsEnabled = if (this.notificationsEnabled) enabled else false,
+            savedOverdueAlertsEnabled = enabled
+        )
+    }
+
+    fun withGoalMilestoneAlerts(
+        enabled: Boolean = this.goalMilestoneAlertsEnabled
+    ): ExtendedSettingsState {
+        return copy(
+            goalMilestoneAlertsEnabled = if (this.notificationsEnabled) enabled else false,
+            savedGoalMilestoneAlertsEnabled = enabled
+        )
+    }
+
+    fun withBorrowLendingAlerts(
+        enabled: Boolean = this.borrowLendingAlertsEnabled
+    ): ExtendedSettingsState {
+        return copy(
+            borrowLendingAlertsEnabled = if (this.notificationsEnabled) enabled else false,
+            savedBorrowLendingAlertsEnabled = enabled
         )
     }
 
@@ -229,72 +282,101 @@ object UserSettingsPreferences {
     }
 
     fun load(context: Context): ExtendedSettingsState {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val rawStartOfWeek = prefs.getInt("startOfWeek", Calendar.SUNDAY)
-        val validStartOfWeek = if (rawStartOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) rawStartOfWeek else Calendar.SUNDAY
+        return try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val rawStartOfWeek = prefs.getInt("startOfWeek", Calendar.SUNDAY)
+            val validStartOfWeek = if (rawStartOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) rawStartOfWeek else Calendar.SUNDAY
 
-        val notificationsEnabled = prefs.getBoolean("notificationsEnabled", true)
-        val rawDaily = prefs.getBoolean("dailyLoggingReminderEnabled", true)
-        val rawCreditDue = prefs.getBoolean("creditPaymentDueReminderEnabled", true)
-        val rawStatement = prefs.getBoolean("creditStatementClosingReminderEnabled", true)
-        val rawPlanned = prefs.getBoolean("plannedPaymentsSummaryEnabled", true)
+            val notificationsEnabled = prefs.getBoolean("notificationsEnabled", true)
+            val rawDaily = prefs.getBoolean("dailyLoggingReminderEnabled", false)
+            val rawCreditDue = prefs.getBoolean("creditPaymentDueReminderEnabled", true)
+            val rawOverdue = prefs.getBoolean("overdueAlertsEnabled", true)
+            val rawGoals = prefs.getBoolean("goalMilestoneAlertsEnabled", true)
+            val rawBorrow = prefs.getBoolean("borrowLendingAlertsEnabled", true)
+            val rawStatement = prefs.getBoolean("creditStatementClosingReminderEnabled", true)
+            val rawPlanned = prefs.getBoolean("plannedPaymentsSummaryEnabled", true)
 
-        val savedDaily = prefs.getBoolean("savedDailyLoggingReminderEnabled", rawDaily)
-        val savedCreditDue = prefs.getBoolean("savedCreditPaymentDueReminderEnabled", rawCreditDue)
-        val savedStatement = prefs.getBoolean("savedCreditStatementClosingReminderEnabled", rawStatement)
-        val savedPlanned = prefs.getBoolean("savedPlannedPaymentsSummaryEnabled", rawPlanned)
+            val savedDaily = prefs.getBoolean("savedDailyLoggingReminderEnabled", rawDaily)
+            val savedCreditDue = prefs.getBoolean("savedCreditPaymentDueReminderEnabled", rawCreditDue)
+            val savedOverdue = prefs.getBoolean("savedOverdueAlertsEnabled", rawOverdue)
+            val savedGoals = prefs.getBoolean("savedGoalMilestoneAlertsEnabled", rawGoals)
+            val savedBorrow = prefs.getBoolean("savedBorrowLendingAlertsEnabled", rawBorrow)
+            val savedStatement = prefs.getBoolean("savedCreditStatementClosingReminderEnabled", rawStatement)
+            val savedPlanned = prefs.getBoolean("savedPlannedPaymentsSummaryEnabled", rawPlanned)
 
-        return ExtendedSettingsState(
-            notificationsEnabled = notificationsEnabled,
-            dailyLoggingReminderEnabled = if (notificationsEnabled) rawDaily else false,
-            dailyLoggingReminderHour = prefs.getInt("dailyLoggingReminderHour", 20).coerceIn(0, 23),
-            dailyLoggingReminderMinute = prefs.getInt("dailyLoggingReminderMinute", 0).coerceIn(0, 59),
-            creditPaymentDueReminderEnabled = if (notificationsEnabled) rawCreditDue else false,
-            creditPaymentRemindMeOption = CreditPaymentRemindMeOption.fromKey(
-                prefs.getString("creditPaymentRemindMeOption", CreditPaymentRemindMeOption.ONE_DAY_BEFORE.storageKey)
-                    ?: CreditPaymentRemindMeOption.ONE_DAY_BEFORE.storageKey
-            ).storageKey,
-            creditStatementClosingReminderEnabled = if (notificationsEnabled) rawStatement else false,
-            plannedPaymentsSummaryEnabled = if (notificationsEnabled) rawPlanned else false,
-            plannedPaymentsReminderHour = prefs.getInt("plannedPaymentsReminderHour", 9).coerceIn(0, 23),
-            plannedPaymentsReminderMinute = prefs.getInt("plannedPaymentsReminderMinute", 0).coerceIn(0, 59),
-            savedDailyLoggingReminderEnabled = savedDaily,
-            savedCreditPaymentDueReminderEnabled = savedCreditDue,
-            savedCreditStatementClosingReminderEnabled = savedStatement,
-            savedPlannedPaymentsSummaryEnabled = savedPlanned,
-            enableSubcategories = prefs.getBoolean("enableSubcategories", true),
-            autoOpenAmountKeypad = prefs.getBoolean("autoOpenAmountKeypad", false),
-            defaultWalletId = prefs.getString("defaultWalletId", "") ?: "",
-            startOfWeek = validStartOfWeek,
-            useScreenLock = prefs.getBoolean("useScreenLock", false),
-            hapticFeedbackEnabled = prefs.getBoolean("hapticFeedbackEnabled", true)
-        )
+            ExtendedSettingsState(
+                notificationsEnabled = notificationsEnabled,
+                dailyLoggingReminderEnabled = if (notificationsEnabled) rawDaily else false,
+                dailyLoggingReminderHour = prefs.getInt("dailyLoggingReminderHour", 20).coerceIn(0, 23),
+                dailyLoggingReminderMinute = prefs.getInt("dailyLoggingReminderMinute", 0).coerceIn(0, 59),
+                creditPaymentDueReminderEnabled = if (notificationsEnabled) rawCreditDue else false,
+                creditPaymentRemindMeOption = CreditPaymentRemindMeOption.fromKey(
+                    prefs.getString("creditPaymentRemindMeOption", CreditPaymentRemindMeOption.ONE_DAY_BEFORE.storageKey)
+                ).storageKey,
+                billReminderHour = prefs.getInt("billReminderHour", 9).coerceIn(0, 23),
+                billReminderMinute = prefs.getInt("billReminderMinute", 0).coerceIn(0, 59),
+                overdueAlertsEnabled = if (notificationsEnabled) rawOverdue else false,
+                goalMilestoneAlertsEnabled = if (notificationsEnabled) rawGoals else false,
+                borrowLendingAlertsEnabled = if (notificationsEnabled) rawBorrow else false,
+                creditStatementClosingReminderEnabled = if (notificationsEnabled) rawStatement else false,
+                plannedPaymentsSummaryEnabled = if (notificationsEnabled) rawPlanned else false,
+                plannedPaymentsReminderHour = prefs.getInt("plannedPaymentsReminderHour", 9).coerceIn(0, 23),
+                plannedPaymentsReminderMinute = prefs.getInt("plannedPaymentsReminderMinute", 0).coerceIn(0, 59),
+                savedDailyLoggingReminderEnabled = savedDaily,
+                savedCreditPaymentDueReminderEnabled = savedCreditDue,
+                savedOverdueAlertsEnabled = savedOverdue,
+                savedGoalMilestoneAlertsEnabled = savedGoals,
+                savedBorrowLendingAlertsEnabled = savedBorrow,
+                savedCreditStatementClosingReminderEnabled = savedStatement,
+                savedPlannedPaymentsSummaryEnabled = savedPlanned,
+                enableSubcategories = prefs.getBoolean("enableSubcategories", true),
+                autoOpenAmountKeypad = prefs.getBoolean("autoOpenAmountKeypad", false),
+                defaultWalletId = prefs.getString("defaultWalletId", "") ?: "",
+                startOfWeek = validStartOfWeek,
+                useScreenLock = prefs.getBoolean("useScreenLock", false),
+                hapticFeedbackEnabled = prefs.getBoolean("hapticFeedbackEnabled", true)
+            )
+        } catch (_: Exception) {
+            ExtendedSettingsState()
+        }
     }
 
     fun save(context: Context, state: ExtendedSettingsState) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putBoolean("notificationsEnabled", state.notificationsEnabled)
-            .putBoolean("dailyLoggingReminderEnabled", state.dailyLoggingReminderEnabled)
-            .putInt("dailyLoggingReminderHour", state.dailyLoggingReminderHour.coerceIn(0, 23))
-            .putInt("dailyLoggingReminderMinute", state.dailyLoggingReminderMinute.coerceIn(0, 59))
-            .putBoolean("creditPaymentDueReminderEnabled", state.creditPaymentDueReminderEnabled)
-            .putString("creditPaymentRemindMeOption", state.creditPaymentRemindMeOption)
-            .putBoolean("creditStatementClosingReminderEnabled", state.creditStatementClosingReminderEnabled)
-            .putBoolean("plannedPaymentsSummaryEnabled", state.plannedPaymentsSummaryEnabled)
-            .putInt("plannedPaymentsReminderHour", state.plannedPaymentsReminderHour.coerceIn(0, 23))
-            .putInt("plannedPaymentsReminderMinute", state.plannedPaymentsReminderMinute.coerceIn(0, 59))
-            .putBoolean("savedDailyLoggingReminderEnabled", state.savedDailyLoggingReminderEnabled)
-            .putBoolean("savedCreditPaymentDueReminderEnabled", state.savedCreditPaymentDueReminderEnabled)
-            .putBoolean("savedCreditStatementClosingReminderEnabled", state.savedCreditStatementClosingReminderEnabled)
-            .putBoolean("savedPlannedPaymentsSummaryEnabled", state.savedPlannedPaymentsSummaryEnabled)
-            .putBoolean("enableSubcategories", state.enableSubcategories)
-            .putBoolean("autoOpenAmountKeypad", state.autoOpenAmountKeypad)
-            .putString("defaultWalletId", state.defaultWalletId)
-            .putInt("startOfWeek", state.startOfWeek)
-            .putBoolean("useScreenLock", state.useScreenLock)
-            .putBoolean("hapticFeedbackEnabled", state.hapticFeedbackEnabled)
-            .apply()
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putBoolean("notificationsEnabled", state.notificationsEnabled)
+                .putBoolean("dailyLoggingReminderEnabled", state.dailyLoggingReminderEnabled)
+                .putInt("dailyLoggingReminderHour", state.dailyLoggingReminderHour.coerceIn(0, 23))
+                .putInt("dailyLoggingReminderMinute", state.dailyLoggingReminderMinute.coerceIn(0, 59))
+                .putBoolean("creditPaymentDueReminderEnabled", state.creditPaymentDueReminderEnabled)
+                .putString("creditPaymentRemindMeOption", state.creditPaymentRemindMeOption)
+                .putInt("billReminderHour", state.billReminderHour.coerceIn(0, 23))
+                .putInt("billReminderMinute", state.billReminderMinute.coerceIn(0, 59))
+                .putBoolean("overdueAlertsEnabled", state.overdueAlertsEnabled)
+                .putBoolean("goalMilestoneAlertsEnabled", state.goalMilestoneAlertsEnabled)
+                .putBoolean("borrowLendingAlertsEnabled", state.borrowLendingAlertsEnabled)
+                .putBoolean("creditStatementClosingReminderEnabled", state.creditStatementClosingReminderEnabled)
+                .putBoolean("plannedPaymentsSummaryEnabled", state.plannedPaymentsSummaryEnabled)
+                .putInt("plannedPaymentsReminderHour", state.plannedPaymentsReminderHour.coerceIn(0, 23))
+                .putInt("plannedPaymentsReminderMinute", state.plannedPaymentsReminderMinute.coerceIn(0, 59))
+                .putBoolean("savedDailyLoggingReminderEnabled", state.savedDailyLoggingReminderEnabled)
+                .putBoolean("savedCreditPaymentDueReminderEnabled", state.savedCreditPaymentDueReminderEnabled)
+                .putBoolean("savedOverdueAlertsEnabled", state.savedOverdueAlertsEnabled)
+                .putBoolean("savedGoalMilestoneAlertsEnabled", state.savedGoalMilestoneAlertsEnabled)
+                .putBoolean("savedBorrowLendingAlertsEnabled", state.savedBorrowLendingAlertsEnabled)
+                .putBoolean("savedCreditStatementClosingReminderEnabled", state.savedCreditStatementClosingReminderEnabled)
+                .putBoolean("savedPlannedPaymentsSummaryEnabled", state.savedPlannedPaymentsSummaryEnabled)
+                .putBoolean("enableSubcategories", state.enableSubcategories)
+                .putBoolean("autoOpenAmountKeypad", state.autoOpenAmountKeypad)
+                .putString("defaultWalletId", state.defaultWalletId)
+                .putInt("startOfWeek", state.startOfWeek)
+                .putBoolean("useScreenLock", state.useScreenLock)
+                .putBoolean("hapticFeedbackEnabled", state.hapticFeedbackEnabled)
+                .apply()
+        } catch (_: Exception) {
+            // Safely ignore storage errors so notification toggles never crash
+        }
     }
 
     private const val KEY_LAST_UPDATE_CHECK_MS = "lastUpdateCheckTimestamp"

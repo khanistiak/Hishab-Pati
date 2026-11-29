@@ -194,7 +194,8 @@ fun CategoriesScreen(
 
     // List mode tab: 0 = Expense, 1 = Income, 2 = Transfer
     var selectedTab by androidx.compose.runtime.saveable.rememberSaveable(navScopeKey) { mutableIntStateOf(0) }
-    var sortType by remember(selectedTab) { mutableStateOf(viewModel.loadCategorySortType(selectedTab)) }
+    val categorySortTypes by viewModel.categorySortTypes.collectAsState()
+    val sortType = categorySortTypes[selectedTab] ?: CategorySortType.DEFAULT
     var showSortMenu by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
 
@@ -278,21 +279,17 @@ fun CategoriesScreen(
         val transferCount = categories.count { it.isTransfer }
 
         val activeList = remember(categories, selectedTab, sortType, transactions) {
-            val filtered = when (selectedTab) {
-                0 -> categories.filter { !it.isIncome && !it.isTransfer }
-                1 -> categories.filter { it.isIncome && !it.isTransfer }
-                else -> categories.filter { it.isTransfer }
-            }
-            when (sortType) {
-                CategorySortType.DEFAULT, CategorySortType.CUSTOM -> filtered.sortedBy { it.sortOrder }
-                CategorySortType.MOST_USED -> {
-                    val usageMap = transactions.groupBy { it.category }.mapValues { it.value.size }
-                    filtered.sortedByDescending { usageMap[it.name] ?: 0 }
-                }
-            }
+            com.example.ui.util.CategoryOrderingUtil.sortCategories(
+                categories = categories,
+                tabIndex = selectedTab,
+                sortType = sortType,
+                transactions = transactions,
+                activeOnly = false
+            )
         }
 
-        var localList by remember { mutableStateOf(activeList) }
+        var localList by remember(selectedTab) { mutableStateOf(activeList) }
+        var expectedOrderIds by remember(selectedTab) { mutableStateOf<List<String>?>(null) }
         val haptic = LocalHapticFeedback.current
 
         val dragDropState = rememberDragDropListState(
@@ -304,16 +301,16 @@ fun CategoriesScreen(
                     val item = list.removeAt(fromIndex)
                     list.add(toIndex, item)
                     localList = list
-                    sortType = CategorySortType.CUSTOM
-                    viewModel.saveCategorySortType(selectedTab, CategorySortType.CUSTOM)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             },
             onDragEnd = {
-                viewModel.updateCategoriesOrder(localList)
-                viewModel.saveCategorySortType(selectedTab, CategorySortType.CUSTOM)
+                val committed = localList
+                expectedOrderIds = committed.map { it.id }
+                viewModel.updateCategoriesOrder(committed)
             },
             onDragCancel = {
+                expectedOrderIds = null
                 localList = activeList
             },
             keyProvider = { idx ->
@@ -324,7 +321,11 @@ fun CategoriesScreen(
 
         LaunchedEffect(activeList) {
             if (!dragDropState.isDragging) {
-                localList = activeList
+                val pendingIds = expectedOrderIds
+                if (pendingIds == null || activeList.map { it.id } == pendingIds) {
+                    expectedOrderIds = null
+                    localList = activeList
+                }
             }
         }
 
@@ -427,7 +428,7 @@ fun CategoriesScreen(
                                     }
                                 },
                                 onClick = {
-                                    sortType = CategorySortType.DEFAULT
+                                    expectedOrderIds = null
                                     viewModel.saveCategorySortType(selectedTab, CategorySortType.DEFAULT)
                                     showSortMenu = false
                                 }
@@ -460,7 +461,7 @@ fun CategoriesScreen(
                                     }
                                 },
                                 onClick = {
-                                    sortType = CategorySortType.CUSTOM
+                                    expectedOrderIds = null
                                     viewModel.saveCategorySortType(selectedTab, CategorySortType.CUSTOM)
                                     showSortMenu = false
                                 }
@@ -493,7 +494,7 @@ fun CategoriesScreen(
                                     }
                                 },
                                 onClick = {
-                                    sortType = CategorySortType.MOST_USED
+                                    expectedOrderIds = null
                                     viewModel.saveCategorySortType(selectedTab, CategorySortType.MOST_USED)
                                     showSortMenu = false
                                 }
@@ -823,9 +824,8 @@ fun CategoriesScreen(
                 confirmButton = {
                     Button(
                         onClick = {
+                            expectedOrderIds = null
                             viewModel.restoreDefaultCategories()
-                            sortType = CategorySortType.DEFAULT
-                            viewModel.saveCategorySortType(selectedTab, CategorySortType.DEFAULT)
                             showRestoreDialog = false
                         },
                         shape = RoundedCornerShape(20.dp),

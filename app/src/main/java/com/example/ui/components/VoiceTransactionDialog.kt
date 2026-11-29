@@ -2,13 +2,18 @@ package com.example.ui.components
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -102,6 +107,8 @@ fun VoiceTransactionDialog(
     val settings by viewModel.settings.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val categories by viewModel.categories.collectAsState()
+    val transactions by viewModel.transactions.collectAsState()
+    val categorySortTypes by viewModel.categorySortTypes.collectAsState()
     val vmParsedResult by viewModel.voiceParsedResult.collectAsState()
 
     val isBangla = settings?.language == AppLanguage.BANGLA
@@ -178,15 +185,206 @@ fun VoiceTransactionDialog(
 
     val speechRecognizerRef = remember { mutableStateOf<SpeechRecognizer?>(null) }
     var recognizerNeedsRecreate by remember { mutableStateOf(false) }
+    var hasAutoFallenBackForAttempt by remember { mutableStateOf(false) }
+    val isDialogDisposed = remember { AtomicBoolean(false) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val activeToastRef = remember { mutableStateOf<Toast?>(null) }
+
+    fun runOnMain(action: () -> Unit) {
+        if (isDialogDisposed.get()) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            try {
+                action()
+            } catch (e: Exception) {
+                Log.w(VoiceInputController.TAG, "Main thread voice action failed safely", e)
+            }
+        } else {
+            mainHandler.post {
+                if (!isDialogDisposed.get()) {
+                    try {
+                        action()
+                    } catch (e: Exception) {
+                        Log.w(VoiceInputController.TAG, "Posted voice action failed safely", e)
+                    }
+                }
+            }
+        }
+    }
+
+    fun showVoiceToast(message: String) {
+        if (message.isBlank()) return
+        runOnMain {
+            try {
+                activeToastRef.value?.cancel()
+                val toast = Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT)
+                activeToastRef.value = toast
+                toast.show()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun releaseSpeechRecognizer() {
+        val current = speechRecognizerRef.value
+        speechRecognizerRef.value = null
+        recognizerNeedsRecreate = false
+        if (current != null) {
+            try {
+                current.stopListening()
+            } catch (_: Exception) {
+            }
+            try {
+                current.cancel()
+            } catch (_: Exception) {
+            }
+            try {
+                current.destroy()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    val googleSpeechIntentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (isDialogDisposed.get()) return@rememberLauncherForActivityResult
+        when (result.resultCode) {
+            Activity.RESULT_OK -> {
+                val bestMatch = VoiceInputController.extractBestCandidateFromIntent(result.data)
+                Log.d(
+                    VoiceInputController.TAG,
+                    "googleSpeechIntentLauncher RESULT_OK: hasMatch=${bestMatch.isNotBlank()}, length=${bestMatch.length}"
+                )
+                controller.onFinalTextCaptured(bestMatch)
+                if (bestMatch.isNotBlank()) {
+                    showVoiceToast(
+                        if (isBangla) "কথা শনাক্ত হয়েছে! নিচে যাচাই করে সম্পন্ন করুন।"
+                        else "Speech captured! Tap Complete Voice Input."
+                    )
+                }
+            }
+            RecognizerIntent.RESULT_NO_MATCH -> {
+                Log.w(VoiceInputController.TAG, "googleSpeechIntentLauncher RESULT_NO_MATCH")
+                controller.onError(SpeechRecognizer.ERROR_NO_MATCH)
+            }
+            RecognizerIntent.RESULT_NETWORK_ERROR -> {
+                Log.w(VoiceInputController.TAG, "googleSpeechIntentLauncher RESULT_NETWORK_ERROR")
+                controller.onError(SpeechRecognizer.ERROR_NETWORK)
+            }
+            RecognizerIntent.RESULT_AUDIO_ERROR -> {
+                Log.w(VoiceInputController.TAG, "googleSpeechIntentLauncher RESULT_AUDIO_ERROR")
+                controller.onError(SpeechRecognizer.ERROR_AUDIO)
+            }
+            RecognizerIntent.RESULT_SERVER_ERROR -> {
+                Log.w(VoiceInputController.TAG, "googleSpeechIntentLauncher RESULT_SERVER_ERROR")
+                controller.onError(SpeechRecognizer.ERROR_SERVER)
+            }
+            RecognizerIntent.RESULT_CLIENT_ERROR -> {
+                Log.w(VoiceInputController.TAG, "googleSpeechIntentLauncher RESULT_CLIENT_ERROR")
+                controller.onError(SpeechRecognizer.ERROR_CLIENT)
+            }
+            else -> {
+                Log.d(
+                    VoiceInputController.TAG,
+                    "googleSpeechIntentLauncher cancelled: resultCode=${result.resultCode}"
+                )
+                controller.onSystemRecognizerCancelled()
+            }
+        }
+    }
+
+    fun launchGoogleSpeechDialog(
+        languageTag: String = controller.state.value.selectedLocale.languageTag,
+        isAutoFallback: Boolean = false
+    ) {
+        if (isDialogDisposed.get()) return
+        // Fully release any active/busy in-app SpeechRecognizer so the microphone is free
+        releaseSpeechRecognizer()
+
+        if (!VoiceInputController.isActivityRecognizerAvailable(context)) {
+            controller.checkServiceAvailability(false)
+            showVoiceToast(
+                if (isBangla) {
+                    "এই ডিভাইসে গুগল স্পিচ রিকগনিশন ইনস্টল করা নেই। নিচে টাইপ করে লিখুন।"
+                } else {
+                    "Speech recognition is not installed on this device. You can type below."
+                }
+            )
+            return
+        }
+
+        val currentLocale = controller.state.value.selectedLocale
+        val isBanglaLocale = currentLocale == VoiceLocaleOption.BANGLA ||
+            languageTag.startsWith("bn", ignoreCase = true)
+        controller.onSystemRecognizerLaunching(currentLocale, isFallback = isAutoFallback)
+        showVoiceToast(
+            if (isBangla || isBanglaLocale) {
+                "গুগল স্পিচ রিকগনিশন চালু হচ্ছে (${currentLocale.labelBn})..."
+            } else {
+                "Opening Google Speech Recognition (${currentLocale.labelEn})..."
+            }
+        )
+
+        val promptText = if (isBangla || isBanglaLocale) {
+            "আপনার খরচের কথা বলুন (যেমন: বাজারে ৫০০ টাকা খরচ)"
+        } else {
+            "Speak your expense (e.g., spent 500 on groceries with Cash)"
+        }
+
+        try {
+            val intent = VoiceInputController.buildRecognizerIntent(
+                languageTag = languageTag,
+                callingPackage = context.packageName,
+                useFallbackLocale = false
+            ).apply {
+                putExtra(RecognizerIntent.EXTRA_PROMPT, promptText)
+            }
+            googleSpeechIntentLauncher.launch(intent)
+        } catch (primaryEx: Exception) {
+            Log.w(VoiceInputController.TAG, "Primary RecognizerIntent launch failed, trying fallback locale", primaryEx)
+            try {
+                val fallbackIntent = VoiceInputController.buildRecognizerIntent(
+                    languageTag = languageTag,
+                    callingPackage = context.packageName,
+                    useFallbackLocale = true
+                ).apply {
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, promptText)
+                }
+                googleSpeechIntentLauncher.launch(fallbackIntent)
+            } catch (fallbackEx: ActivityNotFoundException) {
+                Log.e(VoiceInputController.TAG, "No activity available for ACTION_RECOGNIZE_SPEECH", fallbackEx)
+                controller.checkServiceAvailability(false)
+                showVoiceToast(
+                    if (isBangla) {
+                        "এই ডিভাইসে স্পিচ রিকগনিশন অ্যাপ পাওয়া যায়নি। নিচে টাইপ করুন।"
+                    } else {
+                        "No speech recognition app installed on this device. Type your expense below."
+                    }
+                )
+            } catch (fallbackEx: Exception) {
+                Log.e(VoiceInputController.TAG, "Fallback RecognizerIntent launch failed", fallbackEx)
+                controller.checkServiceAvailability(false)
+                showVoiceToast(
+                    if (isBangla) {
+                        "স্পিচ রিকগনিশন চালু করা যায়নি। নিচে টাইপ করে লিখুন।"
+                    } else {
+                        "Could not launch speech recognition. You can type your expense below."
+                    }
+                )
+            }
+        }
+    }
 
     val recognitionListener = remember {
         object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                if (isDialogDisposed.get()) return
                 Log.d(VoiceInputController.TAG, "Listener.onReadyForSpeech")
                 controller.onReadyForSpeech()
             }
 
             override fun onBeginningOfSpeech() {
+                if (isDialogDisposed.get()) return
                 Log.d(VoiceInputController.TAG, "Listener.onBeginningOfSpeech")
                 controller.onBeginningOfSpeech()
             }
@@ -195,12 +393,38 @@ fun VoiceTransactionDialog(
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
+                if (isDialogDisposed.get()) return
                 Log.d(VoiceInputController.TAG, "Listener.onEndOfSpeech")
                 controller.onEndOfSpeech()
             }
 
             override fun onError(error: Int) {
+                if (isDialogDisposed.get()) return
                 Log.w(VoiceInputController.TAG, "Listener.onError: $error (${VoiceInputController.getErrorCodeName(error)})")
+
+                val currentState = controller.state.value
+                // Automatically fall back to system RecognizerIntent dialog when in-app SpeechRecognizer fails
+                // with client/busy/server/language/no-match errors and no text has been captured yet.
+                if (
+                    !currentState.hasUsableText &&
+                    !hasAutoFallenBackForAttempt &&
+                    VoiceInputController.shouldAutoFallbackToSystemRecognizer(error) &&
+                    VoiceInputController.isActivityRecognizerAvailable(context)
+                ) {
+                    hasAutoFallenBackForAttempt = true
+                    Log.i(
+                        VoiceInputController.TAG,
+                        "Auto-falling back to system RecognizerIntent after in-app error=$error"
+                    )
+                    runOnMain {
+                        launchGoogleSpeechDialog(
+                            languageTag = controller.state.value.selectedLocale.languageTag,
+                            isAutoFallback = true
+                        )
+                    }
+                    return
+                }
+
                 if (
                     error == SpeechRecognizer.ERROR_CLIENT ||
                     error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
@@ -216,11 +440,22 @@ fun VoiceTransactionDialog(
             }
 
             override fun onResults(results: Bundle?) {
+                if (isDialogDisposed.get()) return
                 Log.d(VoiceInputController.TAG, "Listener.onResults received")
                 controller.onResults(results)
+                if (controller.state.value.hasUsableText) {
+                    showVoiceToast(
+                        if (controller.state.value.isBanglaUi) {
+                            "কথা শনাক্ত হয়েছে! নিচে যাচাই করে সম্পন্ন করুন।"
+                        } else {
+                            "Speech captured! Tap Complete Voice Input."
+                        }
+                    )
+                }
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (isDialogDisposed.get()) return
                 Log.d(VoiceInputController.TAG, "Listener.onPartialResults received")
                 controller.onPartialResults(partialResults)
             }
@@ -230,36 +465,39 @@ fun VoiceTransactionDialog(
     }
 
     fun getOrCreateSpeechRecognizer(): SpeechRecognizer? {
+        val defaultAvailable = try {
+            SpeechRecognizer.isRecognitionAvailable(context)
+        } catch (_: Exception) {
+            false
+        }
         val resolvedComponent = VoiceInputController.resolveRecognitionServiceComponent(context)
-        val directAvailable = SpeechRecognizer.isRecognitionAvailable(context)
         Log.d(
             VoiceInputController.TAG,
-            "getOrCreateSpeechRecognizer: resolvedComponent=$resolvedComponent, directAvailable=$directAvailable"
+            "getOrCreateSpeechRecognizer: defaultAvailable=$defaultAvailable, resolvedComponent=$resolvedComponent"
         )
-        if (!directAvailable && resolvedComponent == null) {
+        if (!defaultAvailable && resolvedComponent == null) {
             return null
         }
         val existing = speechRecognizerRef.value
         if (existing != null && !recognizerNeedsRecreate) {
             return existing
         }
-        try {
-            existing?.cancel()
-            existing?.destroy()
-        } catch (_: Exception) {
-        }
-        speechRecognizerRef.value = null
+        releaseSpeechRecognizer()
         return try {
+            // Prefer the OS default SpeechRecognizer binding first (most reliable on Android 11-16);
+            // only fall back to explicit ComponentName if default creation fails.
             val recognizer = when {
-                resolvedComponent != null -> {
+                defaultAvailable -> {
                     try {
-                        SpeechRecognizer.createSpeechRecognizer(context, resolvedComponent)
-                    } catch (e: Exception) {
-                        Log.w(VoiceInputController.TAG, "Resolved component failed, falling back to default", e)
                         SpeechRecognizer.createSpeechRecognizer(context)
+                    } catch (e: Exception) {
+                        Log.w(VoiceInputController.TAG, "Default SpeechRecognizer failed, trying resolved component", e)
+                        resolvedComponent?.let { SpeechRecognizer.createSpeechRecognizer(context, it) }
                     }
                 }
-                directAvailable -> SpeechRecognizer.createSpeechRecognizer(context)
+                resolvedComponent != null -> {
+                    SpeechRecognizer.createSpeechRecognizer(context, resolvedComponent)
+                }
                 else -> null
             }
             recognizer?.also { created ->
@@ -274,57 +512,23 @@ fun VoiceTransactionDialog(
         }
     }
 
-    val googleSpeechIntentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val bestMatch = VoiceInputController.extractBestCandidateFromIntent(result.data)
-            Log.d(VoiceInputController.TAG, "googleSpeechIntentLauncher RESULT_OK: hasMatch=${bestMatch.isNotBlank()}, length=${bestMatch.length}")
-            controller.onFinalTextCaptured(bestMatch)
-        } else {
-            Log.d(VoiceInputController.TAG, "googleSpeechIntentLauncher cancelled or failed: resultCode=${result.resultCode}")
-            controller.onEndOfSpeech()
-        }
-    }
-
-    fun launchGoogleSpeechDialog(languageTag: String = uiState.selectedLocale.languageTag) {
-        if (!VoiceInputController.isSpeechServiceAvailable(context)) {
-            controller.checkServiceAvailability(false)
-            return
-        }
-        try {
+    fun stopSpeechListening() {
+        runOnMain {
             try {
                 speechRecognizerRef.value?.stopListening()
             } catch (_: Exception) {
             }
-            val intent = VoiceInputController.buildRecognizerIntent(
-                languageTag = languageTag,
-                callingPackage = context.packageName
-            ).apply {
-                putExtra(
-                    RecognizerIntent.EXTRA_PROMPT,
-                    if (isBangla) "আপনার খরচের কথা বলুন (যেমন: বাজারে ৫০০ টাকা খরচ)"
-                    else "Speak your expense (e.g., spent 500 on groceries with Cash)"
-                )
-            }
-            googleSpeechIntentLauncher.launch(intent)
-        } catch (_: Exception) {
-            controller.checkServiceAvailability(false)
+            controller.onEndOfSpeech()
         }
-    }
-
-    fun stopSpeechListening() {
-        try {
-            speechRecognizerRef.value?.stopListening()
-        } catch (_: Exception) {
-        }
-        controller.onEndOfSpeech()
     }
 
     fun startSpeechListening(
-        languageTag: String = uiState.selectedLocale.languageTag,
+        languageTag: String = controller.state.value.selectedLocale.languageTag,
         isRetry: Boolean = false
     ) {
+        if (isDialogDisposed.get()) return
+        hasAutoFallenBackForAttempt = false
+
         val hasPerm = VoiceInputController.hasRecordAudioPermission(context)
         val serviceAvailable = VoiceInputController.isSpeechServiceAvailable(context)
 
@@ -334,35 +538,76 @@ fun VoiceTransactionDialog(
             controller.onStartListeningRequested(hasPerm, serviceAvailable)
         }
         if (!canProceed) {
+            if (!serviceAvailable) {
+                showVoiceToast(
+                    if (isBangla) {
+                        "এই ডিভাইসে স্পিচ রিকগনিশন ইনস্টল নেই। নিচে টাইপ করে লিখুন।"
+                    } else {
+                        "Speech recognition is not installed on this device. Type your expense below."
+                    }
+                )
+            }
             return
         }
 
-        val recognizer = getOrCreateSpeechRecognizer()
-        if (recognizer != null) {
-            try {
-                val intent = VoiceInputController.buildRecognizerIntent(
-                    languageTag = languageTag,
-                    callingPackage = context.packageName
-                )
-                Log.d(VoiceInputController.TAG, "SpeechRecognizer.startListening called: locale=$languageTag, pkg=${context.packageName}")
-                recognizer.startListening(intent)
-            } catch (e: Exception) {
-                Log.w(VoiceInputController.TAG, "startListening failed, falling back to Google Speech Dialog", e)
-                recognizerNeedsRecreate = true
-                launchGoogleSpeechDialog(languageTag)
+        val currentLocale = controller.state.value.selectedLocale
+        val directAvailable = VoiceInputController.isDirectRecognizerAvailable(context)
+        if (!directAvailable) {
+            Log.d(VoiceInputController.TAG, "Direct SpeechRecognizer unavailable; using system RecognizerIntent")
+            launchGoogleSpeechDialog(languageTag, isAutoFallback = false)
+            return
+        }
+
+        runOnMain {
+            val recognizer = getOrCreateSpeechRecognizer()
+            if (recognizer != null) {
+                try {
+                    val intent = VoiceInputController.buildRecognizerIntent(
+                        languageTag = languageTag,
+                        callingPackage = context.packageName,
+                        useFallbackLocale = false
+                    )
+                    Log.d(
+                        VoiceInputController.TAG,
+                        "SpeechRecognizer.startListening called: locale=$languageTag, pkg=${context.packageName}"
+                    )
+                    recognizer.startListening(intent)
+                    showVoiceToast(
+                        if (currentLocale == VoiceLocaleOption.BANGLA) {
+                            "শুনছি (বাংলা BD)... এখন বলুন"
+                        } else {
+                            "Listening (English)... speak now"
+                        }
+                    )
+                } catch (e: Exception) {
+                    Log.w(VoiceInputController.TAG, "startListening failed, falling back to Google Speech Dialog", e)
+                    hasAutoFallenBackForAttempt = true
+                    releaseSpeechRecognizer()
+                    launchGoogleSpeechDialog(languageTag, isAutoFallback = true)
+                }
+            } else {
+                Log.d(VoiceInputController.TAG, "SpeechRecognizer creation returned null; using Google Speech Dialog")
+                hasAutoFallenBackForAttempt = true
+                launchGoogleSpeechDialog(languageTag, isAutoFallback = true)
             }
-        } else {
-            Log.d(VoiceInputController.TAG, "No background SpeechRecognizer available, using Google Speech Dialog")
-            launchGoogleSpeechDialog(languageTag)
         }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
+        if (isDialogDisposed.get()) return@rememberLauncherForActivityResult
         controller.onPermissionResult(isGranted)
         if (isGranted) {
-            startSpeechListening(uiState.selectedLocale.languageTag)
+            startSpeechListening(controller.state.value.selectedLocale.languageTag)
+        } else {
+            showVoiceToast(
+                if (isBangla) {
+                    "মাইক্রোফোন পারমিশন প্রয়োজন। নিচে টাইপ করেও খরচ লিখতে পারেন।"
+                } else {
+                    "Microphone permission needed to speak. You can still type below."
+                }
+            )
         }
     }
 
@@ -384,24 +629,26 @@ fun VoiceTransactionDialog(
     }
 
     fun onCompleteVoiceInputClicked() {
-        try {
-            speechRecognizerRef.value?.stopListening()
-        } catch (_: Exception) {
-        }
+        releaseSpeechRecognizer()
         val parsed = controller.completeVoiceInput(accounts, categories) ?: return
         viewModel.processVoiceInput(parsed.rawText)
         populateReviewFromParsed(parsed)
+        showVoiceToast(
+            if (isBangla) "খরচের তথ্য বিশ্লেষণ করা হয়েছে! নিচে যাচাই করুন।"
+            else "Expense details parsed! Review below."
+        )
     }
 
     DisposableEffect(context) {
         onDispose {
+            isDialogDisposed.set(true)
+            mainHandler.removeCallbacksAndMessages(null)
             try {
-                speechRecognizerRef.value?.stopListening()
-                speechRecognizerRef.value?.cancel()
-                speechRecognizerRef.value?.destroy()
+                activeToastRef.value?.cancel()
             } catch (_: Exception) {
             }
-            speechRecognizerRef.value = null
+            activeToastRef.value = null
+            releaseSpeechRecognizer()
         }
     }
 
@@ -419,11 +666,7 @@ fun VoiceTransactionDialog(
 
     Dialog(
         onDismissRequest = {
-            try {
-                speechRecognizerRef.value?.stopListening()
-                speechRecognizerRef.value?.cancel()
-            } catch (_: Exception) {
-            }
+            releaseSpeechRecognizer()
             viewModel.voiceParsedResult.value = null
             onDismiss()
         },
@@ -463,11 +706,7 @@ fun VoiceTransactionDialog(
                     )
                     IconButton(
                         onClick = {
-                            try {
-                                speechRecognizerRef.value?.stopListening()
-                                speechRecognizerRef.value?.cancel()
-                            } catch (_: Exception) {
-                            }
+                            releaseSpeechRecognizer()
                             viewModel.voiceParsedResult.value = null
                             onDismiss()
                         },
@@ -507,8 +746,10 @@ fun VoiceTransactionDialog(
                                         .clip(RoundedCornerShape(50))
                                         .clickable {
                                             val wasListening = uiState.isListening
+                                            hasAutoFallenBackForAttempt = false
                                             if (wasListening) {
-                                                stopSpeechListening()
+                                                releaseSpeechRecognizer()
+                                                controller.onEndOfSpeech()
                                             }
                                             controller.selectLocale(localeOption)
                                             if (wasListening) {
@@ -599,10 +840,17 @@ fun VoiceTransactionDialog(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Listening / Error / Captured Status Text (never displays "Listening... speak now" in red error state)
+                    // Listening / Error / Captured / Notice Status Text
                     val statusText = when {
+                        uiState.isSystemDialogLaunching && uiState.statusNotice != null -> {
+                            uiState.statusNotice!!
+                        }
                         uiState.isListening -> {
-                            if (isBangla) "শুনছি... এখন বলুন" else "Listening... speak now"
+                            if (uiState.selectedLocale == VoiceLocaleOption.BANGLA) {
+                                "শুনছি (বাংলা BD)... এখন বলুন"
+                            } else {
+                                "Listening (English)... speak now"
+                            }
                         }
                         uiState.errorMessage != null -> {
                             uiState.errorMessage!!
@@ -611,6 +859,9 @@ fun VoiceTransactionDialog(
                             if (isBangla) "কথা শনাক্ত হয়েছে! নিচে যাচাই করে 'ভয়েস ইনপুট সম্পন্ন করুন' চাপুন।"
                             else "Speech captured! Check below and tap Complete Voice Input."
                         }
+                        uiState.statusNotice != null -> {
+                            uiState.statusNotice!!
+                        }
                         else -> {
                             if (isBangla) "মাইকে ট্যাপ করে খরচের কথা বলুন..."
                             else "Tap microphone to speak your expense..."
@@ -618,9 +869,11 @@ fun VoiceTransactionDialog(
                     }
 
                     val statusColor = when {
+                        uiState.isSystemDialogLaunching -> MaterialTheme.colorScheme.primary
                         uiState.isListening -> MaterialTheme.colorScheme.onSurface
                         uiState.errorMessage != null -> ExpenseRed
                         uiState.hasUsableText -> IncomeGreen
+                        uiState.statusNotice != null -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
 
@@ -846,11 +1099,7 @@ fun VoiceTransactionDialog(
                     ) {
                         TextButton(
                             onClick = {
-                                try {
-                                    speechRecognizerRef.value?.stopListening()
-                                    speechRecognizerRef.value?.cancel()
-                                } catch (_: Exception) {
-                                }
+                                releaseSpeechRecognizer()
                                 viewModel.voiceParsedResult.value = null
                                 onDismiss()
                             },
@@ -868,7 +1117,7 @@ fun VoiceTransactionDialog(
                     // STEP 4 & 5: TRANSACTION REVIEW SCREEN (NEVER SAVES AUTOMATICALLY)
                     // =========================================================================
                     val currentParsed = reviewParsed ?: uiState.parsedTransaction
-                    val amountDouble = draftAmountText.trim().replace(",", "").toDoubleOrNull() ?: 0.0
+                    val amountDouble = VoiceTransactionParser.parseAmountText(draftAmountText)
                     val isAmountUnclear = amountDouble <= 0.0
 
                     // Recognized Speech Transcript Box with "Speak Again" option
@@ -1057,14 +1306,14 @@ fun VoiceTransactionDialog(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Category Selection (Only pre-selected if confidently identified)
-                    val matchingCategories = remember(categories, draftType) {
-                        categories.filter { cat ->
-                            when (draftType) {
-                                TransactionType.INCOME -> cat.isIncome && !cat.isTransfer
-                                TransactionType.TRANSFER -> cat.isTransfer
-                                else -> !cat.isIncome && !cat.isTransfer
-                            }
-                        }
+                    val matchingCategories = remember(categories, draftType, categorySortTypes, transactions) {
+                        com.example.ui.util.CategoryOrderingUtil.sortCategoriesForType(
+                            categories = categories,
+                            type = draftType,
+                            sortTypes = categorySortTypes,
+                            transactions = transactions,
+                            activeOnly = true
+                        )
                     }
 
                     if (draftType != TransactionType.TRANSFER && matchingCategories.isNotEmpty()) {

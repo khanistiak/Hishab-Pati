@@ -65,7 +65,9 @@ import com.example.data.local.entity.DebtEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.DebtType
 import com.example.ui.MainViewModel
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.navigation.rememberNavigationScopeKey
@@ -556,11 +558,8 @@ private fun DebtOverviewHeroCard(
     val lentFraction = if (totalVolume > 0.0) (totalLent / totalVolume).toFloat() else 0.5f
     val borrowedFraction = if (totalVolume > 0.0) (totalBorrowed / totalVolume).toFloat() else 0.5f
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = cardColor,
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, borderColor),
+    TranslucentCard(
+        cornerRadius = BentoCardDefaults.CornerRadius,
         modifier = modifier
             .fillMaxWidth()
             .testTag("debt_overview_hero_card")
@@ -870,11 +869,8 @@ fun CompactDebtCard(
     val accentTint = if (debt.isSettled) IncomeGreen else if (isPayable) ExpenseRed else IncomeGreen
     val displayAmount = if (debt.isSettled) totalOriginal else remainingAmount
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = cardColor,
-        shadowElevation = 1.5.dp,
-        border = BorderStroke(1.dp, borderColor),
+    TranslucentCard(
+        cornerRadius = BentoCardDefaults.CompactCornerRadius,
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()

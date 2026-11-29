@@ -19,12 +19,14 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
@@ -324,12 +326,20 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseFirestoreException) {
-            if (e.code == FirebaseFirestoreException.Code.UNAVAILABLE ||
-                e.code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
-            ) {
-                docRef.get().await()
-            } else {
-                throw e
+            when (e.code) {
+                FirebaseFirestoreException.Code.UNAVAILABLE,
+                FirebaseFirestoreException.Code.DEADLINE_EXCEEDED,
+                FirebaseFirestoreException.Code.ABORTED,
+                FirebaseFirestoreException.Code.INTERNAL -> {
+                    try {
+                        docRef.get().await()
+                    } catch (cacheErr: CancellationException) {
+                        throw cacheErr
+                    } catch (_: Exception) {
+                        throw e
+                    }
+                }
+                else -> throw e
             }
         }
     }
@@ -391,19 +401,19 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
         savingsGoalsCount: Int = 0,
         backupDate: String = "",
         schemaVersion: Int = 2
-    ): Result<CloudBackupInfo> {
+    ): Result<CloudBackupInfo> = withContext(Dispatchers.IO) {
         val uid = currentUser?.uid?.takeIf { it.isNotBlank() }
-            ?: return Result.failure(IllegalStateException("Please sign in with Google to use Cloud Backup."))
+            ?: return@withContext Result.failure(IllegalStateException("Please sign in with Google to use Cloud Backup."))
         val firestore = try {
             requireDb()
         } catch (e: Exception) {
-            return Result.failure(e)
+            return@withContext Result.failure(e)
         }
 
         val backupsCol = firestore.collection("users").document(uid).collection("backups")
         val manifestRef = backupsCol.document(BACKUP_MANIFEST_DOC_ID)
 
-        return try {
+        try {
             val rawSizeBytes = jsonString.toByteArray(Charsets.UTF_8).size.toLong()
             val compressedBase64 = compressToBase64(jsonString)
             val compressedSizeBytes = compressedBase64.length.toLong()
@@ -415,7 +425,7 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
             }
 
             val previousChunkCount = try {
-                val existing = manifestRef.get().await()
+                val existing = getDocumentServerFirst(manifestRef)
                 if (existing.exists()) {
                     (existing.get("chunkCount") as? Number)?.toInt() ?: 0
                 } else {
@@ -455,7 +465,7 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
             } else {
                 val chunks = compressedBase64.chunked(CHUNK_SIZE_CHARS)
                 if (chunks.size > MAX_CHUNKS) {
-                    return Result.failure(IllegalStateException("Backup exceeds maximum cloud backup size limit."))
+                    return@withContext Result.failure(IllegalStateException("Backup exceeds maximum cloud backup size limit."))
                 }
                 savedChunkCount = chunks.size
                 val revisionId = "${now}_${chunks.size}"
@@ -527,18 +537,18 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
      * Fetches lightweight metadata for the user's latest cloud backup directly from the server
      * (falling back to cache if offline) so fresh installs and second devices immediately see backup status.
      */
-    suspend fun fetchLatestCloudBackupMetadata(): Result<CloudBackupInfo?> {
+    suspend fun fetchLatestCloudBackupMetadata(): Result<CloudBackupInfo?> = withContext(Dispatchers.IO) {
         val uid = currentUser?.uid?.takeIf { it.isNotBlank() }
-            ?: return Result.success(null)
+            ?: return@withContext Result.success(null)
         val firestore = try {
             requireDb()
         } catch (e: Exception) {
-            return Result.failure(e)
+            return@withContext Result.failure(e)
         }
         val manifestRef = firestore.collection("users").document(uid)
             .collection("backups").document(BACKUP_MANIFEST_DOC_ID)
 
-        return try {
+        try {
             val snapshot = getDocumentServerFirst(manifestRef)
             if (!snapshot.exists()) {
                 Result.success(null)
@@ -557,22 +567,22 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
      * Downloads and reassembles the latest cloud backup JSON for the signed-in Google user.
      * Supports chunked GZIP+Base64, inline GZIP+Base64, and legacy uncompressed backupJson payloads.
      */
-    suspend fun fetchLatestCloudBackup(): Result<Pair<String, CloudBackupInfo>> {
+    suspend fun fetchLatestCloudBackup(): Result<Pair<String, CloudBackupInfo>> = withContext(Dispatchers.IO) {
         val uid = currentUser?.uid?.takeIf { it.isNotBlank() }
-            ?: return Result.failure(IllegalStateException("Please sign in with Google to access Cloud Backups."))
+            ?: return@withContext Result.failure(IllegalStateException("Please sign in with Google to access Cloud Backups."))
         val firestore = try {
             requireDb()
         } catch (e: Exception) {
-            return Result.failure(e)
+            return@withContext Result.failure(e)
         }
 
         val backupsCol = firestore.collection("users").document(uid).collection("backups")
         val manifestRef = backupsCol.document(BACKUP_MANIFEST_DOC_ID)
 
-        return try {
+        try {
             val snapshot = getDocumentServerFirst(manifestRef)
             if (!snapshot.exists()) {
-                return Result.failure(NoSuchElementException("No cloud backup found for this Google account."))
+                return@withContext Result.failure(NoSuchElementException("No cloud backup found for this account"))
             }
 
             val payloadEncoding = snapshot.getString("payloadEncoding")
@@ -581,36 +591,48 @@ class FirestoreWalletRepository(private val db: FirebaseFirestore? = null) {
             val json: String = when {
                 payloadEncoding == PAYLOAD_ENCODING_GZIP_BASE64_CHUNKED || chunkCount > 0 -> {
                     if (chunkCount <= 0 || chunkCount > MAX_CHUNKS) {
-                        return Result.failure(IllegalStateException("Cloud backup chunk manifest is invalid."))
+                        return@withContext Result.failure(IllegalStateException("Cloud backup chunk manifest is invalid."))
                     }
                     val expectedRevision = snapshot.getString("revisionId")
                     val combined = StringBuilder()
                     for (index in 0 until chunkCount) {
                         val chunkSnap = getDocumentServerFirst(backupsCol.document("$BACKUP_CHUNK_PREFIX$index"))
                         if (!chunkSnap.exists()) {
-                            return Result.failure(IllegalStateException("Cloud backup chunk ${index + 1} of $chunkCount is missing."))
+                            return@withContext Result.failure(IllegalStateException("Cloud backup chunk ${index + 1} of $chunkCount is missing."))
                         }
                         if (!expectedRevision.isNullOrBlank()) {
                             val chunkRevision = chunkSnap.getString("revisionId")
                             if (chunkRevision != expectedRevision) {
-                                return Result.failure(IllegalStateException("Cloud backup was updated while downloading. Please try again."))
+                                return@withContext Result.failure(IllegalStateException("Cloud backup was updated while downloading. Please try again."))
                             }
                         }
                         val chunkData = chunkSnap.getString("data")
-                            ?: return Result.failure(IllegalStateException("Cloud backup chunk ${index + 1} is empty."))
+                            ?: return@withContext Result.failure(IllegalStateException("Cloud backup chunk ${index + 1} is empty."))
                         combined.append(chunkData)
                     }
-                    decompressFromBase64(combined.toString())
+                    try {
+                        decompressFromBase64(combined.toString())
+                    } catch (e: Exception) {
+                        return@withContext Result.failure(IllegalStateException("Could not decode cloud backup payload: ${e.localizedMessage ?: "corrupted data"}"))
+                    }
                 }
                 payloadEncoding == PAYLOAD_ENCODING_GZIP_BASE64 || !snapshot.getString("backupJsonCompressed").isNullOrBlank() -> {
                     val compressed = snapshot.getString("backupJsonCompressed")
-                        ?: return Result.failure(IllegalStateException("Compressed cloud backup payload is missing."))
-                    decompressFromBase64(compressed)
+                        ?: return@withContext Result.failure(IllegalStateException("Compressed cloud backup payload is missing."))
+                    try {
+                        decompressFromBase64(compressed)
+                    } catch (e: Exception) {
+                        return@withContext Result.failure(IllegalStateException("Could not decode cloud backup payload: ${e.localizedMessage ?: "corrupted data"}"))
+                    }
                 }
                 else -> {
                     snapshot.getString("backupJson")
-                        ?: return Result.failure(IllegalStateException("Cloud backup payload is missing."))
+                        ?: return@withContext Result.failure(IllegalStateException("Cloud backup payload is missing."))
                 }
+            }
+
+            if (json.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Cloud backup payload is empty."))
             }
 
             val info = parseCloudBackupInfo(

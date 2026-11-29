@@ -27,6 +27,7 @@ import com.example.data.firebase.CloudBackupInfo
 import com.example.data.firebase.FirestoreWalletRepository
 import com.example.data.local.AppDatabase
 import com.example.data.local.ExtendedSettingsState
+import com.example.data.local.InitialData
 import com.example.data.local.UserSettingsPreferences
 import com.example.data.local.CategorySortType
 import com.example.data.local.loadCategorySortType
@@ -72,12 +73,15 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -86,6 +90,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 data class CurrencyConverterUiState(
@@ -306,6 +311,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _extendedSettings = MutableStateFlow(UserSettingsPreferences.load(application))
     val extendedSettings: StateFlow<ExtendedSettingsState> = _extendedSettings.asStateFlow()
 
+    private val _categorySortTypes = MutableStateFlow(
+        mapOf(
+            com.example.ui.util.CategoryOrderingUtil.TAB_EXPENSE to UserSettingsPreferences.loadCategorySortType(application, com.example.ui.util.CategoryOrderingUtil.TAB_EXPENSE),
+            com.example.ui.util.CategoryOrderingUtil.TAB_INCOME to UserSettingsPreferences.loadCategorySortType(application, com.example.ui.util.CategoryOrderingUtil.TAB_INCOME),
+            com.example.ui.util.CategoryOrderingUtil.TAB_TRANSFER to UserSettingsPreferences.loadCategorySortType(application, com.example.ui.util.CategoryOrderingUtil.TAB_TRANSFER)
+        )
+    )
+    val categorySortTypes: StateFlow<Map<Int, CategorySortType>> = _categorySortTypes.asStateFlow()
+
     val notificationStore = NotificationStore(application)
     val unreadNotificationCount: StateFlow<Int> = combine(
         budgets,
@@ -443,19 +457,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         UserSettingsPreferences.save(getApplication(), updated)
     }
 
-    fun setDailyLoggingReminder(enabled: Boolean, hour: Int = 20, minute: Int = 0) {
+    fun setDailyLoggingReminder(
+        enabled: Boolean,
+        hour: Int = _extendedSettings.value.dailyLoggingReminderHour,
+        minute: Int = _extendedSettings.value.dailyLoggingReminderMinute
+    ) {
         updateExtendedSettings { it.withDailyLoggingReminder(enabled = enabled, hour = hour, minute = minute) }
     }
 
-    fun setCreditPaymentDueReminder(enabled: Boolean, remindMeOption: String = "1 day before") {
-        updateExtendedSettings { it.withCreditPaymentDueReminder(enabled = enabled, remindMeOption = remindMeOption) }
+    fun setCreditPaymentDueReminder(
+        enabled: Boolean,
+        remindMeOption: String = _extendedSettings.value.creditPaymentRemindMeOption,
+        hour: Int = _extendedSettings.value.billReminderHour,
+        minute: Int = _extendedSettings.value.billReminderMinute
+    ) {
+        updateExtendedSettings {
+            it.withCreditPaymentDueReminder(
+                enabled = enabled,
+                remindMeOption = remindMeOption,
+                hour = hour,
+                minute = minute
+            )
+        }
+    }
+
+    fun setOverdueAlerts(enabled: Boolean) {
+        updateExtendedSettings { it.withOverdueAlerts(enabled = enabled) }
+    }
+
+    fun setGoalMilestoneAlerts(enabled: Boolean) {
+        updateExtendedSettings { it.withGoalMilestoneAlerts(enabled = enabled) }
+    }
+
+    fun setBorrowLendingAlerts(enabled: Boolean) {
+        updateExtendedSettings { it.withBorrowLendingAlerts(enabled = enabled) }
     }
 
     fun setCreditStatementClosingReminder(enabled: Boolean) {
         updateExtendedSettings { it.withCreditStatementClosingReminder(enabled = enabled) }
     }
 
-    fun setPlannedPaymentsSummary(enabled: Boolean, hour: Int = 9, minute: Int = 0) {
+    fun setPlannedPaymentsSummary(
+        enabled: Boolean,
+        hour: Int = _extendedSettings.value.plannedPaymentsReminderHour,
+        minute: Int = _extendedSettings.value.plannedPaymentsReminderMinute
+    ) {
         updateExtendedSettings { it.withPlannedPaymentsSummary(enabled = enabled, hour = hour, minute = minute) }
     }
 
@@ -527,6 +573,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updatePermissionNotice = MutableStateFlow<String?>(null)
     private var updateDownloadJob: Job? = null
     private var lastObservedAuthUid: String? = currentUser.value?.uid
+    private var autoSyncPushJob: Job? = null
+    private val isApplyingCloudSync = AtomicBoolean(false)
+    private val hasCompletedInitialCloudCheck = AtomicBoolean(false)
+    @Volatile
+    private var suppressAutoPushUntilMillis: Long = 0L
+    @Volatile
+    private var lastResumeSyncCheckMillis: Long = 0L
+
+    private fun resolveAuthenticatedUser(): FirebaseUser? {
+        return runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
+            ?: currentUser.value
+    }
+
+    private fun getLastAppliedCloudTimestamp(uid: String): Long {
+        if (uid.isBlank()) return 0L
+        return backupPrefs.getLong("last_applied_cloud_time_$uid", 0L)
+    }
+
+    private fun setLastAppliedCloudTimestamp(uid: String, timestamp: Long) {
+        if (uid.isBlank() || timestamp <= 0L) return
+        backupPrefs.edit().putLong("last_applied_cloud_time_$uid", timestamp).apply()
+    }
 
     private val authListener = FirebaseAuth.AuthStateListener { auth ->
         val user = auth.currentUser
@@ -536,11 +604,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         currentUser.value = user
         if (user != null) {
             if (uidChanged) {
-                refreshCloudBackupMetadata()
+                clearCachedCloudBackupUiState(preserveAppliedMarkers = true)
                 AutoBackupScheduler.schedule(getApplication(), autoBackupFrequency.value)
+                checkAndSyncOnAppResume(forceCheck = true)
             }
         } else if (uidChanged) {
-            clearCachedCloudBackupUiState()
+            autoSyncPushJob?.cancel()
+            clearCachedCloudBackupUiState(preserveAppliedMarkers = true)
         }
     }
 
@@ -552,11 +622,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.initializeIfNeeded()
         }
-        if (currentUser.value != null) {
-            refreshCloudBackupMetadata()
+        if (resolveAuthenticatedUser() != null) {
+            currentUser.value = resolveAuthenticatedUser()
+            lastObservedAuthUid = currentUser.value?.uid
             AutoBackupScheduler.schedule(getApplication(), autoBackupFrequency.value)
+            checkAndSyncOnAppResume(forceCheck = true)
+        } else {
+            hasCompletedInitialCloudCheck.set(true)
         }
+        observeLocalDataChangesForAutoSync()
         checkForUpdatesOnLaunch()
+    }
+
+    private fun observeLocalDataChangesForAutoSync() {
+        viewModelScope.launch {
+            var lastFingerprint: Int? = null
+            val coreFlow = combine(
+                accounts,
+                transactions,
+                categories,
+                subcategories,
+                budgets
+            ) { accs, txs, cats, subs, bgts ->
+                var h = 17
+                h = 31 * h + accs.size
+                accs.forEach { h = 31 * h + it.id.hashCode() + it.balance.toBits().hashCode() + it.name.hashCode() + it.sortOrder }
+                h = 31 * h + txs.size
+                txs.forEach { h = 31 * h + it.id.hashCode() + it.amount.toBits().hashCode() + it.updatedAt.hashCode() + it.category.hashCode() + it.subcategory.hashCode() }
+                h = 31 * h + cats.size
+                cats.forEach { h = 31 * h + it.id.hashCode() + it.sortOrder * 13 + it.name.hashCode() + if (it.isActive) 1 else 0 }
+                h = 31 * h + subs.size
+                subs.forEach { h = 31 * h + it.id.hashCode() + it.sortOrder * 7 + it.name.hashCode() }
+                h = 31 * h + bgts.size
+                bgts.forEach { h = 31 * h + it.id.hashCode() + it.monthlyLimit.toBits().hashCode() + it.selectedCategories.hashCode() + it.selectedSubcategories.hashCode() }
+                h
+            }
+            val secondaryFlow = combine(
+                debts,
+                savingsGoals,
+                settings,
+                _categorySortTypes
+            ) { dbs, goals, st, sortMap ->
+                var h = 19
+                h = 31 * h + dbs.size
+                dbs.forEach { h = 31 * h + it.id.hashCode() + it.amount.toBits().hashCode() + it.paidAmount.toBits().hashCode() + if (it.isSettled) 1 else 0 }
+                h = 31 * h + goals.size
+                goals.forEach { h = 31 * h + it.id.hashCode() + it.savedAmount.toBits().hashCode() + it.targetAmount.toBits().hashCode() }
+                h = 31 * h + (st?.currencyCode?.hashCode() ?: 0)
+                h = 31 * h + (st?.language?.name?.hashCode() ?: 0)
+                h = 31 * h + (st?.userName?.hashCode() ?: 0)
+                h = 31 * h + sortMap.hashCode()
+                h
+            }
+            combine(coreFlow, secondaryFlow) { a, b -> 31 * a + b }.collect { fingerprint ->
+                if (lastFingerprint == null) {
+                    lastFingerprint = fingerprint
+                    return@collect
+                }
+                if (fingerprint == lastFingerprint) return@collect
+                lastFingerprint = fingerprint
+
+                if (!isCloudSyncEnabled.value) return@collect
+                if (resolveAuthenticatedUser() == null) return@collect
+                if (!hasCompletedInitialCloudCheck.get()) return@collect
+                if (isApplyingCloudSync.get() || isRestoringCloud.value || isBackingUpCloud.value) return@collect
+                if (System.currentTimeMillis() < suppressAutoPushUntilMillis) return@collect
+
+                scheduleDebouncedAutoSyncPush()
+            }
+        }
+    }
+
+    private fun scheduleDebouncedAutoSyncPush() {
+        autoSyncPushJob?.cancel()
+        autoSyncPushJob = viewModelScope.launch {
+            delay(3500L)
+            if (!isCloudSyncEnabled.value) return@launch
+            if (resolveAuthenticatedUser() == null) return@launch
+            if (isApplyingCloudSync.get() || isRestoringCloud.value || isBackingUpCloud.value) return@launch
+            if (System.currentTimeMillis() < suppressAutoPushUntilMillis) return@launch
+            performCloudSyncInternal(
+                force = false,
+                allowPushLocal = true,
+                showToasts = false
+            )
+        }
     }
 
     private fun loadPersistedBackupPrefs() {
@@ -583,20 +733,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         editor.apply()
     }
 
-    private fun clearCachedCloudBackupUiState() {
+    private fun clearCachedCloudBackupUiState(preserveAppliedMarkers: Boolean = false) {
         cloudBackupInfo.value = null
         lastCloudBackupTimestamp.value = 0L
         lastCloudBackupSize.value = 0L
         lastCloudSyncTimestamp.value = 0L
-        backupPrefs.edit()
+        val editor = backupPrefs.edit()
             .remove("last_cloud_backup_time")
             .remove("last_cloud_backup_size")
             .remove("last_cloud_sync_time")
-            .apply()
+        if (!preserveAppliedMarkers) {
+            val uid = resolveAuthenticatedUser()?.uid
+            if (!uid.isNullOrBlank()) {
+                editor.remove("last_applied_cloud_time_$uid")
+            }
+        }
+        editor.apply()
     }
 
     override fun onCleared() {
         super.onCleared()
+        autoSyncPushJob?.cancel()
         runCatching {
             Firebase.auth.removeAuthStateListener(authListener)
         }
@@ -608,12 +765,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AutoBackupScheduler.schedule(getApplication(), frequency)
     }
 
+    private suspend fun applyRestoredCategorySortTypes(jsonString: String) {
+        try {
+            val appContext = getApplication<Application>()
+            val extracted = backupManager.extractCategorySortTypes(jsonString)
+            if (extracted.isNotEmpty()) {
+                val updatedMap = _categorySortTypes.value.toMutableMap()
+                extracted.forEach { (tabIdx, sortType) ->
+                    if (tabIdx in 0..2) {
+                        UserSettingsPreferences.saveCategorySortType(appContext, tabIdx, sortType)
+                        updatedMap[tabIdx] = sortType
+                    }
+                }
+                _categorySortTypes.value = updatedMap
+                return
+            }
+
+            // Backward-compatible detection for older backups created before categorySortTypes was saved:
+            // If restored categories have a custom sortOrder sequence different from InitialData defaults,
+            // switch that tab to CUSTOM so custom ordering is immediately respected in all pickers.
+            val restoredCategories = repository.categories.first()
+            val defaultCategories = InitialData.getDefaultCategories().first
+            val updatedMap = _categorySortTypes.value.toMutableMap()
+            for (tabIdx in 0..2) {
+                val restoredForTab = restoredCategories
+                    .filter {
+                        when (tabIdx) {
+                            1 -> it.isIncome
+                            2 -> it.isTransfer
+                            else -> !it.isIncome && !it.isTransfer
+                        }
+                    }
+                    .sortedBy { it.sortOrder }
+                    .map { it.name }
+                val defaultForTab = defaultCategories
+                    .filter {
+                        when (tabIdx) {
+                            1 -> it.isIncome
+                            2 -> it.isTransfer
+                            else -> !it.isIncome && !it.isTransfer
+                        }
+                    }
+                    .sortedBy { it.sortOrder }
+                    .map { it.name }
+
+                val commonRestored = restoredForTab.filter { it in defaultForTab }
+                val commonDefault = defaultForTab.filter { it in restoredForTab }
+                if (commonRestored.size >= 2 && commonRestored != commonDefault) {
+                    UserSettingsPreferences.saveCategorySortType(appContext, tabIdx, CategorySortType.CUSTOM)
+                    updatedMap[tabIdx] = CategorySortType.CUSTOM
+                }
+            }
+            _categorySortTypes.value = updatedMap
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Never crash restore flow if sort preference extraction fails
+        }
+    }
+
     fun refreshCloudBackupMetadata() {
-        val user = currentUser.value ?: runCatching { Firebase.auth.currentUser }.getOrNull()
+        val user = resolveAuthenticatedUser()
         if (user == null) {
             cloudBackupInfo.value = null
             return
         }
+        currentUser.value = user
         if (isCheckingCloudBackup.value) return
         viewModelScope.launch {
             isCheckingCloudBackup.value = true
@@ -636,6 +853,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             .apply()
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Keep last known local metadata if offline
             } finally {
@@ -644,39 +863,113 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Checks for newer cloud updates on app launch, resume, or sign-in when Multi-Device Sync is enabled.
+     * Throttled so rapid lifecycle transitions do not spam Firestore.
+     */
+    fun checkAndSyncOnAppResume(forceCheck: Boolean = false) {
+        val user = resolveAuthenticatedUser()
+        if (user == null) {
+            hasCompletedInitialCloudCheck.set(true)
+            return
+        }
+        currentUser.value = user
+        val now = System.currentTimeMillis()
+        if (!forceCheck && (now - lastResumeSyncCheckMillis) < 15_000L) {
+            return
+        }
+        lastResumeSyncCheckMillis = now
+
+        if (isCloudSyncEnabled.value) {
+            viewModelScope.launch {
+                try {
+                    performCloudSyncInternal(
+                        force = false,
+                        allowPushLocal = false,
+                        showToasts = false
+                    )
+                } finally {
+                    hasCompletedInitialCloudCheck.set(true)
+                }
+            }
+        } else {
+            hasCompletedInitialCloudCheck.set(true)
+            refreshCloudBackupMetadata()
+        }
+    }
+
     fun onUserSignedIn() {
-        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        val user = resolveAuthenticatedUser()
+        val prevUid = lastObservedAuthUid
         currentUser.value = user
         lastObservedAuthUid = user?.uid
-        refreshCloudBackupMetadata()
-        AutoBackupScheduler.schedule(getApplication(), autoBackupFrequency.value)
-        if (isCloudSyncEnabled.value && (accounts.value.isNotEmpty() || transactions.value.isNotEmpty())) {
-            syncWithCloud(force = false)
+        if (user != null) {
+            if (prevUid != user.uid) {
+                clearCachedCloudBackupUiState(preserveAppliedMarkers = true)
+            }
+            AutoBackupScheduler.schedule(getApplication(), autoBackupFrequency.value)
+            // Always check remote cloud backup first on sign-in so a second phone immediately sees
+            // and (if Multi-Device Sync is on) pulls the account's latest backup without overwriting it.
+            checkAndSyncOnAppResume(forceCheck = true)
         }
     }
 
     fun onUserSignedOut() {
+        autoSyncPushJob?.cancel()
         lastObservedAuthUid = null
         currentUser.value = null
-        clearCachedCloudBackupUiState()
+        clearCachedCloudBackupUiState(preserveAppliedMarkers = true)
         AutoBackupScheduler.cancel(getApplication())
     }
 
     fun setCloudSyncEnabled(enabled: Boolean) {
+        val isBangla = settings.value?.language == AppLanguage.BANGLA
         isCloudSyncEnabled.value = enabled
         backupPrefs.edit().putBoolean("cloud_sync_enabled", enabled).apply()
-        if (enabled && currentUser.value != null) {
-            syncWithCloud(force = false)
+        if (enabled) {
+            userNotificationMessage.value = if (isBangla) {
+                "মাল্টি-ডিভাইস সিঙ্ক চালু হয়েছে"
+            } else {
+                "Multi-device sync enabled"
+            }
+            if (resolveAuthenticatedUser() != null) {
+                syncWithCloud(force = true)
+            }
+        } else {
+            autoSyncPushJob?.cancel()
+            userNotificationMessage.value = if (isBangla) {
+                "মাল্টি-ডিভাইস সিঙ্ক বন্ধ করা হয়েছে"
+            } else {
+                "Multi-device sync disabled"
+            }
         }
     }
 
     fun backupToCloud() {
-        if (isBackingUpCloud.value) return
+        if (isBackingUpCloud.value || isRestoringCloud.value) return
         val isBangla = settings.value?.language == AppLanguage.BANGLA
+        val user = resolveAuthenticatedUser()
+        if (user == null) {
+            userNotificationMessage.value = if (isBangla) {
+                "ক্লাউড ব্যাকআপের জন্য প্রথমে গুগল সাইন-ইন করুন"
+            } else {
+                "Please sign in with Google to back up"
+            }
+            return
+        }
+        currentUser.value = user
         viewModelScope.launch {
             isBackingUpCloud.value = true
+            userNotificationMessage.value = if (isBangla) {
+                "ক্লাউডে ব্যাকআপ নেওয়া হচ্ছে..."
+            } else {
+                "Backing up to cloud..."
+            }
             try {
-                val snapshot = backupManager.createBackupSnapshot(prettyPrint = false)
+                val snapshot = backupManager.createBackupSnapshot(
+                    prettyPrint = false,
+                    categorySortTypes = _categorySortTypes.value
+                )
                 val res = firestoreRepository.saveCloudBackup(
                     jsonString = snapshot.json,
                     accountsCount = snapshot.accountsCount,
@@ -691,23 +984,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (res.isSuccess) {
                     val info = res.getOrThrow()
                     cloudBackupInfo.value = info
+                    setLastAppliedCloudTimestamp(user.uid, info.uploadedAtTimestamp)
                     persistCloudBackupMetadata(
                         timestamp = info.uploadedAtTimestamp,
                         sizeBytes = info.fileSizeBytes,
                         syncTimestamp = info.uploadedAtTimestamp
                     )
                     userNotificationMessage.value = if (isBangla) {
-                        "ক্লাউড ব্যাকআপ সফলভাবে সম্পন্ন হয়েছে!"
+                        "ক্লাউড ব্যাকআপ সফলভাবে সম্পন্ন হয়েছে"
                     } else {
-                        "Cloud backup completed successfully!"
+                        "Cloud backup completed"
                     }
                 } else {
-                    userNotificationMessage.value = res.exceptionOrNull()?.localizedMessage
-                        ?: if (isBangla) "ক্লাউড ব্যাকআপ ব্যর্থ হয়েছে।" else "Cloud backup failed."
+                    userNotificationMessage.value = res.exceptionOrNull()?.localizedMessage?.take(120)
+                        ?: if (isBangla) "ক্লাউড ব্যাকআপ ব্যর্থ হয়েছে" else "Cloud backup failed"
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                userNotificationMessage.value = e.localizedMessage
-                    ?: if (isBangla) "ক্লাউড ব্যাকআপ ব্যর্থ হয়েছে।" else "Cloud backup failed."
+                userNotificationMessage.value = e.localizedMessage?.take(120)
+                    ?: if (isBangla) "ক্লাউড ব্যাকআপ ব্যর্থ হয়েছে" else "Cloud backup failed"
             } finally {
                 isBackingUpCloud.value = false
             }
@@ -715,82 +1011,256 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restoreFromCloud() {
-        if (isRestoringCloud.value) return
+        if (isRestoringCloud.value || isBackingUpCloud.value) return
         val isBangla = settings.value?.language == AppLanguage.BANGLA
+        val user = resolveAuthenticatedUser()
+        if (user == null) {
+            userNotificationMessage.value = if (isBangla) {
+                "রিস্টোর করতে প্রথমে গুগল সাইন-ইন করুন"
+            } else {
+                "Please sign in with Google to restore"
+            }
+            return
+        }
+        currentUser.value = user
         viewModelScope.launch {
+            autoSyncPushJob?.cancel()
             isRestoringCloud.value = true
+            isApplyingCloudSync.set(true)
+            userNotificationMessage.value = if (isBangla) {
+                "ক্লাউড ব্যাকআপ রিস্টোর হচ্ছে..."
+            } else {
+                "Restoring cloud backup..."
+            }
             try {
                 val fetched = firestoreRepository.fetchLatestCloudBackup()
                 if (fetched.isSuccess) {
                     val (json, info) = fetched.getOrThrow()
-                    cloudBackupInfo.value = info
-                    persistCloudBackupMetadata(
-                        timestamp = info.uploadedAtTimestamp,
-                        sizeBytes = info.fileSizeBytes
-                    )
-                    prepareBackupPreview(
+                    val restoreRes = backupManager.restoreWithDetailedSummary(
                         jsonString = json,
-                        fileName = "cloud_backup.json",
-                        fileSizeBytes = info.fileSizeBytes
+                        replaceAll = true
                     )
+                    if (restoreRes.isSuccess) {
+                        applyRestoredCategorySortTypes(json)
+                        cloudBackupInfo.value = info
+                        val now = System.currentTimeMillis()
+                        setLastAppliedCloudTimestamp(user.uid, info.uploadedAtTimestamp.coerceAtLeast(1L))
+                        persistCloudBackupMetadata(
+                            timestamp = info.uploadedAtTimestamp,
+                            sizeBytes = info.fileSizeBytes,
+                            syncTimestamp = now
+                        )
+                        suppressAutoPushUntilMillis = now + 5000L
+                        refreshAllApplicationStates()
+                        val updatedBangla = (repository.settings.first()?.language ?: settings.value?.language) == AppLanguage.BANGLA
+                        userNotificationMessage.value = if (updatedBangla) {
+                            "ক্লাউড ব্যাকআপ রিস্টোর সম্পন্ন হয়েছে"
+                        } else {
+                            "Cloud backup restored"
+                        }
+                    } else {
+                        val ex = restoreRes.exceptionOrNull()
+                        val errMsg = (ex as? BackupRestoreException)?.diagnostic?.let {
+                            if (isBangla) it.userMessageBn else it.userMessageEn
+                        } ?: ex?.localizedMessage?.take(120)
+                        userNotificationMessage.value = errMsg
+                            ?: if (isBangla) "ক্লাউড ব্যাকআপ রিস্টোর করা যায়নি" else "Could not restore cloud backup"
+                    }
                 } else {
                     val err = fetched.exceptionOrNull()
                     userNotificationMessage.value = if (err is NoSuchElementException) {
                         if (isBangla) {
-                            "এই গুগল অ্যাকাউন্টে কোনো ক্লাউড ব্যাকআপ পাওয়া যায়নি।"
+                            "এই অ্যাকাউন্টে কোনো ক্লাউড ব্যাকআপ পাওয়া যায়নি"
                         } else {
-                            "No cloud backup found for this Google account."
+                            "No cloud backup found for this account"
                         }
                     } else {
-                        err?.localizedMessage
-                            ?: if (isBangla) "ক্লাউড ব্যাকআপ পাওয়া যায়নি।" else "No cloud backup found."
+                        err?.localizedMessage?.take(120)
+                            ?: if (isBangla) "ক্লাউড ব্যাকআপ লোড করা যায়নি" else "Could not load cloud backup"
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                userNotificationMessage.value = e.localizedMessage
-                    ?: if (isBangla) "ক্লাউড থেকে রিস্টোর করা যায়নি।" else "Could not restore from cloud."
+                userNotificationMessage.value = e.localizedMessage?.take(120)
+                    ?: if (isBangla) "ক্লাউড থেকে রিস্টোর করা যায়নি" else "Could not restore from cloud"
             } finally {
                 isRestoringCloud.value = false
+                isApplyingCloudSync.set(false)
             }
         }
     }
 
-    fun syncWithCloud(force: Boolean = false) {
+    fun syncWithCloud(force: Boolean = true) {
+        val isBangla = settings.value?.language == AppLanguage.BANGLA
+        val user = resolveAuthenticatedUser()
+        if (user == null) {
+            if (force) {
+                userNotificationMessage.value = if (isBangla) {
+                    "সিঙ্ক করতে প্রথমে গুগল সাইন-ইন করুন"
+                } else {
+                    "Please sign in with Google to sync"
+                }
+            }
+            return
+        }
+        currentUser.value = user
         viewModelScope.launch {
-            if (currentUser.value == null || isSyncingCloud.value) return@launch
-            isSyncingCloud.value = true
-            try {
-                val localAccounts = accounts.value
-                val localTransactions = transactions.value
-                if (localAccounts.isNotEmpty() || localTransactions.isNotEmpty()) {
-                    firestoreRepository.syncLocalToCloud(localAccounts, localTransactions)
+            if (force && !isSyncingCloud.value && !isBackingUpCloud.value && !isRestoringCloud.value) {
+                userNotificationMessage.value = if (isBangla) {
+                    "ক্লাউডের সাথে সিঙ্ক হচ্ছে..."
+                } else {
+                    "Syncing with cloud..."
+                }
+            }
+            performCloudSyncInternal(
+                force = force,
+                allowPushLocal = true,
+                showToasts = force
+            )
+        }
+    }
+
+    private suspend fun performCloudSyncInternal(
+        force: Boolean,
+        allowPushLocal: Boolean,
+        showToasts: Boolean
+    ) {
+        val user = resolveAuthenticatedUser() ?: return
+        if (isSyncingCloud.value || isBackingUpCloud.value || isRestoringCloud.value) return
+        val isBangla = settings.value?.language == AppLanguage.BANGLA
+        isSyncingCloud.value = true
+        try {
+            val metaRes = firestoreRepository.fetchLatestCloudBackupMetadata()
+            if (metaRes.isFailure) {
+                if (showToasts) {
+                    userNotificationMessage.value = metaRes.exceptionOrNull()?.localizedMessage?.take(120)
+                        ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+                }
+                return
+            }
+
+            val remoteInfo = metaRes.getOrNull()
+            cloudBackupInfo.value = remoteInfo
+            if (remoteInfo != null) {
+                persistCloudBackupMetadata(
+                    timestamp = remoteInfo.uploadedAtTimestamp,
+                    sizeBytes = remoteInfo.fileSizeBytes
+                )
+            }
+
+            val lastApplied = getLastAppliedCloudTimestamp(user.uid)
+            val hasNewerRemoteBackup = remoteInfo != null &&
+                remoteInfo.uploadedAtTimestamp > 0L &&
+                remoteInfo.uploadedAtTimestamp > lastApplied
+
+            if (hasNewerRemoteBackup) {
+                isApplyingCloudSync.set(true)
+                try {
+                    val fetched = firestoreRepository.fetchLatestCloudBackup()
+                    if (fetched.isSuccess) {
+                        val (json, info) = fetched.getOrThrow()
+                        val restoreRes = backupManager.restoreWithDetailedSummary(
+                            jsonString = json,
+                            replaceAll = true
+                        )
+                        if (restoreRes.isSuccess) {
+                            applyRestoredCategorySortTypes(json)
+                            cloudBackupInfo.value = info
+                            val now = System.currentTimeMillis()
+                            setLastAppliedCloudTimestamp(user.uid, info.uploadedAtTimestamp)
+                            persistCloudBackupMetadata(
+                                timestamp = info.uploadedAtTimestamp,
+                                sizeBytes = info.fileSizeBytes,
+                                syncTimestamp = now
+                            )
+                            suppressAutoPushUntilMillis = now + 5000L
+                            refreshAllApplicationStates()
+                            val updatedBangla = (repository.settings.first()?.language ?: settings.value?.language) == AppLanguage.BANGLA
+                            userNotificationMessage.value = if (updatedBangla) {
+                                "ক্লাউড থেকে সর্বশেষ ডাটা সিঙ্ক হয়েছে"
+                            } else {
+                                "Synced latest cloud data"
+                            }
+                        } else if (showToasts) {
+                            userNotificationMessage.value = if (isBangla) {
+                                "ক্লাউড ডাটা সিঙ্ক করা যায়নি"
+                            } else {
+                                "Could not apply cloud sync update"
+                            }
+                        }
+                    } else if (showToasts) {
+                        userNotificationMessage.value = fetched.exceptionOrNull()?.localizedMessage?.take(120)
+                            ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+                    }
+                } finally {
+                    isApplyingCloudSync.set(false)
+                }
+                return
+            }
+
+            // Remote is up-to-date or no remote backup exists yet: push local snapshot if allowed
+            if (allowPushLocal) {
+                val snapshot = backupManager.createBackupSnapshot(
+                    prettyPrint = false,
+                    categorySortTypes = _categorySortTypes.value
+                )
+                if (snapshot.hasUserData) {
+                    val pushRes = firestoreRepository.saveCloudBackup(
+                        jsonString = snapshot.json,
+                        accountsCount = snapshot.accountsCount,
+                        transactionsCount = snapshot.transactionsCount,
+                        categoriesCount = snapshot.categoriesCount,
+                        debtsCount = snapshot.debtsCount,
+                        subcategoriesCount = snapshot.subcategoriesCount,
+                        budgetsCount = snapshot.budgetsCount,
+                        savingsGoalsCount = snapshot.savingsGoalsCount,
+                        backupDate = snapshot.backupDate
+                    )
+                    if (pushRes.isSuccess) {
+                        val info = pushRes.getOrThrow()
+                        cloudBackupInfo.value = info
+                        setLastAppliedCloudTimestamp(user.uid, info.uploadedAtTimestamp)
+                        persistCloudBackupMetadata(
+                            timestamp = info.uploadedAtTimestamp,
+                            sizeBytes = info.fileSizeBytes,
+                            syncTimestamp = info.uploadedAtTimestamp
+                        )
+                        if (showToasts) {
+                            userNotificationMessage.value = if (isBangla) {
+                                "ক্লাউডের সাথে সিঙ্ক সম্পন্ন হয়েছে"
+                            } else {
+                                "Synced with cloud"
+                            }
+                        }
+                    } else if (showToasts) {
+                        userNotificationMessage.value = pushRes.exceptionOrNull()?.localizedMessage?.take(120)
+                            ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+                    }
+                } else if (showToasts) {
                     val now = System.currentTimeMillis()
                     lastCloudSyncTimestamp.value = now
                     backupPrefs.edit().putLong("last_cloud_sync_time", now).apply()
-                }
-                val metaRes = firestoreRepository.fetchLatestCloudBackupMetadata()
-                if (metaRes.isSuccess) {
-                    val info = metaRes.getOrNull()
-                    cloudBackupInfo.value = info
-                    if (info != null) {
-                        persistCloudBackupMetadata(
-                            timestamp = info.uploadedAtTimestamp,
-                            sizeBytes = info.fileSizeBytes
-                        )
-                        if (force && localAccounts.isEmpty() && localTransactions.isEmpty()) {
-                            val isBangla = settings.value?.language == AppLanguage.BANGLA
-                            userNotificationMessage.value = if (isBangla) {
-                                "ক্লাউড ব্যাকআপ পাওয়া গেছে। রিস্টোর করতে 'ক্লাউড রিস্টোর' ট্যাপ করুন।"
-                            } else {
-                                "Cloud backup found. Tap Restore Cloud to restore your data."
-                            }
-                        }
+                    userNotificationMessage.value = if (isBangla) {
+                        "সব ডাটা হালনাগাদ আছে"
+                    } else {
+                        "Already up to date"
                     }
                 }
-            } catch (_: Exception) {
-            } finally {
-                isSyncingCloud.value = false
+            } else if (remoteInfo != null) {
+                val now = System.currentTimeMillis()
+                lastCloudSyncTimestamp.value = now
+                backupPrefs.edit().putLong("last_cloud_sync_time", now).apply()
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (showToasts) {
+                userNotificationMessage.value = e.localizedMessage?.take(120)
+                    ?: if (isBangla) "ক্লাউড সিঙ্ক ব্যর্থ হয়েছে" else "Cloud sync failed"
+            }
+        } finally {
+            isSyncingCloud.value = false
         }
     }
 
@@ -1693,7 +2163,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         initialSubcategories: List<String> = emptyList()
     ): Pair<CategoryEntity, List<SubcategoryEntity>> {
         val catId = "cat_${UUID.randomUUID().toString().take(8)}"
-        val maxSort = categories.value.maxOfOrNull { it.sortOrder } ?: 0
+        val tabIndex = when {
+            isTransfer -> com.example.ui.util.CategoryOrderingUtil.TAB_TRANSFER
+            isIncome -> com.example.ui.util.CategoryOrderingUtil.TAB_INCOME
+            else -> com.example.ui.util.CategoryOrderingUtil.TAB_EXPENSE
+        }
+        val baseOffset = com.example.ui.util.CategoryOrderingUtil.sortOrderBandOffset(tabIndex)
+        val sameTypeMaxSort = categories.value
+            .filter { it.isIncome == isIncome && it.isTransfer == isTransfer }
+            .maxOfOrNull { it.sortOrder }
+        val nextSortOrder = if (sameTypeMaxSort != null) {
+            maxOf(baseOffset, sameTypeMaxSort + 1)
+        } else {
+            baseOffset
+        }
         val categoryEntity = CategoryEntity(
             id = catId,
             name = name.trim(),
@@ -1703,7 +2186,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isIncome = isIncome,
             isTransfer = isTransfer,
             isActive = isActive,
-            sortOrder = maxSort + 1
+            sortOrder = nextSortOrder
         )
         val subEntities = initialSubcategories.mapNotNull { subName ->
             val trimmed = subName.trim()
@@ -1730,9 +2213,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun reorderCategory(category: CategoryEntity, moveUp: Boolean) {
-        val sameType = categories.value.filter { it.isIncome == category.isIncome && it.isTransfer == category.isTransfer }
-            .sortedBy { it.sortOrder }
-            .toMutableList()
+        val tabIndex = com.example.ui.util.CategoryOrderingUtil.tabIndexFor(category)
+        val activeSort = _categorySortTypes.value[tabIndex] ?: CategorySortType.DEFAULT
+        val sameType = com.example.ui.util.CategoryOrderingUtil.sortCategories(
+            categories = categories.value,
+            tabIndex = tabIndex,
+            sortType = activeSort,
+            transactions = transactions.value
+        ).toMutableList()
         val idx = sameType.indexOfFirst { it.id == category.id }
         if (idx == -1) return
         val targetIdx = if (moveUp) idx - 1 else idx + 1
@@ -1743,24 +2231,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateCategoriesOrder(reorderedList: List<CategoryEntity>) {
+        if (reorderedList.isEmpty()) return
+        val tabIndex = com.example.ui.util.CategoryOrderingUtil.tabIndexFor(reorderedList.first())
+        val baseOffset = com.example.ui.util.CategoryOrderingUtil.sortOrderBandOffset(tabIndex)
+        saveCategorySortType(tabIndex, CategorySortType.CUSTOM)
         viewModelScope.launch {
-            val updated = reorderedList.mapIndexed { index, cat -> cat.copy(sortOrder = index) }
+            val updated = reorderedList.mapIndexed { index, cat ->
+                cat.copy(sortOrder = baseOffset + index)
+            }
             repository.insertCategories(updated)
         }
     }
 
     fun restoreDefaultCategories() {
+        listOf(
+            com.example.ui.util.CategoryOrderingUtil.TAB_EXPENSE,
+            com.example.ui.util.CategoryOrderingUtil.TAB_INCOME,
+            com.example.ui.util.CategoryOrderingUtil.TAB_TRANSFER
+        ).forEach { tab ->
+            saveCategorySortType(tab, CategorySortType.DEFAULT)
+        }
         viewModelScope.launch {
             repository.restoreDefaultCategories()
         }
     }
 
     fun loadCategorySortType(tabIndex: Int): CategorySortType {
-        return UserSettingsPreferences.loadCategorySortType(getApplication(), tabIndex)
+        return _categorySortTypes.value[tabIndex]
+            ?: UserSettingsPreferences.loadCategorySortType(getApplication(), tabIndex)
     }
 
     fun saveCategorySortType(tabIndex: Int, sortType: CategorySortType) {
         UserSettingsPreferences.saveCategorySortType(getApplication(), tabIndex, sortType)
+        _categorySortTypes.value = _categorySortTypes.value.toMutableMap().apply {
+            this[tabIndex] = sortType
+        }
     }
 
     fun deleteCategory(id: String) {
@@ -2342,6 +2847,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             if (res.isSuccess) {
+                applyRestoredCategorySortTypes(json)
                 refreshAllApplicationStates()
                 restoreUiState.value = RestoreUiState.Step4Success(res.getOrThrow())
             } else {
@@ -2397,12 +2903,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun eraseAllData(preserveCloud: Boolean = true) {
         viewModelScope.launch {
+            autoSyncPushJob?.cancel()
+            suppressAutoPushUntilMillis = System.currentTimeMillis() + 6000L
             repository.eraseAllData()
             _savingsGoalContributions.value = emptyList()
             UserSettingsPreferences.saveSavingsGoalContributions(getApplication(), emptyList())
             if (!preserveCloud) {
                 firestoreRepository.deleteCloudAllData()
-                clearCachedCloudBackupUiState()
+                clearCachedCloudBackupUiState(preserveAppliedMarkers = false)
             }
             refreshAllApplicationStates()
         }

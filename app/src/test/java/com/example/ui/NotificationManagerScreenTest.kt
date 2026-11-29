@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -53,7 +52,6 @@ class NotificationManagerScreenTest {
     @Before
     fun setUp() {
         application = ApplicationProvider.getApplicationContext()
-        // Reset preferences to clean defaults before each test
         UserSettingsPreferences.save(application, ExtendedSettingsState())
         Shadows.shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val notificationManager =
@@ -82,50 +80,82 @@ class NotificationManagerScreenTest {
             }
         }
 
-        // Initially, master toggle and all 4 reminders are ON
+        // Initially: Master, Bills & Payments, Overdue, Goals, and Borrow are ON; Optional Daily Reminder is OFF
         scrollToTag("toggle_master_notifications")
         composeTestRule.onNodeWithTag("toggle_master_notifications")
             .assertIsDisplayed()
             .assertIsOn()
-
-        scrollToTag("toggle_daily_logging_reminder")
-        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder")
-            .assertIsOn()
-            .assertIsEnabled()
 
         scrollToTag("toggle_credit_payment_due_reminder")
         composeTestRule.onNodeWithTag("toggle_credit_payment_due_reminder")
             .assertIsOn()
             .assertIsEnabled()
 
-        scrollToTag("toggle_statement_closing_reminder")
-        composeTestRule.onNodeWithTag("toggle_statement_closing_reminder")
+        scrollToTag("toggle_overdue_alerts")
+        composeTestRule.onNodeWithTag("toggle_overdue_alerts")
             .assertIsOn()
             .assertIsEnabled()
 
-        scrollToTag("toggle_planned_payments_summary")
-        composeTestRule.onNodeWithTag("toggle_planned_payments_summary")
+        scrollToTag("toggle_goal_milestone_alerts")
+        composeTestRule.onNodeWithTag("toggle_goal_milestone_alerts")
             .assertIsOn()
             .assertIsEnabled()
 
-        // Customize individual preferences: turn OFF Credit Payment Due Reminder and Planned Payments Summary,
-        // keep Daily Logging Reminder and Statement Closing Reminder ON
-        composeTestRule.onNodeWithTag("toggle_planned_payments_summary").performClick()
+        scrollToTag("toggle_borrow_lending_alerts")
+        composeTestRule.onNodeWithTag("toggle_borrow_lending_alerts")
+            .assertIsOn()
+            .assertIsEnabled()
+
+        scrollToTag("toggle_daily_logging_reminder")
+        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder")
+            .assertIsOff()
+            .assertIsEnabled()
+
+        // Customize individual preferences: turn OFF Bills & Payments and Borrow, turn ON Daily Reminder
+        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("toggle_planned_payments_summary").assertIsOff()
+        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder").assertIsOn()
+
+        scrollToTag("toggle_borrow_lending_alerts")
+        composeTestRule.onNodeWithTag("toggle_borrow_lending_alerts").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("toggle_borrow_lending_alerts").assertIsOff()
 
         scrollToTag("toggle_credit_payment_due_reminder")
         composeTestRule.onNodeWithTag("toggle_credit_payment_due_reminder").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("toggle_credit_payment_due_reminder").assertIsOff()
 
-        // Scroll back to top and turn OFF the master toggle
+        // Turn OFF master toggle
         scrollToTag("toggle_master_notifications")
         composeTestRule.onNodeWithTag("toggle_master_notifications").performClick()
         composeTestRule.waitForIdle()
 
-        // Verify master toggle is OFF and all individual toggles are OFF and disabled
         composeTestRule.onNodeWithTag("toggle_master_notifications").assertIsOff()
+
+        scrollToTag("toggle_credit_payment_due_reminder")
+        composeTestRule.onNodeWithTag("toggle_credit_payment_due_reminder")
+            .assertIsOff()
+            .assertIsNotEnabled()
+        scrollToTag("row_credit_remind_me")
+        composeTestRule.onNodeWithTag("row_credit_remind_me").assertIsNotEnabled()
+        scrollToTag("row_bill_reminder_time")
+        composeTestRule.onNodeWithTag("row_bill_reminder_time").assertIsNotEnabled()
+
+        scrollToTag("toggle_overdue_alerts")
+        composeTestRule.onNodeWithTag("toggle_overdue_alerts")
+            .assertIsOff()
+            .assertIsNotEnabled()
+
+        scrollToTag("toggle_goal_milestone_alerts")
+        composeTestRule.onNodeWithTag("toggle_goal_milestone_alerts")
+            .assertIsOff()
+            .assertIsNotEnabled()
+
+        scrollToTag("toggle_borrow_lending_alerts")
+        composeTestRule.onNodeWithTag("toggle_borrow_lending_alerts")
+            .assertIsOff()
+            .assertIsNotEnabled()
 
         scrollToTag("toggle_daily_logging_reminder")
         composeTestRule.onNodeWithTag("toggle_daily_logging_reminder")
@@ -134,51 +164,36 @@ class NotificationManagerScreenTest {
         scrollToTag("row_daily_reminder_time")
         composeTestRule.onNodeWithTag("row_daily_reminder_time").assertIsNotEnabled()
 
-        scrollToTag("toggle_credit_payment_due_reminder")
-        composeTestRule.onNodeWithTag("toggle_credit_payment_due_reminder")
-            .assertIsOff()
-            .assertIsNotEnabled()
-        scrollToTag("row_credit_remind_me")
-        composeTestRule.onNodeWithTag("row_credit_remind_me").assertIsNotEnabled()
-
-        scrollToTag("toggle_statement_closing_reminder")
-        composeTestRule.onNodeWithTag("toggle_statement_closing_reminder")
-            .assertIsOff()
-            .assertIsNotEnabled()
-
-        scrollToTag("toggle_planned_payments_summary")
-        composeTestRule.onNodeWithTag("toggle_planned_payments_summary")
-            .assertIsOff()
-            .assertIsNotEnabled()
-        scrollToTag("row_planned_reminder_time")
-        composeTestRule.onNodeWithTag("row_planned_reminder_time").assertIsNotEnabled()
-
-        // Turn master toggle back ON -> must restore Daily Logging (ON), Credit Payment Due (OFF),
-        // Statement Closing (ON), and Planned Payments (OFF)
+        // Turn master toggle back ON -> restores exact saved selections
         scrollToTag("toggle_master_notifications")
         composeTestRule.onNodeWithTag("toggle_master_notifications").performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("toggle_master_notifications").assertIsOn()
 
-        scrollToTag("toggle_daily_logging_reminder")
-        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder")
-            .assertIsOn()
-            .assertIsEnabled()
-
         scrollToTag("toggle_credit_payment_due_reminder")
         composeTestRule.onNodeWithTag("toggle_credit_payment_due_reminder")
             .assertIsOff()
             .assertIsEnabled()
 
-        scrollToTag("toggle_statement_closing_reminder")
-        composeTestRule.onNodeWithTag("toggle_statement_closing_reminder")
+        scrollToTag("toggle_overdue_alerts")
+        composeTestRule.onNodeWithTag("toggle_overdue_alerts")
             .assertIsOn()
             .assertIsEnabled()
 
-        scrollToTag("toggle_planned_payments_summary")
-        composeTestRule.onNodeWithTag("toggle_planned_payments_summary")
+        scrollToTag("toggle_goal_milestone_alerts")
+        composeTestRule.onNodeWithTag("toggle_goal_milestone_alerts")
+            .assertIsOn()
+            .assertIsEnabled()
+
+        scrollToTag("toggle_borrow_lending_alerts")
+        composeTestRule.onNodeWithTag("toggle_borrow_lending_alerts")
             .assertIsOff()
+            .assertIsEnabled()
+
+        scrollToTag("toggle_daily_logging_reminder")
+        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder")
+            .assertIsOn()
             .assertIsEnabled()
     }
 
@@ -198,7 +213,43 @@ class NotificationManagerScreenTest {
             }
         }
 
-        // 1. Test Daily Logging Reminder time selector
+        // 1. Test Bills & Payments "Remind Me" lead time selector (including 3 days before)
+        scrollToTag("row_credit_remind_me")
+        composeTestRule.onNodeWithText("1 day before").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("row_credit_remind_me")
+            .assertHasClickAction()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("remind_me_bottom_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("remind_me_option_three_days_before").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("3 days before").assertIsDisplayed()
+        assertEquals("3 days before", viewModel.extendedSettings.value.creditPaymentRemindMeOption)
+
+        // 2. Test Bills & Payments reminder time selector
+        scrollToTag("row_bill_reminder_time")
+        composeTestRule.onNodeWithText("9:00 AM").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("row_bill_reminder_time")
+            .assertHasClickAction()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("select_time_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wheel_option_10").performClick()
+        composeTestRule.onNodeWithTag("time_picker_save_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("10:00 AM").assertIsDisplayed()
+        assertEquals(10, viewModel.extendedSettings.value.billReminderHour)
+        assertEquals(0, viewModel.extendedSettings.value.billReminderMinute)
+
+        // 3. Opt in to Daily Logging Reminder and update its time
+        scrollToTag("toggle_daily_logging_reminder")
+        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder").performClick()
+        composeTestRule.waitForIdle()
+
         scrollToTag("row_daily_reminder_time")
         composeTestRule.onNodeWithText("8:00 PM").assertIsDisplayed()
         composeTestRule.onNodeWithTag("row_daily_reminder_time")
@@ -215,48 +266,17 @@ class NotificationManagerScreenTest {
         assertEquals(21, viewModel.extendedSettings.value.dailyLoggingReminderHour)
         assertEquals(0, viewModel.extendedSettings.value.dailyLoggingReminderMinute)
 
-        // 2. Test Credit Payment Due Reminder "Remind Me" bottom sheet selector
-        scrollToTag("row_credit_remind_me")
-        composeTestRule.onNodeWithText("1 day before").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("row_credit_remind_me")
-            .assertHasClickAction()
-            .performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("remind_me_bottom_sheet").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("remind_me_option_one_week_before").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithText("1 week before").assertIsDisplayed()
-        assertEquals("1 week before", viewModel.extendedSettings.value.creditPaymentRemindMeOption)
-
-        // 3. Test Planned Payments Summary time selector
-        scrollToTag("row_planned_reminder_time")
-        composeTestRule.onNodeWithText("9:00 AM").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("row_planned_reminder_time")
-            .assertHasClickAction()
-            .performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("select_time_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("wheel_option_10").performClick()
-        composeTestRule.onNodeWithTag("time_picker_save_button").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithText("10:00 AM").assertIsDisplayed()
-        assertEquals(10, viewModel.extendedSettings.value.plannedPaymentsReminderHour)
-        assertEquals(0, viewModel.extendedSettings.value.plannedPaymentsReminderMinute)
-
         // 4. Verify persistence across leaving the page and restarting the app
         val reloadedFromDisk = UserSettingsPreferences.load(application)
+        assertEquals("3 days before", reloadedFromDisk.creditPaymentRemindMeOption)
+        assertEquals(10, reloadedFromDisk.billReminderHour)
         assertEquals(21, reloadedFromDisk.dailyLoggingReminderHour)
-        assertEquals("1 week before", reloadedFromDisk.creditPaymentRemindMeOption)
-        assertEquals(10, reloadedFromDisk.plannedPaymentsReminderHour)
+        assertTrue(reloadedFromDisk.dailyLoggingReminderEnabled)
 
         val restartedViewModel = MainViewModel(application)
+        assertEquals("3 days before", restartedViewModel.extendedSettings.value.creditPaymentRemindMeOption)
+        assertEquals(10, restartedViewModel.extendedSettings.value.billReminderHour)
         assertEquals(21, restartedViewModel.extendedSettings.value.dailyLoggingReminderHour)
-        assertEquals("1 week before", restartedViewModel.extendedSettings.value.creditPaymentRemindMeOption)
-        assertEquals(10, restartedViewModel.extendedSettings.value.plannedPaymentsReminderHour)
     }
 
     @Test
@@ -281,24 +301,17 @@ class NotificationManagerScreenTest {
             }
         }
 
-        // When permission is denied:
-        // - Master toggle must NOT falsely show as enabled
-        // - Explanation card and Grant Permission button are displayed
-        // - Individual reminder toggles are off and disabled
         scrollToTag("toggle_master_notifications")
         composeTestRule.onNodeWithTag("toggle_master_notifications").assertIsOff()
         composeTestRule.onNodeWithTag("notifications_disabled_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("notifications_blocked_title").assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_grant_notification_permission").assertIsDisplayed()
 
-        scrollToTag("toggle_daily_logging_reminder")
-        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder")
+        scrollToTag("toggle_credit_payment_due_reminder")
+        composeTestRule.onNodeWithTag("toggle_credit_payment_due_reminder")
             .assertIsOff()
             .assertIsNotEnabled()
-        scrollToTag("row_daily_reminder_time")
-        composeTestRule.onNodeWithTag("row_daily_reminder_time").assertIsNotEnabled()
 
-        // Clicking Grant Permission invokes the permission flow and enables notifications
         scrollToTag("master_notification_card")
         composeTestRule.onNodeWithTag("btn_grant_notification_permission").performClick()
         composeTestRule.waitForIdle()
@@ -307,22 +320,20 @@ class NotificationManagerScreenTest {
         composeTestRule.onNodeWithTag("notifications_disabled_card").assertDoesNotExist()
         composeTestRule.onNodeWithTag("toggle_master_notifications").assertIsOn()
 
-        scrollToTag("toggle_daily_logging_reminder")
-        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder")
+        scrollToTag("toggle_credit_payment_due_reminder")
+        composeTestRule.onNodeWithTag("toggle_credit_payment_due_reminder")
             .assertIsOn()
             .assertIsEnabled()
 
-        // Simulate permission revoked in Android Settings while app was configured as enabled
         permissionGranted = false
         composeTestRule.waitForIdle()
 
-        // Page must immediately show notifications as blocked and never falsely display as enabled
         scrollToTag("master_notification_card")
         composeTestRule.onNodeWithTag("toggle_master_notifications").assertIsOff()
         composeTestRule.onNodeWithTag("notifications_disabled_card").assertIsDisplayed()
 
-        scrollToTag("toggle_daily_logging_reminder")
-        composeTestRule.onNodeWithTag("toggle_daily_logging_reminder")
+        scrollToTag("toggle_credit_payment_due_reminder")
+        composeTestRule.onNodeWithTag("toggle_credit_payment_due_reminder")
             .assertIsOff()
             .assertIsNotEnabled()
     }
@@ -332,23 +343,18 @@ class NotificationManagerScreenTest {
         val notificationManager =
             application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        // 1. Android 13+ (API 33+): requires both POST_NOTIFICATIONS and NotificationManager enabled
         Shadows.shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Shadows.shadowOf(notificationManager).setNotificationsEnabled(true)
 
         assertFalse(hasSystemNotificationPermission(application, sdkInt = Build.VERSION_CODES.TIRAMISU))
         assertTrue(shouldRequestRuntimeNotificationPermission(application, sdkInt = Build.VERSION_CODES.TIRAMISU))
 
-        // 2. Android 12L and below (API < 33): does NOT require runtime POST_NOTIFICATIONS prompt,
-        //    relies on NotificationManagerCompat.areNotificationsEnabled()
         assertTrue(hasSystemNotificationPermission(application, sdkInt = Build.VERSION_CODES.S_V2))
         assertFalse(shouldRequestRuntimeNotificationPermission(application, sdkInt = Build.VERSION_CODES.S_V2))
 
-        // 3. If notifications are blocked at OS level on Android 12L, hasSystemNotificationPermission returns false
         Shadows.shadowOf(notificationManager).setNotificationsEnabled(false)
         assertFalse(hasSystemNotificationPermission(application, sdkInt = Build.VERSION_CODES.S_V2))
 
-        // 4. Granting both on Android 13+ returns true and no longer requests runtime prompt
         Shadows.shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Shadows.shadowOf(notificationManager).setNotificationsEnabled(true)
         assertTrue(hasSystemNotificationPermission(application, sdkInt = Build.VERSION_CODES.TIRAMISU))
@@ -358,40 +364,39 @@ class NotificationManagerScreenTest {
     @Test
     fun persistence_preservesMasterToggleOffAndRestoresPriorChoicesAfterAppRestart() {
         val viewModel1 = MainViewModel(application)
-        // Configure custom reminder choices
-        viewModel1.setDailyLoggingReminder(enabled = false, hour = 22, minute = 15)
-        viewModel1.setCreditPaymentDueReminder(enabled = true, remindMeOption = "On the due date")
-        viewModel1.setCreditStatementClosingReminder(enabled = false)
-        viewModel1.setPlannedPaymentsSummary(enabled = true, hour = 7, minute = 45)
+        viewModel1.setDailyLoggingReminder(enabled = true, hour = 22, minute = 15)
+        viewModel1.setCreditPaymentDueReminder(enabled = true, remindMeOption = "3 days before", hour = 8, minute = 30)
+        viewModel1.setOverdueAlerts(enabled = true)
+        viewModel1.setGoalMilestoneAlerts(enabled = false)
+        viewModel1.setBorrowLendingAlerts(enabled = true)
 
-        // Turn master toggle OFF
         viewModel1.toggleNotifications(false)
         assertFalse(viewModel1.extendedSettings.value.notificationsEnabled)
         assertFalse(viewModel1.extendedSettings.value.dailyLoggingReminderEnabled)
         assertFalse(viewModel1.extendedSettings.value.creditPaymentDueReminderEnabled)
-        assertFalse(viewModel1.extendedSettings.value.creditStatementClosingReminderEnabled)
-        assertFalse(viewModel1.extendedSettings.value.plannedPaymentsSummaryEnabled)
+        assertFalse(viewModel1.extendedSettings.value.overdueAlertsEnabled)
+        assertFalse(viewModel1.extendedSettings.value.goalMilestoneAlertsEnabled)
+        assertFalse(viewModel1.extendedSettings.value.borrowLendingAlertsEnabled)
 
-        // Simulate app restart with a brand new MainViewModel reading from SharedPreferences
         val viewModelAfterRestart = MainViewModel(application)
         assertFalse(viewModelAfterRestart.extendedSettings.value.notificationsEnabled)
-        assertFalse(viewModelAfterRestart.extendedSettings.value.dailyLoggingReminderEnabled)
         assertFalse(viewModelAfterRestart.extendedSettings.value.creditPaymentDueReminderEnabled)
-        assertFalse(viewModelAfterRestart.extendedSettings.value.creditStatementClosingReminderEnabled)
-        assertFalse(viewModelAfterRestart.extendedSettings.value.plannedPaymentsSummaryEnabled)
+        assertFalse(viewModelAfterRestart.extendedSettings.value.overdueAlertsEnabled)
+        assertFalse(viewModelAfterRestart.extendedSettings.value.goalMilestoneAlertsEnabled)
+        assertFalse(viewModelAfterRestart.extendedSettings.value.borrowLendingAlertsEnabled)
 
-        // Turn master toggle back ON after app restart -> restores exact saved choices
         viewModelAfterRestart.toggleNotifications(true)
         val restored = viewModelAfterRestart.extendedSettings.value
         assertTrue(restored.notificationsEnabled)
-        assertFalse(restored.dailyLoggingReminderEnabled)
+        assertTrue(restored.dailyLoggingReminderEnabled)
         assertEquals(22, restored.dailyLoggingReminderHour)
         assertEquals(15, restored.dailyLoggingReminderMinute)
         assertTrue(restored.creditPaymentDueReminderEnabled)
-        assertEquals("On the due date", restored.creditPaymentRemindMeOption)
-        assertFalse(restored.creditStatementClosingReminderEnabled)
-        assertTrue(restored.plannedPaymentsSummaryEnabled)
-        assertEquals(7, restored.plannedPaymentsReminderHour)
-        assertEquals(45, restored.plannedPaymentsReminderMinute)
+        assertEquals("3 days before", restored.creditPaymentRemindMeOption)
+        assertEquals(8, restored.billReminderHour)
+        assertEquals(30, restored.billReminderMinute)
+        assertTrue(restored.overdueAlertsEnabled)
+        assertFalse(restored.goalMilestoneAlertsEnabled)
+        assertTrue(restored.borrowLendingAlertsEnabled)
     }
 }

@@ -174,6 +174,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyListState
 import com.example.ui.components.AvatarBadge
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.FrostedGlassSurface
 import com.example.ui.components.LocalFrostedBackdropState
@@ -3162,7 +3163,7 @@ private fun UpcomingBillsSection(
         if (upcomingBills.isEmpty()) {
             TranslucentCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 18.dp,
+                cornerRadius = BentoCardDefaults.CornerRadius,
                 isDarkTheme = isDarkTheme
             ) {
                 Row(
@@ -3221,7 +3222,7 @@ private fun UpcomingBillsSection(
                 upcomingBills.forEach { bill ->
                     TranslucentCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
+                        cornerRadius = BentoCardDefaults.CompactCornerRadius,
                         isDarkTheme = isDarkTheme,
                         onClick = {
                             if (bill.isCreditCard && bill.accountId != null) {
@@ -3335,7 +3336,7 @@ private fun HomeSavingsGoalsSection(
         if (goals.isEmpty()) {
             TranslucentCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 18.dp,
+                cornerRadius = BentoCardDefaults.CornerRadius,
                 isDarkTheme = isDarkTheme
             ) {
                 Row(
@@ -3394,7 +3395,7 @@ private fun HomeSavingsGoalsSection(
                 goals.take(2).forEach { goal ->
                     TranslucentCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
+                        cornerRadius = BentoCardDefaults.CompactCornerRadius,
                         isDarkTheme = isDarkTheme,
                         onClick = { onGoalClick(goal) }
                     ) {
@@ -3526,7 +3527,7 @@ private fun SpendingStreakSection(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("home_section_spending_streak"),
-        cornerRadius = 20.dp,
+        cornerRadius = BentoCardDefaults.CornerRadius,
         isDarkTheme = isDarkTheme,
         onClick = onDetailsClick
     ) {

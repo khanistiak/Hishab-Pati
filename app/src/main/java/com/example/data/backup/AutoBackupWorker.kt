@@ -6,6 +6,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.data.firebase.FirestoreWalletRepository
 import com.example.data.local.AppDatabase
+import com.example.data.local.UserSettingsPreferences
+import com.example.data.local.loadCategorySortType
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +34,15 @@ class AutoBackupWorker(
             val backupManager = JsonBackupManager(db)
             val firestoreRepository = FirestoreWalletRepository(applicationContext)
 
-            val snapshot = backupManager.createBackupSnapshot(prettyPrint = false)
+            val categorySortTypes = mapOf(
+                0 to UserSettingsPreferences.loadCategorySortType(applicationContext, 0),
+                1 to UserSettingsPreferences.loadCategorySortType(applicationContext, 1),
+                2 to UserSettingsPreferences.loadCategorySortType(applicationContext, 2)
+            )
+            val snapshot = backupManager.createBackupSnapshot(
+                prettyPrint = false,
+                categorySortTypes = categorySortTypes
+            )
             if (!snapshot.hasUserData) {
                 Log.i("AutoBackupWorker", "Skipping auto backup: Local database has no user data to upload yet.")
                 return@withContext Result.success()
@@ -57,6 +67,7 @@ class AutoBackupWorker(
                         .putLong("last_cloud_backup_time", info.uploadedAtTimestamp)
                         .putLong("last_cloud_backup_size", info.fileSizeBytes)
                         .putLong("last_cloud_sync_time", info.uploadedAtTimestamp)
+                        .putLong("last_applied_cloud_time_${user.uid}", info.uploadedAtTimestamp)
                         .apply()
                     Log.i(
                         "AutoBackupWorker",

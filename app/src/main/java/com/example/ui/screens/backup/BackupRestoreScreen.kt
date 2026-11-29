@@ -82,6 +82,7 @@ import com.example.data.backup.AutoBackupFrequency
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
 import com.example.ui.auth.AuthManager
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
@@ -155,7 +156,7 @@ fun BackupRestoreScreen(
                     val content = when (pendingExportType) {
                         "CSV" -> viewModel.backupManager.createBackupCsv()
                         "SAMPLE_JSON" -> viewModel.getSampleJsonTemplate()
-                        else -> viewModel.backupManager.createBackupJson()
+                        else -> viewModel.backupManager.createBackupJson(viewModel.categorySortTypes.value)
                     }
                     context.contentResolver.openOutputStream(uri)?.use { os ->
                         os.write(content.toByteArray(Charsets.UTF_8))
@@ -245,10 +246,15 @@ fun BackupRestoreScreen(
     )
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
-        defaultHeaderHeight = 64.dp,
-        extraTopGap = 6.dp,
-        bottomNavClearance = 48.dp
+        defaultHeaderHeight = 52.dp,
+        extraTopGap = 2.dp,
+        bottomNavClearance = 16.dp
     )
+
+    val bentoShape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius)
+    val bentoContainerColor = BentoCardDefaults.containerColor(isDark)
+    val bentoBorder = BentoCardDefaults.borderStroke(isDark)
+    val bentoElevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -264,7 +270,7 @@ fun BackupRestoreScreen(
             contentPadding = scrollLayout.contentPadding
         ) {
             // =========================================================================
-            // CARD A: LOCAL BACKUP & RESTORE (Merged Export, Import, and Sample)
+            // CARD A: LOCAL BACKUP & RESTORE
             // =========================================================================
             item {
                 CompactSectionLabel(
@@ -274,14 +280,13 @@ fun BackupRestoreScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.88f else 0.75f)
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    shape = bentoShape,
+                    colors = CardDefaults.cardColors(containerColor = bentoContainerColor),
+                    border = bentoBorder,
+                    elevation = bentoElevation
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                         // Action 1: Export Data (JSON & CSV)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -290,22 +295,23 @@ fun BackupRestoreScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = Color(0xFF6366F1).copy(alpha = 0.12f),
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.FileDownload,
                                         contentDescription = null,
                                         tint = Color(0xFF6366F1),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (isBangla) "ডাটা এক্সপোর্ট" else "Export Data",
                                     style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     ),
@@ -315,7 +321,7 @@ fun BackupRestoreScreen(
                                 Text(
                                     text = if (isBangla) "লোকাল ফাইল সংরক্ষণ" else "Save backup file",
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 11.sp,
+                                        fontSize = 10.5.sp,
                                         color = subtitleColor
                                     ),
                                     maxLines = 1,
@@ -323,742 +329,792 @@ fun BackupRestoreScreen(
                                 )
                             }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    pendingExportType = "JSON"
-                                    createDocLauncher.launch("HishabPati_Backup_${System.currentTimeMillis()}.json")
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier
-                                    .height(32.dp)
-                                    .testTag("export_json_button")
-                            ) {
-                                Text("JSON", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        pendingExportType = "JSON"
+                                        createDocLauncher.launch("HishabPati_Backup_${System.currentTimeMillis()}.json")
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(29.dp)
+                                        .testTag("export_json_button")
+                                ) {
+                                    Text("JSON", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
 
-                            OutlinedButton(
-                                onClick = {
-                                    pendingExportType = "CSV"
-                                    createDocLauncher.launch("HishabPati_Export_${System.currentTimeMillis()}.csv")
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier
-                                    .height(32.dp)
-                                    .testTag("export_csv_button")
-                            ) {
-                                Text("CSV", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                OutlinedButton(
+                                    onClick = {
+                                        pendingExportType = "CSV"
+                                        createDocLauncher.launch("HishabPati_Export_${System.currentTimeMillis()}.csv")
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(29.dp)
+                                        .testTag("export_csv_button")
+                                ) {
+                                    Text("CSV", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = dividerColor)
-                    Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            color = dividerColor
+                        )
 
-                    // Action 2: Import & Restore
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFF0284C7).copy(alpha = 0.12f),
-                            modifier = Modifier.size(38.dp)
+                        // Action 2: Import & Restore
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.UploadFile,
-                                    contentDescription = null,
-                                    tint = Color(0xFF0284C7),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isBangla) "ইমপোর্ট ও রিস্টোর" else "Import & Restore",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (isBangla) "JSON বা CSV থেকে" else "From JSON or CSV",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.sp,
-                                    color = subtitleColor
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                importLauncher.launch(
-                                    arrayOf(
-                                        "application/json",
-                                        "text/csv",
-                                        "text/comma-separated-values",
-                                        "text/plain",
-                                        "*/*"
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF0284C7).copy(alpha = 0.12f),
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.UploadFile,
+                                        contentDescription = null,
+                                        tint = Color(0xFF0284C7),
+                                        modifier = Modifier.size(16.dp)
                                     )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isBangla) "ইমপোর্ট ও রিস্টোর" else "Import & Restore",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                            modifier = Modifier
-                                .height(32.dp)
-                                .testTag("select_backup_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        ) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isBangla) "বাছাই" else "Select", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = dividerColor)
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Action 3: Sample JSON Template
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFF10B981).copy(alpha = 0.12f),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Code,
-                                    contentDescription = null,
-                                    tint = Color(0xFF10B981),
-                                    modifier = Modifier.size(20.dp)
+                                Text(
+                                    text = if (isBangla) "JSON বা CSV থেকে" else "From JSON or CSV",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 10.5.sp,
+                                        color = subtitleColor
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isBangla) "নমুনা টেমপ্লেট" else "Sample Template",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (isBangla) "JSON ফরম্যাট" else "JSON format",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.sp,
-                                    color = subtitleColor
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+
+                            Button(
+                                onClick = {
+                                    importLauncher.launch(
+                                        arrayOf(
+                                            "application/json",
+                                            "text/csv",
+                                            "text/comma-separated-values",
+                                            "text/plain",
+                                            "*/*"
+                                        )
+                                    )
+                                },
+                                shape = RoundedCornerShape(9.dp),
+                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .height(29.dp)
+                                    .testTag("select_backup_button"),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (isBangla) "বাছাই" else "Select", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    pendingExportType = "SAMPLE_JSON"
-                                    createDocLauncher.launch("HishabPati_Sample_Template_${System.currentTimeMillis()}.json")
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier
-                                    .height(32.dp)
-                                    .testTag("sample_template_download")
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            color = dividerColor
+                        )
+
+                        // Action 3: Sample JSON Template
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF10B981).copy(alpha = 0.12f),
+                                modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(13.dp))
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(if (isBangla) "ডাউনলোড" else "Save", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Code,
+                                        contentDescription = null,
+                                        tint = Color(0xFF10B981),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isBangla) "নমুনা টেমপ্লেট" else "Sample Template",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isBangla) "JSON ফরম্যাট" else "JSON format",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 10.5.sp,
+                                        color = subtitleColor
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
-                            OutlinedButton(
-                                onClick = {
-                                    val json = viewModel.getSampleJsonTemplate()
-                                    shareExportFile(json, "HishabPati_Sample_Template.json", "application/json")
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier
-                                    .height(32.dp)
-                                    .testTag("sample_template_share")
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(13.dp))
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(if (isBangla) "শেয়ার" else "Share", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        pendingExportType = "SAMPLE_JSON"
+                                        createDocLauncher.launch("HishabPati_Sample_Template_${System.currentTimeMillis()}.json")
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(29.dp)
+                                        .testTag("sample_template_download")
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(12.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(if (isBangla) "ডাউনলোড" else "Save", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val json = viewModel.getSampleJsonTemplate()
+                                        shareExportFile(json, "HishabPati_Sample_Template.json", "application/json")
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(29.dp)
+                                        .testTag("sample_template_share")
+                                ) {
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(12.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(if (isBangla) "শেয়ার" else "Share", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // =========================================================================
-        // CARD B: CLOUD BACKUP & SYNC (Merged Cloud Backup and Multi-Device Sync)
-        // =========================================================================
-        item {
-            Spacer(modifier = Modifier.height(10.dp))
-            CompactSectionLabel(
-                title = if (isBangla) "ক্লাউড ও সিঙ্ক" else "CLOUD & SYNC"
-            )
+            // =========================================================================
+            // CARD B: CLOUD BACKUP & SYNC
+            // =========================================================================
+            item {
+                Spacer(modifier = Modifier.height(6.dp))
+                CompactSectionLabel(
+                    title = if (isBangla) "ক্লাউড ও সিঙ্ক" else "CLOUD & SYNC"
+                )
 
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.88f else 0.75f)
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    // 1. Google Account Connection Status
-                    if (currentUser == null) {
-                        // Unauthenticated / Guest state
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFFF59E0B).copy(alpha = 0.15f),
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Lock,
-                                        contentDescription = null,
-                                        tint = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isBangla) "গুগল অ্যাকাউন্ট" else "Google Account",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (isBangla)
-                                        "ক্লাউড ব্যাকআপ ও সিঙ্কের জন্য সাইন-ইন"
-                                    else
-                                        "Sign in for cloud backup & sync",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 11.sp,
-                                        color = subtitleColor
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Button(
-                            onClick = {
-                                isSigningIn = true
-                                AuthManager.onGoogleSignInClicked(
-                                    context = context,
-                                    credentialManager = credentialManager,
-                                    onAuthSuccess = {
-                                        isSigningIn = false
-                                        viewModel.onUserSignedIn()
-                                        viewModel.userNotificationMessage.value = if (isBangla)
-                                            "গুগল সাইন-ইন সফল হয়েছে!"
-                                        else
-                                            "Signed in with Google successfully!"
-                                    },
-                                    onAuthError = { err ->
-                                        isSigningIn = false
-                                        viewModel.userNotificationMessage.value = "Sign in error: $err"
-                                    },
-                                    scope = coroutineScope,
-                                    onAuthCancelled = {
-                                        isSigningIn = false
-                                    }
-                                )
-                            },
-                            enabled = !isSigningIn,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                                .testTag("google_sign_in_button"),
-                            shape = RoundedCornerShape(21.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5))
-                        ) {
-                            if (isSigningIn) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = Color.White,
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (isBangla) "লগইন হচ্ছে..." else "Signing in...",
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.AccountCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = Color.White
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (isBangla) "গুগল সাইন-ইন করুন" else "Sign In with Google",
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    } else {
-                        // Authenticated State: Google Account Info
-                        val user = currentUser!!
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFF10B981).copy(alpha = 0.15f),
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.CloudDone,
-                                        contentDescription = null,
-                                        tint = Color(0xFF10B981),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = user.email ?: user.displayName ?: "Google Account",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (isBangla) "ক্লাউড সংযুক্ত" else "Cloud connected",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 11.sp,
-                                        color = subtitleColor
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    AuthManager.signOut(
-                                        context = context,
-                                        credentialManager = credentialManager,
-                                        onSignOutComplete = {
-                                            viewModel.onUserSignedOut()
-                                            viewModel.userNotificationMessage.value = if (isBangla) "লগআউট সম্পন্ন হয়েছে" else "Signed out"
-                                        },
-                                        scope = coroutineScope
-                                    )
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier
-                                    .height(30.dp)
-                                    .testTag("cloud_sign_out_button")
-                            ) {
-                                Text(if (isBangla) "লগআউট" else "Sign Out", fontSize = 11.sp)
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = dividerColor)
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // 2. Last Backup Status (compact inline header + optional single-line summary)
-                        val formattedSize = when {
-                            lastBackupSize >= 1024L * 1024L -> String.format(Locale.ENGLISH, " · %.1f MB", lastBackupSize / (1024.0 * 1024.0))
-                            lastBackupSize > 0L -> " · ${(lastBackupSize / 1024L).coerceAtLeast(1L)} KB"
-                            else -> ""
-                        }
-                        val lastBackupFormatted = when {
-                            lastBackupTime > 0L -> timeFormatter.format(Date(lastBackupTime)) + formattedSize
-                            isCheckingCloudBackup -> if (isBangla) "যাচাই হচ্ছে..." else "Checking..."
-                            else -> if (isBangla) "নেওয়া হয়নি" else "Never"
-                        }
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    shape = bentoShape,
+                    colors = CardDefaults.cardColors(containerColor = bentoContainerColor),
+                    border = bentoBorder,
+                    elevation = bentoElevation
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        // 1. Google Account Connection Status
+                        if (currentUser == null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = if (isBangla) "সর্বশেষ ব্যাকআপ" else "Last Backup",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFFF59E0B).copy(alpha = 0.15f),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = null,
+                                            tint = Color(0xFFF59E0B),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isBangla) "গুগল অ্যাকাউন্ট" else "Google Account",
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = lastBackupFormatted,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = if (lastBackupTime > 0L) FontWeight.Medium else FontWeight.Normal,
-                                        color = if (lastBackupTime > 0L) MaterialTheme.colorScheme.onSurface else subtitleColor
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                    Text(
+                                        text = if (isBangla)
+                                            "ক্লাউড ব্যাকআপ ও সিঙ্কের জন্য সাইন-ইন"
+                                        else
+                                            "Sign in for cloud backup & sync",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 10.5.sp,
+                                            color = subtitleColor
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            cloudBackupInfo?.let { info ->
-                                val summaryParts = buildList {
-                                    add(if (isBangla) "${info.accountsCount} অ্যাকাউন্ট" else "${info.accountsCount} accounts")
-                                    add(if (isBangla) "${info.transactionsCount} লেনদেন" else "${info.transactionsCount} txns")
-                                    if (info.budgetsCount > 0) {
-                                        add(if (isBangla) "${info.budgetsCount} বাজেট" else "${info.budgetsCount} budgets")
-                                    }
-                                    if (info.debtsCount > 0) {
-                                        add(if (isBangla) "${info.debtsCount} ঋণ" else "${info.debtsCount} debts")
-                                    }
-                                    if (info.savingsGoalsCount > 0) {
-                                        add(if (isBangla) "${info.savingsGoalsCount} লক্ষ্য" else "${info.savingsGoalsCount} goals")
-                                    }
-                                }.joinToString(" · ")
-                                Text(
-                                    text = summaryParts,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 11.sp,
-                                        color = subtitleColor
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = dividerColor)
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // 3. Auto Backup Setting (Off / Daily / Weekly)
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = if (isBangla) "স্বয়ংক্রিয় ব্যাকআপ" else "Auto Backup",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            )
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Segmented pill control: Off / Daily / Weekly
-                            Row(
+                            Button(
+                                onClick = {
+                                    isSigningIn = true
+                                    AuthManager.onGoogleSignInClicked(
+                                        context = context,
+                                        credentialManager = credentialManager,
+                                        onAuthSuccess = {
+                                            isSigningIn = false
+                                            viewModel.onUserSignedIn()
+                                            viewModel.userNotificationMessage.value = if (isBangla)
+                                                "গুগল সাইন-ইন সফল হয়েছে!"
+                                            else
+                                                "Signed in with Google successfully!"
+                                        },
+                                        onAuthError = { err ->
+                                            isSigningIn = false
+                                            viewModel.userNotificationMessage.value = "Sign in error: $err"
+                                        },
+                                        scope = coroutineScope,
+                                        onAuthCancelled = {
+                                            isSigningIn = false
+                                        }
+                                    )
+                                },
+                                enabled = !isSigningIn,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isDark) Color(0xFF1E2230) else Color(0xFFF1F5F9))
-                                    .padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    .height(38.dp)
+                                    .testTag("google_sign_in_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) {
-                                AutoBackupFrequency.values().forEach { freq ->
-                                    val isSelected = autoBackupFrequency == freq
+                                if (isSigningIn) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isBangla) "লগইন হচ্ছে..." else "Signing in...",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.AccountCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(17.dp),
+                                        tint = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isBangla) "গুগল সাইন-ইন করুন" else "Sign In with Google",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        } else {
+                            // Authenticated State: Google Account Info
+                            val user = currentUser!!
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFF10B981).copy(alpha = 0.14f),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.CloudDone,
+                                            contentDescription = null,
+                                            tint = Color(0xFF10B981),
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = user.email ?: user.displayName ?: "Google Account",
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (isBangla) "ক্লাউড সংযুক্ত" else "Cloud connected",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 10.5.sp,
+                                            color = subtitleColor
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        AuthManager.signOut(
+                                            context = context,
+                                            credentialManager = credentialManager,
+                                            onSignOutComplete = {
+                                                viewModel.onUserSignedOut()
+                                                viewModel.userNotificationMessage.value = if (isBangla) "লগআউট সম্পন্ন হয়েছে" else "Signed out"
+                                            },
+                                            scope = coroutineScope
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(27.dp)
+                                        .testTag("cloud_sign_out_button")
+                                ) {
+                                    Text(if (isBangla) "লগআউট" else "Sign Out", fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                color = dividerColor
+                            )
+
+                            // 2. Last Backup Status (compact inline header + optional single-line counts summary)
+                            val formattedSize = when {
+                                lastBackupSize >= 1024L * 1024L -> String.format(Locale.ENGLISH, " · %.1f MB", lastBackupSize / (1024.0 * 1024.0))
+                                lastBackupSize > 0L -> " · ${(lastBackupSize / 1024L).coerceAtLeast(1L)} KB"
+                                else -> ""
+                            }
+                            val lastBackupFormatted = when {
+                                lastBackupTime > 0L -> timeFormatter.format(Date(lastBackupTime)) + formattedSize
+                                isCheckingCloudBackup -> if (isBangla) "যাচাই হচ্ছে..." else "Checking..."
+                                else -> if (isBangla) "নেওয়া হয়নি" else "Never"
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isBangla) "সর্বশেষ ব্যাকআপ" else "Last Backup",
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = lastBackupFormatted,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 11.sp,
+                                            fontWeight = if (lastBackupTime > 0L) FontWeight.Medium else FontWeight.Normal,
+                                            color = if (lastBackupTime > 0L) MaterialTheme.colorScheme.onSurface else subtitleColor
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                cloudBackupInfo?.let { info ->
+                                    val summaryParts = buildList {
+                                        add(if (isBangla) "${info.accountsCount} অ্যাকাউন্ট" else "${info.accountsCount} accounts")
+                                        add(if (isBangla) "${info.transactionsCount} লেনদেন" else "${info.transactionsCount} txns")
+                                        if (info.budgetsCount > 0) {
+                                            add(if (isBangla) "${info.budgetsCount} বাজেট" else "${info.budgetsCount} budgets")
+                                        }
+                                        if (info.debtsCount > 0) {
+                                            add(if (isBangla) "${info.debtsCount} ঋণ" else "${info.debtsCount} debts")
+                                        }
+                                        if (info.savingsGoalsCount > 0) {
+                                            add(if (isBangla) "${info.savingsGoalsCount} লক্ষ্য" else "${info.savingsGoalsCount} goals")
+                                        }
+                                    }.joinToString(" · ")
+                                    Text(
+                                        text = summaryParts,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 10.5.sp,
+                                            color = subtitleColor
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                color = dividerColor
+                            )
+
+                            // 3. Auto Backup Setting (Inline label + compact Off / Daily / Weekly pill)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = if (isBangla) "স্বয়ংক্রিয় ব্যাকআপ" else "Auto Backup",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(0.9f)
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1.3f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isDark) Color(0xFF1E2230) else Color(0xFFF1F5F9))
+                                        .padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    AutoBackupFrequency.values().forEach { freq ->
+                                        val isSelected = autoBackupFrequency == freq
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(26.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { viewModel.setAutoBackupFrequency(freq) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            shadowElevation = if (isSelected) 1.dp else 0.dp
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = if (isBangla) freq.labelBn else freq.labelEn,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // 4. Back Up Now & Restore Cloud Actions
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { viewModel.backupToCloud() },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .testTag("cloud_backup_now_button"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    enabled = !isBackingUpCloud && !isRestoringCloud,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                ) {
+                                    if (isBackingUpCloud) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                    } else {
+                                        Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                    }
+                                    Text(
+                                        text = if (isBangla) "ব্যাকআপ নিন" else "Back Up Now",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+
+                                Button(
+                                    onClick = { viewModel.restoreFromCloud() },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .testTag("cloud_restore_button"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    enabled = !isBackingUpCloud && !isRestoringCloud,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                ) {
+                                    if (isRestoringCloud) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                    } else {
+                                        Icon(imageVector = Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                    }
+                                    Text(
+                                        text = if (isBangla) "ক্লাউড রিস্টোর" else "Restore Cloud",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                color = dividerColor
+                            )
+
+                            // 5. Multi-Device Sync Row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isBangla) "মাল্টি-ডিভাইস সিঙ্ক" else "Multi-Device Sync",
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (isBangla) "ডিভাইস জুড়ে অটো-সিঙ্ক" else "Auto-sync across devices",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 10.5.sp,
+                                            color = subtitleColor
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Switch(
+                                    checked = isCloudSyncEnabled,
+                                    onCheckedChange = { checked ->
+                                        if (checked) {
+                                            showSyncEnableDialog = true
+                                        } else {
+                                            viewModel.setCloudSyncEnabled(false)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("cloud_sync_switch"),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                                    )
+                                )
+                            }
+
+                            if (isCloudSyncEnabled) {
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val syncText = when {
+                                        isSyncing -> if (isBangla) "সিঙ্ক হচ্ছে..." else "Syncing..."
+                                        lastSyncTime > 0L -> timeFormatter.format(Date(lastSyncTime))
+                                        else -> if (isBangla) "সিঙ্ক হয়নি" else "Not synced"
+                                    }
+                                    Text(
+                                        text = if (isBangla) "সিঙ্ক · $syncText" else "Synced · $syncText",
+                                        fontSize = 11.sp,
+                                        color = subtitleColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Surface(
+                                        onClick = { if (!isSyncing) viewModel.syncWithCloud(force = true) },
+                                        enabled = !isSyncing,
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .height(32.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { viewModel.setAutoBackupFrequency(freq) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        shadowElevation = if (isSelected) 1.dp else 0.dp
+                                            .height(24.dp)
+                                            .testTag("cloud_sync_now_button")
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (isSyncing) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(11.dp),
+                                                    strokeWidth = 1.8.dp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.Sync,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(3.dp))
+                                            }
                                             Text(
-                                                text = if (isBangla) freq.labelBn else freq.labelEn,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                                text = if (isBangla) "সিঙ্ক" else "Sync",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
                                 }
                             }
                         }
+                    }
+                }
+            }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+            // =========================================================================
+            // CARD C: DANGER ZONE (Compact Bento Style with Safe 2-Step Confirmation)
+            // =========================================================================
+            item {
+                Spacer(modifier = Modifier.height(6.dp))
+                CompactSectionLabel(
+                    title = if (isBangla) "বিপদ অঞ্চল" else "DANGER ZONE",
+                    color = ExpenseRed
+                )
 
-                        // 4. Back Up Now & Restore from Cloud Actions
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { viewModel.backupToCloud() },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .testTag("cloud_backup_now_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                enabled = !isBackingUpCloud && !isRestoringCloud,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    shape = bentoShape,
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isDark) Color(0xFF231619) else Color(0xFFFFF6F6)
+                    ),
+                    border = BorderStroke(1.dp, ExpenseRed.copy(alpha = if (isDark) 0.34f else 0.25f)),
+                    elevation = bentoElevation
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                shape = CircleShape,
+                                color = ExpenseRed.copy(alpha = 0.16f),
+                                modifier = Modifier.size(30.dp)
                             ) {
-                                if (isBackingUpCloud) {
-                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                } else {
-                                    Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = ExpenseRed,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
-                                Text(
-                                    text = if (isBangla) "এখন ব্যাকআপ নিন" else "Back Up Now",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
                             }
-
-                            Button(
-                                onClick = { viewModel.restoreFromCloud() },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .testTag("cloud_restore_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                enabled = !isBackingUpCloud && !isRestoringCloud,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            ) {
-                                if (isRestoringCloud) {
-                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                } else {
-                                    Icon(imageVector = Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                                Text(
-                                    text = if (isBangla) "ক্লাউড রিস্টোর" else "Restore Cloud",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = dividerColor)
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // 5. Multi-Device Sync Row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isBangla) "মাল্টি-ডিভাইস সিঙ্ক" else "Multi-Device Sync",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
+                                    text = if (isBangla) "সব লোকাল ডাটা মুছুন" else "Erase Local Data",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = ExpenseRed,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (isBangla) "ডিভাইস জুড়ে অটো-সিঙ্ক" else "Auto-sync across devices",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 11.sp,
-                                        color = subtitleColor
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Switch(
-                                checked = isCloudSyncEnabled,
-                                onCheckedChange = { checked ->
-                                    if (checked) {
-                                        showSyncEnableDialog = true
-                                    } else {
-                                        viewModel.setCloudSyncEnabled(false)
-                                    }
-                                },
-                                modifier = Modifier.testTag("cloud_sync_switch"),
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = MaterialTheme.colorScheme.primary
-                                )
-                            )
-                        }
-
-                        if (isCloudSyncEnabled) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val syncText = if (lastSyncTime > 0L) timeFormatter.format(Date(lastSyncTime)) else if (isBangla) "সিঙ্ক হয়নি" else "Not synced"
-                                Text(
-                                    text = if (isBangla) "সিঙ্ক · $syncText" else "Synced · $syncText",
-                                    fontSize = 11.sp,
+                                    text = if (isBangla)
+                                        "স্থায়ীভাবে মুছে যাবে, ফেরানো যাবে না"
+                                    else
+                                        "Permanent, cannot be undone",
+                                    fontSize = 10.5.sp,
                                     color = subtitleColor,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                TextButton(
-                                    onClick = { viewModel.syncWithCloud(force = true) },
-                                    enabled = !isSyncing,
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    modifier = Modifier.testTag("cloud_sync_now_button")
-                                ) {
-                                    if (isSyncing) {
-                                        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                    } else {
-                                        Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(13.dp))
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                    }
-                                    Text(if (isBangla) "সিঙ্ক" else "Sync", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
                             }
                         }
-                    }
-                }
-            }
-        }
 
-        // =========================================================================
-        // CARD C: DANGER ZONE (Unchanged, Clear & Safe Confirmation Flow)
-        // =========================================================================
-        item {
-            Spacer(modifier = Modifier.height(14.dp))
-            CompactSectionLabel(
-                title = if (isBangla) "বিপদ অঞ্চল" else "DANGER ZONE",
-                color = ExpenseRed
-            )
+                        Spacer(modifier = Modifier.height(8.dp))
 
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = ExpenseRed.copy(alpha = if (isDark) 0.12f else 0.07f)
-                ),
-                border = BorderStroke(1.dp, ExpenseRed.copy(alpha = 0.3f))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = CircleShape,
-                            color = ExpenseRed.copy(alpha = 0.2f),
-                            modifier = Modifier.size(36.dp)
+                        Button(
+                            onClick = { showEraseStep1Dialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .testTag("erase_all_data_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = ExpenseRed,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteForever,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isBangla) "সব লোকাল ডাটা মুছুন" else "Erase Local Data",
+                                text = if (isBangla) "সমস্ত তথ্য মুছে ফেলুন" else "Erase All Data",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = ExpenseRed,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (isBangla)
-                                    "স্থায়ীভাবে মুছে যাবে, ফেরানো যাবে না"
-                                else
-                                    "Permanent, cannot be undone",
-                                fontSize = 11.sp,
-                                color = subtitleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                maxLines = 1
                             )
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Button(
-                        onClick = { showEraseStep1Dialog = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .testTag("erase_all_data_button"),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteForever,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = Color.White
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isBangla) "সমস্ত তথ্য মুছে ফেলুন" else "Erase All Data",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 13.5.sp,
-                            maxLines = 1
-                        )
                     }
                 }
             }
-        }
         }
 
         // Fixed Liquid Glass Header pinned at top so content scrolls smoothly beneath
@@ -1069,7 +1125,7 @@ fun BackupRestoreScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
@@ -1078,7 +1134,7 @@ fun BackupRestoreScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                     shadowElevation = 2.dp,
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .testTag("backup_back_button"),
                     onClick = onBack
                 ) {
@@ -1087,18 +1143,18 @@ fun BackupRestoreScreen(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = if (isBangla) "পেছনে" else "Back",
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Text(
                     text = if (isBangla) "ব্যাকআপ ও রিস্টোর" else "Backup & Restore",
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
+                        fontSize = 20.sp,
                         color = MaterialTheme.colorScheme.onBackground
                     ),
                     maxLines = 1,
@@ -1127,9 +1183,9 @@ fun BackupRestoreScreen(
             text = {
                 Text(
                     text = if (isBangla)
-                        "সিঙ্ক চালু করলে আপনার এই ডিভাইসের স্থানীয় লেনদেনগুলো এবং গুগল ক্লাউডে থাকা তথ্য একে অপরের সাথে সমন্বয় (Merge) হবে।\n\nকোনো বিদ্যমান রেকর্ড মোছা হবে না এবং ডুপ্লিকেট প্রতিরোধ করা হবে।"
+                        "মাল্টি-ডিভাইস সিঙ্ক চালু করলে আপনার গুগল অ্যাকাউন্টে থাকা সব ডিভাইসে অ্যাকাউন্ট, লেনদেন, ক্যাটাগরি ও বাজেট স্বয়ংক্রিয়ভাবে হালনাগাদ থাকবে।"
                     else
-                        "Enabling sync will bidirectionally synchronize transactions between this device and your Google Cloud account.\n\nExisting local data will never be erased, and duplicate signatures are automatically prevented.",
+                        "Enabling Multi-Device Sync keeps your accounts, transactions, categories, budgets, debts, and settings automatically synced across devices signed into this Google account.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 20.sp
@@ -1301,10 +1357,11 @@ private fun CompactSectionLabel(
     Text(
         text = title,
         style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             color = color,
-            letterSpacing = 1.sp
+            letterSpacing = 0.9.sp
         ),
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
     )
 }

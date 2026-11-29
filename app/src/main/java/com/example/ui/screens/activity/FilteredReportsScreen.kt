@@ -135,6 +135,7 @@ fun FilteredReportsScreen(
     val accounts by viewModel.accounts.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val categorySortTypes by viewModel.categorySortTypes.collectAsState()
     val initialArgs by viewModel.filteredReportArgs.collectAsState()
 
     val currencySymbol = settings?.currencySymbol ?: "৳"
@@ -1185,6 +1186,8 @@ fun FilteredReportsScreen(
             categories = categories,
             currencySymbol = currencySymbol,
             language = language,
+            transactions = transactions,
+            categorySortTypes = categorySortTypes,
             onApply = { type, timeRange, customRange, cat, accId ->
                 filterType = type
                 selectedTimeRange = timeRange

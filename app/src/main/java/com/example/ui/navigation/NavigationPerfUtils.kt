@@ -101,20 +101,16 @@ fun DeferredBentoChartPlaceholder(
     } else {
         Color.White.copy(alpha = 0.62f)
     }
-    val borderColor = if (isDark) {
-        Color(0x28A5B4FC)
-    } else {
-        Color(0x1A6366F1)
-    }
+    val borderStroke = com.example.ui.components.BentoCardDefaults.borderStroke(isDark)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding, vertical = verticalPadding)
             .height(height),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(com.example.ui.components.BentoCardDefaults.CornerRadius),
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = borderStroke,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
