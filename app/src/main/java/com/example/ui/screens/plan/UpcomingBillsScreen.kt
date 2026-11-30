@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -216,7 +216,10 @@ fun UpcomingBillsScreen(
                     )
                 }
             } else {
-                items(creditCardBills, key = { "cc_${it.first.id}" }) { (cc, amount, dueText) ->
+                itemsIndexed(
+                    items = creditCardBills,
+                    key = { index, (cc, _, _) -> "cc_${index}_${cc.id.trim().ifBlank { "noid" }}" }
+                ) { _, (cc, amount, dueText) ->
                     CreditCardBillItemCard(
                         account = cc,
                         amount = amount,
@@ -272,7 +275,10 @@ fun UpcomingBillsScreen(
                     )
                 }
             } else {
-                items(borrowedDebts, key = { "debt_${it.first.id}" }) { (debt, remaining, dueText) ->
+                itemsIndexed(
+                    items = borrowedDebts,
+                    key = { index, (debt, _, _) -> "debt_${index}_${debt.id.trim().ifBlank { "noid" }}" }
+                ) { _, (debt, remaining, dueText) ->
                     BorrowedDueItemCard(
                         debt = debt,
                         remaining = remaining,
@@ -375,43 +381,6 @@ private fun TotalUpcomingPayableCard(
     borrowedAccent: Color,
     modifier: Modifier = Modifier
 ) {
-    val cardShape = RoundedCornerShape(22.dp)
-    val cardGradient = remember(isDark) {
-        if (isDark) {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color(0xFF1E2642),
-                    Color(0xFF172033)
-                )
-            )
-        } else {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White,
-                    Color(0xFFF6F7FF)
-                )
-            )
-        }
-    }
-    val cardBorder = remember(isDark) {
-        BorderStroke(
-            width = 1.dp,
-            brush = Brush.linearGradient(
-                colors = if (isDark) {
-                    listOf(
-                        RoyalIndigoLight.copy(alpha = 0.32f),
-                        Color.White.copy(alpha = 0.08f)
-                    )
-                } else {
-                    listOf(
-                        RoyalIndigo.copy(alpha = 0.24f),
-                        Color(0xFFE2E8F0)
-                    )
-                }
-            )
-        )
-    }
-
     TranslucentCard(
         modifier = modifier.testTag("upcoming_bills_summary_card"),
         cornerRadius = BentoCardDefaults.CornerRadius,
@@ -704,21 +673,6 @@ private fun CreditCardBillItemCard(
     modifier: Modifier = Modifier
 ) {
     val hasActiveBalance = amount > 0.0
-    val cardBg = when {
-        isDark && hasActiveBalance -> Color(0xFF192234)
-        isDark -> Color(0xFF161E2E)
-        hasActiveBalance -> Color.White
-        else -> Color.White.copy(alpha = 0.80f)
-    }
-    val cardBorder = BorderStroke(
-        width = 1.dp,
-        color = when {
-            hasActiveBalance && isDark -> RoyalIndigoLight.copy(alpha = 0.26f)
-            hasActiveBalance -> RoyalIndigo.copy(alpha = 0.18f)
-            isDark -> Color(0xFF283549)
-            else -> Color(0xFFE2E8F0)
-        }
-    )
 
     TranslucentCard(
         modifier = modifier.testTag("upcoming_cc_card_${account.id}"),
@@ -811,21 +765,6 @@ private fun BorrowedDueItemCard(
     modifier: Modifier = Modifier
 ) {
     val hasActiveBalance = remaining > 0.0
-    val cardBg = when {
-        isDark && hasActiveBalance -> Color(0xFF192234)
-        isDark -> Color(0xFF161E2E)
-        hasActiveBalance -> Color.White
-        else -> Color.White.copy(alpha = 0.80f)
-    }
-    val cardBorder = BorderStroke(
-        width = 1.dp,
-        color = when {
-            hasActiveBalance && isDark -> borrowedAccent.copy(alpha = 0.26f)
-            hasActiveBalance -> borrowedAccent.copy(alpha = 0.18f)
-            isDark -> Color(0xFF283549)
-            else -> Color(0xFFE2E8F0)
-        }
-    )
 
     TranslucentCard(
         modifier = modifier.testTag("upcoming_borrowed_card_${debt.id}"),

@@ -64,6 +64,7 @@ fun InsightsScreen(
     val categories by viewModel.categories.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
 
     val period by viewModel.insightsPeriod.collectAsState()
     val periodOffset by viewModel.insightsPeriodOffset.collectAsState()
@@ -79,13 +80,14 @@ fun InsightsScreen(
     var showCustomDateDialog by remember { mutableStateOf(false) }
 
     // Dynamic date range calculation
-    val dateRange = remember(period, periodOffset, customStart, customEnd, language) {
+    val dateRange = remember(period, periodOffset, customStart, customEnd, language, extendedSettings.startOfWeek) {
         InsightsCalculator.computeDateRange(
             period = period,
             offset = periodOffset,
             customStart = customStart,
             customEnd = customEnd,
-            language = language
+            language = language,
+            startOfWeek = extendedSettings.startOfWeek
         )
     }
 
@@ -172,7 +174,8 @@ fun InsightsScreen(
                             )
                         },
                         currencySymbol = currencySymbol,
-                        language = language
+                        language = language,
+                        enableSubcategories = extendedSettings.enableSubcategories
                     )
                 } else {
                     DeferredBentoChartPlaceholder(height = 300.dp)

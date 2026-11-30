@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -191,11 +192,81 @@ private fun SubcategoryQuickChip(
     }
 }
 
+internal fun resolveAutoMatchedBudgetId(
+    selectedCategoryName: String,
+    selectedSubcategoryName: String,
+    selectedDateTimestamp: Long,
+    activeNonOverallBudgets: List<BudgetEntity>
+): String? {
+    if (activeNonOverallBudgets.isEmpty()) return null
+    val probeTx = TransactionEntity(
+        id = "probe_auto",
+        type = com.example.data.model.TransactionType.EXPENSE,
+        amount = 1.0,
+        title = "",
+        category = selectedCategoryName,
+        subcategory = selectedSubcategoryName,
+        accountId = "",
+        timestamp = selectedDateTimestamp,
+        excludeFromBudgets = false,
+        assignedBudgetIds = ""
+    )
+    return activeNonOverallBudgets
+        .filter { b ->
+            !b.isOverall &&
+                !b.categoryName.equals("Overall", ignoreCase = true) &&
+                !b.isManual &&
+                b.monthlyLimit > 0.0 &&
+                FinancialIntegrityValidator.isMatchingBudgetTransaction(probeTx, b)
+        }
+        .sortedWith(
+            compareByDescending<BudgetEntity> { it.subcategoryName.isNotBlank() }
+                .thenByDescending { it.parsedSubcategoryPairs().isNotEmpty() }
+                .thenByDescending { it.monthYear != "ALL" }
+                .thenBy { it.parsedCategories().size }
+                .thenBy { it.id }
+        )
+        .firstOrNull()
+        ?.id
+}
+
+internal fun resolveEffectiveAssignedBudgetId(
+    assignedBudgetIds: Set<String>,
+    autoMatchedBudgetId: String?
+): String? {
+    val tokens = assignedBudgetIds
+        .asSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toList()
+    if (tokens.isNotEmpty()) {
+        return tokens.firstOrNull {
+            !it.equals(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true)
+        }
+    }
+    return autoMatchedBudgetId
+}
+
+internal fun toggleSingleAssignedBudgetSelection(
+    currentState: Set<String>,
+    tappedBudgetId: String,
+    autoMatchedBudgetId: String?
+): Set<String> {
+    val cleanTappedId = tappedBudgetId.trim()
+    if (cleanTappedId.isEmpty()) return currentState
+    val currentlySelectedId = resolveEffectiveAssignedBudgetId(currentState, autoMatchedBudgetId)
+    return if (currentlySelectedId == cleanTappedId) {
+        setOf(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL)
+    } else {
+        setOf(cleanTappedId)
+    }
+}
+
 /**
  * Interactive Assigned Budgets preview card displayed directly below the Amount card for Expense
- * transactions. Shows live remaining balance & progress for matching automatic and manually
- * assigned budgets, and opens [AssignedBudgetsPickerSheet] on tap so users can toggle Manual
- * (or additional) budgets directly while adding/editing a transaction.
+ * transactions. Shows live remaining balance & progress for the single active (auto-matched or
+ * manually chosen) budget, and opens [AssignedBudgetsPickerSheet] on tap so users can select
+ * or untick a budget directly while adding/editing a transaction.
  */
 @Composable
 internal fun AssignedBudgetPreviewCard(
@@ -223,13 +294,39 @@ internal fun AssignedBudgetPreviewCard(
         val monthKey = String.format(Locale.US, "%04d-%02d", txYear, txMonth + 1)
         budgets.filter {
             (it.monthYear == monthKey || it.monthYear == "ALL") && it.monthlyLimit > 0.0
-        }.ifEmpty {
-            budgets.filter { it.monthlyLimit > 0.0 }
         }
     }
 
+    val activeNonOverallBudgets = remember(monthBudgets) {
+        monthBudgets.filter { !it.isOverall && !it.categoryName.equals("Overall", ignoreCase = true) }
+    }
+
+    val hasManualOverride = remember(assignedBudgetIds) {
+        assignedBudgetIds.any { it.trim().isNotEmpty() }
+    }
+
+    val autoMatchedBudgetId = remember(
+        activeNonOverallBudgets,
+        selectedCategoryName,
+        selectedSubcategoryName,
+        selectedDateTimestamp
+    ) {
+        resolveAutoMatchedBudgetId(
+            selectedCategoryName = selectedCategoryName,
+            selectedSubcategoryName = selectedSubcategoryName,
+            selectedDateTimestamp = selectedDateTimestamp,
+            activeNonOverallBudgets = activeNonOverallBudgets
+        )
+    }
+
+    val effectiveSelectedBudgetId = remember(assignedBudgetIds, autoMatchedBudgetId) {
+        resolveEffectiveAssignedBudgetId(assignedBudgetIds, autoMatchedBudgetId)
+    }
+    val hasExplicitNone = hasManualOverride && effectiveSelectedBudgetId == null
+
     val matchedBudgetsPreview = remember(
         monthBudgets,
+        activeNonOverallBudgets,
         transactions,
         selectedCategoryName,
         selectedSubcategoryName,
@@ -237,35 +334,37 @@ internal fun AssignedBudgetPreviewCard(
         pendingAmount,
         excludeFromBudgets,
         editingTransactionId,
-        assignedBudgetIds,
+        hasManualOverride,
+        effectiveSelectedBudgetId,
         isBn
     ) {
         val cal = Calendar.getInstance().apply { timeInMillis = selectedDateTimestamp }
         val txYear = cal.get(Calendar.YEAR)
         val txMonth = cal.get(Calendar.MONTH)
 
-        val probeTx = TransactionEntity(
-            id = editingTransactionId ?: "probe",
-            type = com.example.data.model.TransactionType.EXPENSE,
-            amount = pendingAmount.coerceAtLeast(0.0),
-            title = "",
-            category = selectedCategoryName,
-            subcategory = selectedSubcategoryName,
-            accountId = "",
-            timestamp = selectedDateTimestamp,
-            excludeFromBudgets = false,
-            assignedBudgetIds = assignedBudgetIds.joinToString(",")
-        )
+        val primary = if (effectiveSelectedBudgetId != null) {
+            activeNonOverallBudgets.firstOrNull { it.id == effectiveSelectedBudgetId }
+        } else if (!hasManualOverride) {
+            val probeTx = TransactionEntity(
+                id = editingTransactionId ?: "probe",
+                type = com.example.data.model.TransactionType.EXPENSE,
+                amount = pendingAmount.coerceAtLeast(0.0),
+                title = "",
+                category = selectedCategoryName,
+                subcategory = selectedSubcategoryName,
+                accountId = "",
+                timestamp = selectedDateTimestamp,
+                excludeFromBudgets = false,
+                assignedBudgetIds = ""
+            )
+            monthBudgets.firstOrNull { b ->
+                (b.isOverall || b.categoryName.equals("Overall", ignoreCase = true)) &&
+                    FinancialIntegrityValidator.isMatchingBudgetTransaction(probeTx, b)
+            }
+        } else {
+            null
+        }
 
-        val matched = monthBudgets.filter { b ->
-            FinancialIntegrityValidator.isMatchingBudgetTransaction(probeTx, b)
-        }.sortedWith(
-            compareByDescending<BudgetEntity> { it.isManual && assignedBudgetIds.contains(it.id) }
-                .thenByDescending { !it.isOverall && (it.subcategoryName.isNotBlank() || it.parsedSubcategoryPairs().isNotEmpty()) }
-                .thenByDescending { !it.isOverall }
-        )
-
-        val primary = matched.firstOrNull()
         if (primary == null) {
             null
         } else {
@@ -288,13 +387,13 @@ internal fun AssignedBudgetPreviewCard(
                     "${primary.categoryName} • ${primary.subcategoryName}"
                 else -> primary.categoryName
             }
-            Quadruple(label, remaining, ratio, matched.size)
+            Quadruple(label, remaining, ratio, 1)
         }
     }
 
-    val hasManualBudgets = remember(monthBudgets) { monthBudgets.any { it.isManual } }
-    val canTapToAssign = onClick != null && !excludeFromBudgets && monthBudgets.isNotEmpty()
-    val isActiveBudgetState = (matchedBudgetsPreview != null || hasManualBudgets) && !excludeFromBudgets
+    val hasManualBudgets = remember(activeNonOverallBudgets) { activeNonOverallBudgets.any { it.isManual } }
+    val canTapToAssign = onClick != null && !excludeFromBudgets && activeNonOverallBudgets.isNotEmpty()
+    val isActiveBudgetState = (matchedBudgetsPreview != null || hasManualBudgets || canTapToAssign) && !excludeFromBudgets
 
     val surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
 
@@ -309,11 +408,11 @@ internal fun AssignedBudgetPreviewCard(
         }
         matchedBudgetsPreview == null -> {
             Quadruple(
-                if (hasManualBudgets) IndigoAccent else Color(0xFF64748B),
-                if (hasManualBudgets) {
-                    com.example.ui.util.AppStrings.t("tap_to_assign_budgets", language)
-                } else {
-                    if (isBn) "বাজেটহীন ক্যাটাগরি" else "Unbudgeted Category"
+                if (hasManualBudgets || hasExplicitNone) IndigoAccent else Color(0xFF64748B),
+                when {
+                    hasExplicitNone -> if (isBn) "কোনো বাজেট নির্ধারিত নেই" else "No budget assigned"
+                    hasManualBudgets -> com.example.ui.util.AppStrings.t("tap_to_assign_budgets", language)
+                    else -> if (isBn) "বাজেটহীন ক্যাটাগরি" else "Unbudgeted Category"
                 },
                 null,
                 0f
@@ -503,7 +602,7 @@ internal fun AssignedBudgetsPickerSheet(
     assignedBudgetIds: Set<String>,
     currencySymbol: String,
     language: AppLanguage,
-    onToggleBudgetId: (String) -> Unit,
+    onAssignedBudgetIdsChange: (Set<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -533,19 +632,22 @@ internal fun AssignedBudgetsPickerSheet(
     val manualBudgets = remember(activeBudgets) { activeBudgets.filter { it.isManual } }
     val autoBudgets = remember(activeBudgets) { activeBudgets.filter { !it.isManual } }
 
-    val autoProbeTx = remember(selectedCategoryName, selectedSubcategoryName, selectedDateTimestamp) {
-        TransactionEntity(
-            id = "probe_auto",
-            type = com.example.data.model.TransactionType.EXPENSE,
-            amount = 1.0,
-            title = "",
-            category = selectedCategoryName,
-            subcategory = selectedSubcategoryName,
-            accountId = "",
-            timestamp = selectedDateTimestamp,
-            excludeFromBudgets = false,
-            assignedBudgetIds = ""
+    val autoMatchedBudgetId = remember(
+        activeBudgets,
+        selectedCategoryName,
+        selectedSubcategoryName,
+        selectedDateTimestamp
+    ) {
+        resolveAutoMatchedBudgetId(
+            selectedCategoryName = selectedCategoryName,
+            selectedSubcategoryName = selectedSubcategoryName,
+            selectedDateTimestamp = selectedDateTimestamp,
+            activeNonOverallBudgets = activeBudgets
         )
+    }
+
+    val effectiveSelectedBudgetId = remember(assignedBudgetIds, autoMatchedBudgetId) {
+        resolveEffectiveAssignedBudgetId(assignedBudgetIds, autoMatchedBudgetId)
     }
 
     androidx.compose.material3.ModalBottomSheet(
@@ -587,11 +689,11 @@ internal fun AssignedBudgetsPickerSheet(
                 androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp),
+                        .heightIn(max = 340.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (manualBudgets.isNotEmpty()) {
-                        item {
+                        item(key = "header_manual") {
                             Text(
                                 text = com.example.ui.util.AppStrings.t("manual_budgets_header", language),
                                 style = MaterialTheme.typography.labelLarge,
@@ -599,9 +701,9 @@ internal fun AssignedBudgetsPickerSheet(
                                 color = if (isDark) Color(0xFFC4B5FD) else VioletAccent
                             )
                         }
-                        items(manualBudgets.size, key = { "manual_${manualBudgets[it].id}" }) { idx ->
+                        items(manualBudgets.size, key = { idx -> "manual_${manualBudgets[idx].id}_$idx" }) { idx ->
                             val budget = manualBudgets[idx]
-                            val isAssigned = assignedBudgetIds.contains(budget.id)
+                            val isChecked = effectiveSelectedBudgetId == budget.id
                             val spent = remember(transactions, budget.id, txYear, txMonth, editingTransactionId) {
                                 transactions.filter { tx ->
                                     tx.id != editingTransactionId &&
@@ -612,21 +714,31 @@ internal fun AssignedBudgetsPickerSheet(
                             AssignedBudgetSheetRow(
                                 budget = budget,
                                 spent = spent,
-                                isChecked = isAssigned,
+                                isChecked = isChecked,
                                 isAutoMatched = false,
                                 currencySymbol = currencySymbol,
                                 language = language,
                                 isDark = isDark,
                                 cardBg = cardBg,
                                 borderCol = borderCol,
-                                onToggle = { onToggleBudgetId(budget.id) }
+                                onToggle = {
+                                    onAssignedBudgetIdsChange(
+                                        toggleSingleAssignedBudgetSelection(
+                                            currentState = assignedBudgetIds,
+                                            tappedBudgetId = budget.id,
+                                            autoMatchedBudgetId = autoMatchedBudgetId
+                                        )
+                                    )
+                                }
                             )
                         }
                     }
 
                     if (autoBudgets.isNotEmpty()) {
-                        item {
-                            Spacer(modifier = Modifier.height(4.dp))
+                        item(key = "header_auto") {
+                            if (manualBudgets.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
                             Text(
                                 text = com.example.ui.util.AppStrings.t("automatic_budgets_header", language),
                                 style = MaterialTheme.typography.labelLarge,
@@ -634,10 +746,10 @@ internal fun AssignedBudgetsPickerSheet(
                                 color = if (isDark) Color(0xFFA5B4FC) else IndigoAccent
                             )
                         }
-                        items(autoBudgets.size, key = { "auto_${autoBudgets[it].id}" }) { idx ->
+                        items(autoBudgets.size, key = { idx -> "auto_${autoBudgets[idx].id}_$idx" }) { idx ->
                             val budget = autoBudgets[idx]
-                            val isAutoMatch = FinancialIntegrityValidator.isMatchingBudgetTransaction(autoProbeTx, budget)
-                            val isExplicit = assignedBudgetIds.contains(budget.id)
+                            val isAutoMatchCandidate = autoMatchedBudgetId == budget.id
+                            val isChecked = effectiveSelectedBudgetId == budget.id
                             val spent = remember(transactions, budget.id, txYear, txMonth, editingTransactionId) {
                                 transactions.filter { tx ->
                                     tx.id != editingTransactionId &&
@@ -648,17 +760,21 @@ internal fun AssignedBudgetsPickerSheet(
                             AssignedBudgetSheetRow(
                                 budget = budget,
                                 spent = spent,
-                                isChecked = isAutoMatch || isExplicit,
-                                isAutoMatched = isAutoMatch,
+                                isChecked = isChecked,
+                                isAutoMatched = isAutoMatchCandidate && isChecked,
                                 currencySymbol = currencySymbol,
                                 language = language,
                                 isDark = isDark,
                                 cardBg = cardBg,
                                 borderCol = borderCol,
                                 onToggle = {
-                                    if (!isAutoMatch) {
-                                        onToggleBudgetId(budget.id)
-                                    }
+                                    onAssignedBudgetIdsChange(
+                                        toggleSingleAssignedBudgetSelection(
+                                            currentState = assignedBudgetIds,
+                                            tappedBudgetId = budget.id,
+                                            autoMatchedBudgetId = autoMatchedBudgetId
+                                        )
+                                    )
                                 }
                             )
                         }
@@ -726,7 +842,7 @@ private fun AssignedBudgetSheetRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable(enabled = !isAutoMatched) { onToggle() }
+            .clickable { onToggle() }
             .testTag("assign_budget_row_${budget.id}")
     ) {
         Row(
@@ -800,13 +916,11 @@ private fun AssignedBudgetSheetRow(
             }
             androidx.compose.material3.Checkbox(
                 checked = isChecked,
-                onCheckedChange = { if (!isAutoMatched) onToggle() },
-                enabled = !isAutoMatched,
+                onCheckedChange = { onToggle() },
                 colors = androidx.compose.material3.CheckboxDefaults.colors(
                     checkedColor = IndigoAccent,
                     uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    checkmarkColor = Color.White,
-                    disabledCheckedColor = HealthyEmerald
+                    checkmarkColor = Color.White
                 )
             )
         }

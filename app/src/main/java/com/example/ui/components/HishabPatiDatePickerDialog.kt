@@ -1152,6 +1152,7 @@ fun HishabPatiCustomDateRangePickerDialog(
     initialStartDateMillis: Long,
     initialEndDateMillis: Long? = null,
     language: AppLanguage = AppLanguage.ENGLISH,
+    firstDayOfWeek: Int = Calendar.SUNDAY,
     onDateRangeSelected: (range: Pair<Long, Long>, formattedLabel: String) -> Unit,
     onDismissRequest: () -> Unit
 ) {
@@ -1178,6 +1179,7 @@ fun HishabPatiCustomDateRangePickerDialog(
             if (isBn) "শেষের তারিখ নির্বাচন করুন" else "Select End Date"
         },
         language = language,
+        firstDayOfWeek = firstDayOfWeek,
         minDateMillis = if (step == 1) null else pickedStartMillis,
         rangeStartMillis = if (step == 1) null else pickedStartMillis,
         onDateSelected = { selectedMillis ->

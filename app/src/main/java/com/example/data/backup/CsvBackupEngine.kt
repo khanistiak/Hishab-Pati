@@ -179,8 +179,8 @@ object CsvBackupEngine {
                             val amount = getCell(row, map, "amount").toDoubleOrNull() ?: 0.0
                             val timestampStr = getCell(row, map, "timestamp")
                             val dateStr = getCell(row, map, "date")
-                            val timestamp = timestampStr.toLongOrNull()
-                                ?: tryParseDate(dateStr)
+                            val timestamp = timestampStr.toLongOrNull()?.takeIf { it > 0L }
+                                ?: tryParseDate(dateStr)?.takeIf { it > 0L }
                                 ?: System.currentTimeMillis()
 
                             val accId = getCell(row, map, "accountid").ifBlank {
@@ -215,6 +215,8 @@ object CsvBackupEngine {
                                         accountId = accId,
                                         toAccountId = toAccId,
                                         timestamp = timestamp,
+                                        createdAt = timestamp,
+                                        updatedAt = timestamp,
                                         notes = notes,
                                         isRecurring = isRecurring,
                                         payeeOrPayer = payeeOrPayer

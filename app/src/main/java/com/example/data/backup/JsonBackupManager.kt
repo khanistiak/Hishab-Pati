@@ -1,8 +1,10 @@
 package com.example.data.backup
 
+import android.content.Context
 import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.CategorySortType
+import com.example.data.local.UserSettingsPreferences
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.AppSettingsEntity
 import com.example.data.local.entity.BudgetEntity
@@ -11,6 +13,10 @@ import com.example.data.local.entity.DebtEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.widget.WidgetBalanceSource
+import com.example.widget.WidgetExpandedSection
+import com.example.widget.WidgetSettingsState
+import com.example.widget.WidgetSettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -36,7 +42,11 @@ data class BackupExportSnapshot(
     val budgetsCount: Int,
     val debtsCount: Int,
     val savingsGoalsCount: Int,
-    val rawSizeBytes: Long
+    val rawSizeBytes: Long,
+    val oldestTransactionDate: String? = null,
+    val latestTransactionDate: String? = null,
+    val oldestTransactionTimestamp: Long? = null,
+    val latestTransactionTimestamp: Long? = null
 ) {
     val hasUserData: Boolean
         get() = accountsCount > 0 ||
@@ -46,7 +56,10 @@ data class BackupExportSnapshot(
             savingsGoalsCount > 0
 }
 
-class JsonBackupManager(private val db: AppDatabase) {
+class JsonBackupManager(
+    private val db: AppDatabase,
+    private val appContext: Context? = null
+) {
 
     private val isRestoreInProgress = AtomicBoolean(false)
 
@@ -77,6 +90,11 @@ class JsonBackupManager(private val db: AppDatabase) {
         root.put("backupDate", backupDate)
 
         val settings = db.settingsDao().getSettings() ?: AppSettingsEntity()
+        val extendedPrefs = appContext?.let { ctx ->
+            runCatching { UserSettingsPreferences.load(ctx) }.getOrNull()
+        }
+        val effectiveAppLock = extendedPrefs?.useScreenLock ?: settings.appLockEnabled
+        val effectiveNotifications = extendedPrefs?.notificationsEnabled ?: settings.notificationsEnabled
         root.put("currency", settings.currencyCode)
 
         val settingsObj = JSONObject().apply {
@@ -84,22 +102,54 @@ class JsonBackupManager(private val db: AppDatabase) {
             put("country", settings.country)
             put("currencyCode", settings.currencyCode)
             put("currencySymbol", settings.currencySymbol)
+            put("secondaryCurrencyCode", settings.secondaryCurrencyCode)
+            put("secondaryCurrencySymbol", settings.secondaryCurrencySymbol)
+            put("profileAvatarType", settings.profileAvatarType)
+            put("profileAvatarColorHex", settings.profileAvatarColorHex)
+            put("profileAvatarSymbol", settings.profileAvatarSymbol)
+            put("profilePhotoUri", settings.profilePhotoUri)
             put("language", settings.language.name)
             put("themeMode", settings.themeMode.name)
             put("themeColor", settings.themeColor.name)
             put("backgroundTexture", settings.backgroundTexture.name)
-            put("appLockEnabled", settings.appLockEnabled)
+            put("appLockEnabled", effectiveAppLock)
+            put("useScreenLock", effectiveAppLock)
             put("screenshotProtectionEnabled", settings.screenshotProtectionEnabled)
-            put("notificationsEnabled", settings.notificationsEnabled)
+            put("notificationsEnabled", effectiveNotifications)
             if (!categorySortTypes.isNullOrEmpty()) {
                 val sortObj = JSONObject()
-                categorySortTypes.forEach { (tabIdx, sortType) ->
+                for (tabIdx in 0..2) {
+                    val sortType = categorySortTypes[tabIdx] ?: CategorySortType.DEFAULT
                     sortObj.put(tabIdx.toString(), sortType.name)
                 }
                 put("categorySortTypes", sortObj)
             }
         }
         root.put("settings", settingsObj)
+
+        appContext?.let { ctx ->
+            runCatching {
+                val userPrefsObj = JSONObject().apply {
+                    val ext = extendedPrefs ?: UserSettingsPreferences.load(ctx)
+                    put("extendedSettings", UserSettingsPreferences.extendedSettingsToJson(ext))
+                    val homeCustom = UserSettingsPreferences.loadHomeCustomization(ctx)
+                    put("homeCustomization", UserSettingsPreferences.homeCustomizationToJson(homeCustom))
+                    val widgetState = WidgetSettingsStore.load(ctx)
+                    put(
+                        "widgetSettings",
+                        JSONObject().apply {
+                            put("balanceSource", widgetState.balanceSource.storageKey)
+                            put("selectedWalletId", widgetState.selectedWalletId)
+                            put("hideBalance", widgetState.hideBalance)
+                            put("expandedSection", widgetState.expandedSection.storageKey)
+                        }
+                    )
+                    val pinnedKeys = UserSettingsPreferences.loadPinnedBudgetKeys(ctx)
+                    put("pinnedBudgetKeys", JSONArray(pinnedKeys.sorted()))
+                }
+                root.put("userPreferences", userPrefsObj)
+            }
+        }
 
         // Accounts
         val accounts = db.accountDao().getAllAccounts().first()
@@ -131,6 +181,20 @@ class JsonBackupManager(private val db: AppDatabase) {
 
         // Transactions
         val transactions = db.transactionDao().getAllTransactions().first()
+        val validTxTimestamps = transactions.map { it.timestamp }.filter { it > 0L }
+        val oldestTxTimestamp = validTxTimestamps.minOrNull()
+        val latestTxTimestamp = validTxTimestamps.maxOrNull()
+        val oldestTransactionDate = oldestTxTimestamp?.let { isoFormat.format(Date(it)) }
+        val latestTransactionDate = latestTxTimestamp?.let { isoFormat.format(Date(it)) }
+        if (oldestTransactionDate != null) {
+            root.put("oldestTransactionDate", oldestTransactionDate)
+            root.put("oldestTransactionTimestamp", oldestTxTimestamp)
+        }
+        if (latestTransactionDate != null) {
+            root.put("latestTransactionDate", latestTransactionDate)
+            root.put("latestTransactionTimestamp", latestTxTimestamp)
+        }
+
         val txArr = JSONArray()
         transactions.forEach { tx ->
             val obj = JSONObject().apply {
@@ -143,6 +207,7 @@ class JsonBackupManager(private val db: AppDatabase) {
                 put("accountId", tx.accountId)
                 if (!tx.toAccountId.isNullOrBlank()) put("toAccountId", tx.toAccountId)
                 put("timestamp", tx.timestamp)
+                if (tx.timestamp > 0L) put("date", isoFormat.format(Date(tx.timestamp)))
                 put("notes", tx.notes)
                 put("isRecurring", tx.isRecurring)
                 put("payeeOrPayer", tx.payeeOrPayer)
@@ -156,7 +221,7 @@ class JsonBackupManager(private val db: AppDatabase) {
         }
         root.put("transactions", txArr)
 
-        // Categories & Subcategories
+        // Categories & Subcategories (include explicit sortOrder/orderIndex + per-tab order lists)
         val categories = db.categoryDao().getAllCategories().first()
         val catArr = JSONArray()
         categories.forEach { cat ->
@@ -171,6 +236,7 @@ class JsonBackupManager(private val db: AppDatabase) {
                     put("iconName", cat.iconName)
                     put("colorHex", cat.colorHex)
                     put("sortOrder", cat.sortOrder)
+                    put("orderIndex", cat.sortOrder)
                 }
             )
         }
@@ -186,10 +252,42 @@ class JsonBackupManager(private val db: AppDatabase) {
                     put("name", sub.name)
                     put("nameBn", sub.nameBn)
                     put("sortOrder", sub.sortOrder)
+                    put("orderIndex", sub.sortOrder)
                 }
             )
         }
         root.put("subcategories", subArr)
+
+        // Explicit per-tab category order & per-parent subcategory order in settings
+        val categoryOrderObj = JSONObject().apply {
+            val expenseOrder = categories
+                .filter { !it.isIncome && !it.isTransfer }
+                .sortedWith(compareBy<CategoryEntity> { it.sortOrder }.thenBy { it.name.lowercase(Locale.ENGLISH) })
+                .map { it.id }
+            val incomeOrder = categories
+                .filter { it.isIncome && !it.isTransfer }
+                .sortedWith(compareBy<CategoryEntity> { it.sortOrder }.thenBy { it.name.lowercase(Locale.ENGLISH) })
+                .map { it.id }
+            val transferOrder = categories
+                .filter { it.isTransfer }
+                .sortedWith(compareBy<CategoryEntity> { it.sortOrder }.thenBy { it.name.lowercase(Locale.ENGLISH) })
+                .map { it.id }
+            put("expense", JSONArray(expenseOrder))
+            put("income", JSONArray(incomeOrder))
+            put("transfer", JSONArray(transferOrder))
+        }
+        settingsObj.put("categoryOrder", categoryOrderObj)
+
+        val subcategoryOrderObj = JSONObject()
+        subcategories
+            .groupBy { it.categoryId }
+            .forEach { (catId, subsForCat) ->
+                val orderedIds = subsForCat
+                    .sortedWith(compareBy<SubcategoryEntity> { it.sortOrder }.thenBy { it.name.lowercase(Locale.ENGLISH) })
+                    .map { it.id }
+                subcategoryOrderObj.put(catId, JSONArray(orderedIds))
+            }
+        settingsObj.put("subcategoryOrder", subcategoryOrderObj)
 
         // Budgets
         val budgets = db.budgetDao().getAllBudgets().first()
@@ -281,8 +379,102 @@ class JsonBackupManager(private val db: AppDatabase) {
             budgetsCount = budgets.size,
             debtsCount = debts.size,
             savingsGoalsCount = goals.size,
-            rawSizeBytes = json.toByteArray(Charsets.UTF_8).size.toLong()
+            rawSizeBytes = json.toByteArray(Charsets.UTF_8).size.toLong(),
+            oldestTransactionDate = oldestTransactionDate,
+            latestTransactionDate = latestTransactionDate,
+            oldestTransactionTimestamp = oldestTxTimestamp,
+            latestTransactionTimestamp = latestTxTimestamp
         )
+    }
+
+    /**
+     * Null-safe restoration of extended user preferences (UserSettingsPreferences, HomeCustomization,
+     * WidgetSettingsStore, pinnedBudgetKeys) from a JSON backup payload.
+     */
+    fun applyUserPreferencesFromBackup(
+        jsonString: String,
+        context: Context,
+        replaceAll: Boolean = true
+    ): Boolean {
+        return runCatching {
+            val trimmed = jsonString.trimStart()
+            if (!trimmed.startsWith("{")) return@runCatching false
+            val root = JSONObject(trimmed)
+            val userPrefsObj = root.optJSONObject("userPreferences")
+            val settingsObj = root.optJSONObject("settings")
+            if (userPrefsObj == null && settingsObj == null) return@runCatching false
+
+            val currentExt = UserSettingsPreferences.load(context)
+            val extObj = userPrefsObj?.optJSONObject("extendedSettings")
+            val restoredExtBase = if (extObj != null) {
+                UserSettingsPreferences.extendedSettingsFromJson(extObj, currentExt)
+            } else {
+                currentExt
+            }
+
+            // Keep useScreenLock & notificationsEnabled strictly synchronized with settingsObj when present
+            val syncedScreenLock = when {
+                extObj != null && extObj.has("useScreenLock") && !extObj.isNull("useScreenLock") ->
+                    restoredExtBase.useScreenLock
+                settingsObj != null && settingsObj.has("useScreenLock") && !settingsObj.isNull("useScreenLock") ->
+                    settingsObj.optBoolean("useScreenLock", restoredExtBase.useScreenLock)
+                settingsObj != null && settingsObj.has("appLockEnabled") && !settingsObj.isNull("appLockEnabled") ->
+                    settingsObj.optBoolean("appLockEnabled", restoredExtBase.useScreenLock)
+                else -> restoredExtBase.useScreenLock
+            }
+            val syncedNotifications = when {
+                extObj != null && extObj.has("notificationsEnabled") && !extObj.isNull("notificationsEnabled") ->
+                    restoredExtBase.notificationsEnabled
+                settingsObj != null && settingsObj.has("notificationsEnabled") && !settingsObj.isNull("notificationsEnabled") ->
+                    settingsObj.optBoolean("notificationsEnabled", restoredExtBase.notificationsEnabled)
+                else -> restoredExtBase.notificationsEnabled
+            }
+
+            val finalExt = restoredExtBase
+                .let { st ->
+                    if (st.notificationsEnabled != syncedNotifications) st.withMasterNotificationsToggled(syncedNotifications) else st
+                }
+                .copy(useScreenLock = syncedScreenLock)
+            UserSettingsPreferences.save(context, finalExt)
+
+            userPrefsObj?.optJSONObject("homeCustomization")?.let { homeObj ->
+                val currentHome = UserSettingsPreferences.loadHomeCustomization(context)
+                val restoredHome = UserSettingsPreferences.homeCustomizationFromJson(homeObj, currentHome)
+                UserSettingsPreferences.saveHomeCustomization(context, restoredHome)
+            }
+
+            userPrefsObj?.optJSONObject("widgetSettings")?.let { widgetObj ->
+                val currentWidget = WidgetSettingsStore.load(context)
+                val restoredWidget = WidgetSettingsState(
+                    balanceSource = WidgetBalanceSource.fromKey(
+                        widgetObj.optString("balanceSource", currentWidget.balanceSource.storageKey)
+                    ),
+                    selectedWalletId = widgetObj.optString("selectedWalletId", currentWidget.selectedWalletId).trim(),
+                    hideBalance = widgetObj.optBoolean("hideBalance", currentWidget.hideBalance),
+                    expandedSection = WidgetExpandedSection.fromKey(
+                        widgetObj.optString("expandedSection", currentWidget.expandedSection.storageKey)
+                    )
+                )
+                WidgetSettingsStore.save(context, restoredWidget)
+            }
+
+            userPrefsObj?.optJSONArray("pinnedBudgetKeys")?.let { pinnedArr ->
+                val restoredPinned = buildSet {
+                    for (i in 0 until pinnedArr.length()) {
+                        val key = pinnedArr.optString(i, "").trim()
+                        if (key.isNotEmpty()) add(key)
+                    }
+                }
+                val finalPinned = if (replaceAll) {
+                    restoredPinned
+                } else {
+                    UserSettingsPreferences.loadPinnedBudgetKeys(context) + restoredPinned
+                }
+                UserSettingsPreferences.savePinnedBudgetKeys(context, finalPinned)
+            }
+
+            true
+        }.getOrDefault(false)
     }
 
     /**
@@ -301,10 +493,16 @@ class JsonBackupManager(private val db: AppDatabase) {
             val keys = sortObj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                val tabIdx = key.toIntOrNull() ?: continue
-                val value = sortObj.optString(key, "").trim()
+                val tabIdx = when (key.trim().lowercase(Locale.US)) {
+                    "0", "expense" -> 0
+                    "1", "income" -> 1
+                    "2", "transfer" -> 2
+                    else -> key.trim().toIntOrNull()
+                } ?: continue
+                if (tabIdx !in 0..2) continue
+                val value = if (sortObj.isNull(key)) "" else sortObj.optString(key, "").trim()
                 if (value.isNotEmpty()) {
-                    runCatching { CategorySortType.valueOf(value) }.getOrNull()?.let { parsed ->
+                    runCatching { CategorySortType.valueOf(value.uppercase(Locale.US)) }.getOrNull()?.let { parsed ->
                         result[tabIdx] = parsed
                     }
                 }
@@ -370,6 +568,19 @@ class JsonBackupManager(private val db: AppDatabase) {
             } else {
                 BackupMigrationEngine.parseAndMigrate(jsonString)
             }
+            val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val validTxTs = payload.transactions.map { it.timestamp }.filter { it > 0L }
+            val rootMeta = if (!isCsv && jsonString.trimStart().startsWith("{")) {
+                runCatching { JSONObject(jsonString.trimStart()) }.getOrNull()
+            } else {
+                null
+            }
+            val oldestTxDate = validTxTs.minOrNull()?.let { isoFormat.format(Date(it)) }
+                ?: rootMeta?.optString("oldestTransactionDate", "")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            val latestTxDate = validTxTs.maxOrNull()?.let { isoFormat.format(Date(it)) }
+                ?: rootMeta?.optString("latestTransactionDate", "")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
             BackupPreview(
                 appName = payload.appName,
                 schemaVersion = payload.schemaVersion,
@@ -381,13 +592,15 @@ class JsonBackupManager(private val db: AppDatabase) {
                 budgetsCount = payload.budgets.size,
                 debtsCount = payload.debts.size,
                 savingsGoalsCount = payload.savingsGoals.size,
-                hasSettings = payload.settings != null,
+                hasSettings = payload.settings != null || rootMeta?.optJSONObject("userPreferences") != null,
                 isValid = true,
                 fileName = fileName,
                 fileSizeBytes = fileSizeBytes,
                 formatType = if (isCsv) BackupFormatType.CSV_EXPORT else payload.formatType,
                 detectedDuplicatesCount = payload.skippedDuplicatesCount,
-                requiresMigration = !isCsv && payload.formatType != BackupFormatType.MY_WALLET_CURRENT
+                requiresMigration = !isCsv && payload.formatType != BackupFormatType.MY_WALLET_CURRENT,
+                oldestTransactionDate = oldestTxDate,
+                latestTransactionDate = latestTxDate
             )
         } catch (e: BackupRestoreException) {
             BackupPreview(
@@ -440,6 +653,7 @@ class JsonBackupManager(private val db: AppDatabase) {
         jsonString: String,
         replaceAll: Boolean,
         simulateDatabaseFailure: Boolean = false,
+        categorySortTypes: Map<Int, CategorySortType>? = null,
         onProgress: (RestoreProgress) -> Unit = {}
     ): Result<RestoreResultSummary> = withContext(Dispatchers.IO) {
         if (!isRestoreInProgress.compareAndSet(false, true)) {
@@ -523,7 +737,7 @@ class JsonBackupManager(private val db: AppDatabase) {
 
             // Create pre-restore safety backup snapshot in memory before modifying database
             val preRestoreCreated = try {
-                lastPreRestoreBackupJson = createBackupJson()
+                lastPreRestoreBackupJson = createBackupJson(categorySortTypes)
                 true
             } catch (_: Exception) {
                 false
@@ -558,7 +772,7 @@ class JsonBackupManager(private val db: AppDatabase) {
                     db.categoryDao().deleteAllSubcategories()
                     db.savingsGoalDao().deleteAllGoals()
 
-                    // Save Settings while strictly preserving active Royal Indigo theme, Aurora Mesh background, and avatar accent
+                    // Save Settings while preserving active theme/background and restoring profile avatar & currency fields
                     payload.settings?.let { s ->
                         val current = db.settingsDao().getSettings() ?: AppSettingsEntity()
                         val preservedUserName = s.userName.takeIf { it.isNotBlank() && it != "Guest User" }
@@ -566,14 +780,19 @@ class JsonBackupManager(private val db: AppDatabase) {
                         db.settingsDao().saveSettings(
                             current.copy(
                                 userName = preservedUserName,
-                                country = s.country,
-                                currencyCode = s.currencyCode,
-                                currencySymbol = s.currencySymbol,
+                                country = s.country.ifBlank { current.country },
+                                currencyCode = s.currencyCode.ifBlank { current.currencyCode },
+                                currencySymbol = s.currencySymbol.ifBlank { current.currencySymbol },
+                                secondaryCurrencyCode = s.secondaryCurrencyCode.ifBlank { current.secondaryCurrencyCode },
+                                secondaryCurrencySymbol = s.secondaryCurrencySymbol.ifBlank { current.secondaryCurrencySymbol },
+                                profileAvatarType = s.profileAvatarType.ifBlank { current.profileAvatarType },
+                                profileAvatarColorHex = s.profileAvatarColorHex.ifBlank { current.profileAvatarColorHex },
+                                profileAvatarSymbol = s.profileAvatarSymbol.ifBlank { current.profileAvatarSymbol },
+                                profilePhotoUri = s.profilePhotoUri.ifBlank { current.profilePhotoUri },
                                 language = s.language,
                                 themeMode = current.themeMode,
                                 themeColor = current.themeColor,
                                 backgroundTexture = current.backgroundTexture,
-                                profileAvatarColorHex = current.profileAvatarColorHex,
                                 appLockEnabled = s.appLockEnabled,
                                 screenshotProtectionEnabled = s.screenshotProtectionEnabled,
                                 notificationsEnabled = s.notificationsEnabled
@@ -671,44 +890,129 @@ class JsonBackupManager(private val db: AppDatabase) {
                         localTransactions.removeAll { it.id in sampleTxIdsToRemove }
                     }
 
-                    // 1. Merge Categories & Subcategories (avoid duplicates by ID or lowercase name)
-                    val existingCatIds = localCategories.map { it.id }.toMutableSet()
-                    val existingCatNames = localCategories.map { it.name.lowercase(Locale.US) }.toMutableSet()
-                    val newCategories = mutableListOf<CategoryEntity>()
-                    for (cat in payload.categories) {
-                        if (existingCatIds.contains(cat.id) || existingCatNames.contains(cat.name.lowercase(Locale.US))) {
-                            additionalSkippedDuplicates++
-                        } else {
-                            existingCatIds.add(cat.id)
-                            existingCatNames.add(cat.name.lowercase(Locale.US))
-                            newCategories.add(cat)
-                        }
-                        processedRecords++
+                    // 1. Merge Categories & Subcategories while preserving restored custom icons, colors, and sortOrder
+                    fun categoryTabIdx(cat: CategoryEntity): Int = when {
+                        cat.isTransfer -> 2
+                        cat.isIncome -> 1
+                        else -> 0
                     }
-                    if (newCategories.isNotEmpty()) {
-                        db.categoryDao().insertCategories(newCategories)
-                        insertedCategoriesCount = newCategories.size
+                    fun categoryTypedNameKey(cat: CategoryEntity): String {
+                        val prefix = when {
+                            cat.isTransfer -> "T"
+                            cat.isIncome -> "I"
+                            else -> "E"
+                        }
+                        return "$prefix::${cat.name.trim().lowercase(Locale.US)}"
                     }
 
-                    val existingSubIds = localSubcategories.map { it.id }.toMutableSet()
-                    val existingSubKeys = localSubcategories
-                        .map { "${it.categoryId.lowercase(Locale.US)}::${it.name.lowercase(Locale.US)}" }
-                        .toMutableSet()
-                    val newSubcategories = mutableListOf<SubcategoryEntity>()
-                    for (sub in payload.subcategories) {
-                        val key = "${sub.categoryId.lowercase(Locale.US)}::${sub.name.lowercase(Locale.US)}"
-                        if (existingSubIds.contains(sub.id) || existingSubKeys.contains(key)) {
+                    val localById = localCategories.associateBy { it.id }
+                    val localByTypedName = localCategories.associateBy { categoryTypedNameKey(it) }
+                    val matchedLocalCatIds = mutableSetOf<String>()
+                    val remappedCatIds = mutableMapOf<String, String>()
+                    val seenIncomingCatIds = mutableSetOf<String>()
+                    val seenIncomingCatTypedNames = mutableSetOf<String>()
+                    val restoredTabMaxSort = mutableMapOf<Int, Int>()
+                    val categoriesToUpsert = mutableListOf<CategoryEntity>()
+
+                    for (cat in payload.categories) {
+                        val tabIdx = categoryTabIdx(cat)
+                        val typedKey = categoryTypedNameKey(cat)
+                        val existing = localById[cat.id] ?: localByTypedName[typedKey]
+                        if (existing != null) {
+                            remappedCatIds[cat.id] = existing.id
+                            if (matchedLocalCatIds.add(existing.id)) {
+                                val updated = existing.copy(
+                                    nameBn = cat.nameBn.ifBlank { existing.nameBn },
+                                    iconName = cat.iconName.ifBlank { existing.iconName },
+                                    colorHex = cat.colorHex.ifBlank { existing.colorHex },
+                                    sortOrder = cat.sortOrder,
+                                    isActive = cat.isActive
+                                )
+                                categoriesToUpsert.add(updated)
+                                restoredTabMaxSort[tabIdx] = maxOf(
+                                    restoredTabMaxSort[tabIdx] ?: Int.MIN_VALUE,
+                                    updated.sortOrder
+                                )
+                            }
                             additionalSkippedDuplicates++
+                        } else if (
+                            !seenIncomingCatIds.contains(cat.id) &&
+                            !seenIncomingCatTypedNames.contains(typedKey)
+                        ) {
+                            seenIncomingCatIds.add(cat.id)
+                            seenIncomingCatTypedNames.add(typedKey)
+                            categoriesToUpsert.add(cat)
+                            insertedCategoriesCount++
+                            restoredTabMaxSort[tabIdx] = maxOf(
+                                restoredTabMaxSort[tabIdx] ?: Int.MIN_VALUE,
+                                cat.sortOrder
+                            )
                         } else {
-                            existingSubIds.add(sub.id)
-                            existingSubKeys.add(key)
-                            newSubcategories.add(sub)
+                            additionalSkippedDuplicates++
                         }
                         processedRecords++
                     }
-                    if (newSubcategories.isNotEmpty()) {
-                        db.categoryDao().insertSubcategories(newSubcategories)
-                        insertedSubcategoriesCount = newSubcategories.size
+
+                    // Keep local-only categories safely ordered after restored categories so custom order is not scrambled
+                    for ((tabIdx, maxRestoredOrder) in restoredTabMaxSort) {
+                        val localOnlyInTab = localCategories
+                            .filter { it.id !in matchedLocalCatIds && categoryTabIdx(it) == tabIdx }
+                            .sortedWith(compareBy<CategoryEntity> { it.sortOrder }.thenBy { it.name.lowercase(Locale.ENGLISH) })
+                        var nextOrder = maxRestoredOrder + 1
+                        localOnlyInTab.forEach { localCat ->
+                            if (localCat.sortOrder <= maxRestoredOrder) {
+                                categoriesToUpsert.add(localCat.copy(sortOrder = nextOrder++))
+                            }
+                        }
+                    }
+
+                    if (categoriesToUpsert.isNotEmpty()) {
+                        db.categoryDao().insertCategories(categoriesToUpsert)
+                    }
+
+                    val localSubById = localSubcategories.associateBy { it.id }
+                    val localSubByKey = localSubcategories.associateBy {
+                        "${it.categoryId.lowercase(Locale.US)}::${it.name.trim().lowercase(Locale.US)}"
+                    }
+                    val matchedLocalSubIds = mutableSetOf<String>()
+                    val seenIncomingSubIds = mutableSetOf<String>()
+                    val seenIncomingSubKeys = mutableSetOf<String>()
+                    val subcategoriesToUpsert = mutableListOf<SubcategoryEntity>()
+
+                    for (sub in payload.subcategories) {
+                        val resolvedCategoryId = remappedCatIds[sub.categoryId] ?: sub.categoryId
+                        val normalizedSub = if (resolvedCategoryId != sub.categoryId) {
+                            sub.copy(categoryId = resolvedCategoryId)
+                        } else {
+                            sub
+                        }
+                        val key = "${normalizedSub.categoryId.lowercase(Locale.US)}::${normalizedSub.name.trim().lowercase(Locale.US)}"
+                        val existingSub = localSubById[normalizedSub.id] ?: localSubByKey[key]
+                        if (existingSub != null) {
+                            if (matchedLocalSubIds.add(existingSub.id)) {
+                                subcategoriesToUpsert.add(
+                                    existingSub.copy(
+                                        nameBn = normalizedSub.nameBn.ifBlank { existingSub.nameBn },
+                                        sortOrder = normalizedSub.sortOrder
+                                    )
+                                )
+                            }
+                            additionalSkippedDuplicates++
+                        } else if (
+                            !seenIncomingSubIds.contains(normalizedSub.id) &&
+                            !seenIncomingSubKeys.contains(key)
+                        ) {
+                            seenIncomingSubIds.add(normalizedSub.id)
+                            seenIncomingSubKeys.add(key)
+                            subcategoriesToUpsert.add(normalizedSub)
+                            insertedSubcategoriesCount++
+                        } else {
+                            additionalSkippedDuplicates++
+                        }
+                        processedRecords++
+                    }
+                    if (subcategoriesToUpsert.isNotEmpty()) {
+                        db.categoryDao().insertSubcategories(subcategoriesToUpsert)
                     }
 
                     // 2. Merge Transactions (detect duplicates by ID or composite signature)
@@ -852,6 +1156,23 @@ class JsonBackupManager(private val db: AppDatabase) {
                         db.savingsGoalDao().insertGoals(newGoals)
                         insertedGoalsCount = newGoals.size
                     }
+
+                    // 7. Merge Profile Avatar & Secondary Currency fields if backup has them and local still uses defaults
+                    payload.settings?.let { s ->
+                        val current = db.settingsDao().getSettings() ?: AppSettingsEntity()
+                        val defaults = AppSettingsEntity()
+                        db.settingsDao().saveSettings(
+                            current.copy(
+                                userName = if (current.userName == defaults.userName && s.userName.isNotBlank()) s.userName else current.userName,
+                                secondaryCurrencyCode = if (current.secondaryCurrencyCode == defaults.secondaryCurrencyCode && s.secondaryCurrencyCode.isNotBlank()) s.secondaryCurrencyCode else current.secondaryCurrencyCode,
+                                secondaryCurrencySymbol = if (current.secondaryCurrencySymbol == defaults.secondaryCurrencySymbol && s.secondaryCurrencySymbol.isNotBlank()) s.secondaryCurrencySymbol else current.secondaryCurrencySymbol,
+                                profileAvatarType = if (current.profileAvatarType == defaults.profileAvatarType && s.profileAvatarType.isNotBlank()) s.profileAvatarType else current.profileAvatarType,
+                                profileAvatarColorHex = if (current.profileAvatarColorHex == defaults.profileAvatarColorHex && s.profileAvatarColorHex.isNotBlank()) s.profileAvatarColorHex else current.profileAvatarColorHex,
+                                profileAvatarSymbol = if (current.profileAvatarSymbol == defaults.profileAvatarSymbol && s.profileAvatarSymbol.isNotBlank()) s.profileAvatarSymbol else current.profileAvatarSymbol,
+                                profilePhotoUri = if (current.profilePhotoUri.isBlank() && s.profilePhotoUri.isNotBlank()) s.profilePhotoUri else current.profilePhotoUri
+                            )
+                        )
+                    }
                 }
 
                 if (simulateDatabaseFailure) {
@@ -891,6 +1212,15 @@ class JsonBackupManager(private val db: AppDatabase) {
                     )
                 }
                 verificationReport = report
+            }
+
+            // Restore UserSettingsPreferences / HomeCustomization / WidgetSettings / pinnedBudgetKeys after DB commit
+            appContext?.let { ctx ->
+                applyUserPreferencesFromBackup(
+                    jsonString = jsonString,
+                    context = ctx,
+                    replaceAll = replaceAll
+                )
             }
 
             reportStage(

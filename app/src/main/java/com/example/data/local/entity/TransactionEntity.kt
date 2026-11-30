@@ -29,12 +29,40 @@ data class TransactionEntity(
         if (assignedBudgetIds.isBlank()) return emptySet()
         return assignedBudgetIds
             .split(",")
+            .asSequence()
             .map { it.trim() }
-            .filter { it.isNotEmpty() }
+            .filter { it.isNotEmpty() && !it.equals(UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true) }
             .toSet()
     }
 
+    fun hasManualBudgetOverride(): Boolean {
+        if (assignedBudgetIds.isBlank()) return false
+        return assignedBudgetIds
+            .split(",")
+            .any { it.trim().isNotEmpty() }
+    }
+
+    fun hasExplicitNoBudgetAssignment(): Boolean {
+        if (assignedBudgetIds.isBlank()) return false
+        val tokens = assignedBudgetIds
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        return tokens.isNotEmpty() && tokens.all { it.equals(UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true) }
+    }
+
+    fun rawAssignedBudgetStateSet(): Set<String> {
+        if (assignedBudgetIds.isBlank()) return emptySet()
+        val realId = parsedAssignedBudgetIds().firstOrNull()
+        if (realId != null) return setOf(realId)
+        return if (hasExplicitNoBudgetAssignment()) setOf(UNASSIGNED_BUDGET_SENTINEL) else emptySet()
+    }
+
     fun displayNotes(): String = stripInternalDebtTags(notes)
+
+    companion object {
+        const val UNASSIGNED_BUDGET_SENTINEL = "__NONE__"
+    }
 }
 
 private val INTERNAL_DEBT_TAG_REGEX = Regex("\\[debt:[^\\]]*\\]", RegexOption.IGNORE_CASE)

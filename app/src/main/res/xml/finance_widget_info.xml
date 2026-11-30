@@ -5,7 +5,7 @@
     android:maxResizeHeight="640dp"
     android:maxResizeWidth="540dp"
     android:minHeight="110dp"
-    android:minResizeHeight="104dp"
+    android:minResizeHeight="110dp"
     android:minResizeWidth="150dp"
     android:minWidth="240dp"
     android:previewLayout="@layout/widget_finance_home"

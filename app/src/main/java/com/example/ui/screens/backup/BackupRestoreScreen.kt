@@ -120,6 +120,7 @@ fun BackupRestoreScreen(
     val isSyncing by viewModel.isSyncingCloud.collectAsState()
     val isBackingUpCloud by viewModel.isBackingUpCloud.collectAsState()
     val isRestoringCloud by viewModel.isRestoringCloud.collectAsState()
+    val lastLocalBackupTime by viewModel.lastLocalBackupTimestamp.collectAsState()
     val lastBackupTime by viewModel.lastCloudBackupTimestamp.collectAsState()
     val lastBackupSize by viewModel.lastCloudBackupSize.collectAsState()
     val lastSyncTime by viewModel.lastCloudSyncTimestamp.collectAsState()
@@ -155,14 +156,20 @@ fun BackupRestoreScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             coroutineScope.launch {
+                val exportType = pendingExportType
                 try {
-                    val content = when (pendingExportType) {
+                    val content = when (exportType) {
                         "CSV" -> viewModel.backupManager.createBackupCsv()
                         "SAMPLE_JSON" -> viewModel.getSampleJsonTemplate()
                         else -> viewModel.backupManager.createBackupJson(viewModel.categorySortTypes.value)
                     }
-                    context.contentResolver.openOutputStream(uri)?.use { os ->
+                    val outputStream = context.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Unable to open destination file")
+                    outputStream.use { os ->
                         os.write(content.toByteArray(Charsets.UTF_8))
+                    }
+                    if (exportType != "CSV" && exportType != "SAMPLE_JSON") {
+                        viewModel.recordLocalBackupTimestamp()
                     }
                     viewModel.userNotificationMessage.value = if (isBangla) {
                         "ফাইল সফলভাবে সংরক্ষণ করা হয়েছে!"
@@ -342,8 +349,18 @@ fun BackupRestoreScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
+                                    val lastLocalLabel = remember(lastLocalBackupTime, isBangla) {
+                                        if (lastLocalBackupTime > 0L) {
+                                            runCatching {
+                                                val formatted = timeFormatter.format(Date(lastLocalBackupTime))
+                                                if (isBangla) "শেষ JSON: $formatted" else "Last JSON: $formatted"
+                                            }.getOrNull()
+                                        } else {
+                                            null
+                                        }
+                                    }
                                     Text(
-                                        text = if (isBangla) "লোকাল ব্যাকআপ ফাইল সংরক্ষণ" else "Save local backup file",
+                                        text = lastLocalLabel ?: if (isBangla) "লোকাল ব্যাকআপ ফাইল সংরক্ষণ" else "Save local backup file",
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontSize = 12.5.sp,
                                             color = subtitleColor

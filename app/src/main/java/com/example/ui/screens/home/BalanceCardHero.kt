@@ -81,6 +81,7 @@ internal fun HomeCardViewSwitcherButton(
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
 ) {
     val haptic = LocalHapticFeedback.current
+    val hapticsEnabled = com.example.ui.util.LocalHapticsEnabled.current
     val language = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH
     val buttonShape = CircleShape
 
@@ -122,7 +123,9 @@ internal fun HomeCardViewSwitcherButton(
                     role = Role.Button,
                     onClickLabel = AppStrings.t("switch_card_view", language)
                 ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (hapticsEnabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                     onClick()
                 }
                 .testTag("home_card_view_switcher_button"),

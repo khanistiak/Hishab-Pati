@@ -145,6 +145,7 @@ fun BudgetDashboardScreen(
     val categories by viewModel.categories.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val pinnedBudgetKeys by viewModel.pinnedBudgetKeys.collectAsState()
     val categorySortTypes by viewModel.categorySortTypes.collectAsState()
 
@@ -152,6 +153,7 @@ fun BudgetDashboardScreen(
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBn = language == AppLanguage.BANGLA
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val enableSubcategories = extendedSettings.enableSubcategories
 
     val todayCal = remember { Calendar.getInstance() }
     val todayYear = todayCal.get(Calendar.YEAR)
@@ -258,7 +260,7 @@ fun BudgetDashboardScreen(
         }
     }
 
-    val activeBudgetModels = remember(activeCategoryBudgets, categories, monthExpenses, language, pinnedBudgetKeys) {
+    val activeBudgetModels = remember(activeCategoryBudgets, categories, monthExpenses, language, pinnedBudgetKeys, enableSubcategories) {
         val catMap = categories.associateBy { it.name.trim().lowercase(Locale.ENGLISH) }
         activeCategoryBudgets
             .map { b ->
@@ -271,15 +273,17 @@ fun BudgetDashboardScreen(
                 val remaining = limit - spent
                 val pct = if (limit > 0.0) ((spent / limit) * 100.0).toFloat() else 0f
                 val catDisplay = cat?.getDisplayName(language) ?: b.categoryName
+                val singleSubPair = b.parsedSubcategoryPairs().singleOrNull()
+                val resolvedSubName = b.subcategoryName.trim().ifBlank { singleSubPair?.second.orEmpty() }
                 val disp = when {
                     b.name.isNotBlank() && !b.name.equals(b.categoryName, ignoreCase = true) -> b.name
-                    b.subcategoryName.isNotBlank() -> "$catDisplay • ${b.subcategoryName}"
+                    enableSubcategories && resolvedSubName.isNotBlank() -> "$catDisplay • $resolvedSubName"
                     else -> catDisplay
                 }
                 CategoryBudgetUiModel(
                     budget = b,
                     categoryName = b.categoryName,
-                    subcategoryName = b.subcategoryName,
+                    subcategoryName = if (enableSubcategories) resolvedSubName else "",
                     displayName = disp,
                     categoryIcon = cat?.iconName?.ifBlank { null } ?: b.iconName.ifBlank { "category" },
                     categoryColorHex = cat?.colorHex?.ifBlank { null } ?: b.colorHex.ifBlank { "#4F46E5" },
@@ -292,7 +296,7 @@ fun BudgetDashboardScreen(
                     isOverBudget = spent > limit,
                     isNearLimit = pct >= 80f && spent <= limit,
                     hasDefinedBudget = true,
-                    isSubcategory = b.subcategoryName.isNotBlank()
+                    isSubcategory = enableSubcategories && resolvedSubName.isNotBlank()
                 )
             }
             .sortedWith(
@@ -303,14 +307,27 @@ fun BudgetDashboardScreen(
     }
 
     val unbudgetedModels = remember(activeCategoryBudgets, categories, monthExpenses, language, categorySortTypes, transactions) {
-        val budgetedCatNames = activeCategoryBudgets
-            .filter { !it.isManual }
+        // Only mark a parent category as fully budgeted when a non-manual budget covers the whole parent
+        // (i.e. no subcategoryName and no subcategory filter pairs restricting that category).
+        val fullyBudgetedCatNames = activeCategoryBudgets
+            .filter { !it.isManual && it.subcategoryName.isBlank() }
             .flatMap { b ->
-                val multi = b.parsedCategories()
-                if (multi.isNotEmpty()) multi else listOf(b.categoryName)
+                val subFilteredCats = b.parsedSubcategoryPairs()
+                    .map { it.first.trim().lowercase(Locale.ENGLISH) }
+                    .toSet()
+                val coveredCats = b.parsedCategories().ifEmpty { listOf(b.categoryName) }
+                coveredCats
+                    .map { it.trim().lowercase(Locale.ENGLISH) }
+                    .filter { it.isNotEmpty() && !subFilteredCats.contains(it) }
             }
-            .map { it.lowercase(Locale.ENGLISH) }
             .toSet()
+
+        val unbudgetedExpenses = monthExpenses.filter { tx ->
+            activeCategoryBudgets.none { b ->
+                FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b)
+            }
+        }
+        val unbudgetedByCatKey = unbudgetedExpenses.groupBy { it.category.trim().lowercase(Locale.ENGLISH) }
 
         val expenseCategories = com.example.ui.util.CategoryOrderingUtil.sortCategoriesForType(
             categories = categories,
@@ -319,12 +336,15 @@ fun BudgetDashboardScreen(
             transactions = transactions,
             activeOnly = true
         )
-        val knownNames = expenseCategories.map { it.name.lowercase(Locale.ENGLISH) }.toSet()
+        val knownNames = expenseCategories.map { it.name.trim().lowercase(Locale.ENGLISH) }.toSet()
 
         val fromDefinedCategories = expenseCategories
-            .filter { !budgetedCatNames.contains(it.name.lowercase(Locale.ENGLISH)) }
-            .map { cat ->
-                val matchingTxs = monthExpenses.filter { it.category.equals(cat.name, ignoreCase = true) }
+            .mapNotNull { cat ->
+                val catKey = cat.name.trim().lowercase(Locale.ENGLISH)
+                val matchingTxs = unbudgetedByCatKey[catKey].orEmpty()
+                if (fullyBudgetedCatNames.contains(catKey) && matchingTxs.isEmpty()) {
+                    return@mapNotNull null
+                }
                 val spent = matchingTxs.sumOf { it.amount }
                 CategoryBudgetUiModel(
                     budget = null,
@@ -346,15 +366,16 @@ fun BudgetDashboardScreen(
                 )
             }
 
-        val extraTxCategories = monthExpenses
-            .map { it.category }
+        val extraTxCategories = unbudgetedExpenses
+            .map { it.category.trim() }
+            .filter { it.isNotEmpty() }
             .distinctBy { it.lowercase(Locale.ENGLISH) }
             .filter { name ->
                 val key = name.lowercase(Locale.ENGLISH)
-                !budgetedCatNames.contains(key) && !knownNames.contains(key) && !name.equals("Overall", ignoreCase = true)
+                !knownNames.contains(key) && !name.equals("Overall", ignoreCase = true)
             }
             .map { catName ->
-                val matchingTxs = monthExpenses.filter { it.category.equals(catName, ignoreCase = true) }
+                val matchingTxs = unbudgetedByCatKey[catName.lowercase(Locale.ENGLISH)].orEmpty()
                 val spent = matchingTxs.sumOf { it.amount }
                 val matchedCat = categories.firstOrNull { it.name.trim().equals(catName.trim(), ignoreCase = true) }
                 CategoryBudgetUiModel(
@@ -427,11 +448,9 @@ fun BudgetDashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = cardColor,
-                        shadowElevation = 0.dp,
-                        border = BentoCardDefaults.borderStroke(isDark)
+                    TranslucentCard(
+                        cornerRadius = BentoCardDefaults.CornerRadius,
+                        isDarkTheme = isDark
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -489,40 +508,42 @@ fun BudgetDashboardScreen(
                         }
                     }
 
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isCurrentCalendarMonth) {
-                            BudgetRoyalIndigo.copy(alpha = if (isDark) 0.24f else 0.12f)
+                    TranslucentCard(
+                        cornerRadius = BentoCardDefaults.CornerRadius,
+                        border = if (isCurrentCalendarMonth) {
+                            BorderStroke(1.dp, BudgetRoyalIndigo.copy(alpha = 0.45f))
                         } else {
-                            cardColor
+                            null
                         },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isCurrentCalendarMonth) {
-                                BudgetRoyalIndigo.copy(alpha = 0.40f)
-                            } else {
-                                cardBorderColor
-                            }
-                        ),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                selectedYear = todayYear
-                                selectedMonth = todayMonth
-                            }
-                            .testTag("budget_current_month_button")
+                        isDarkTheme = isDark,
+                        onClick = {
+                            selectedYear = todayYear
+                            selectedMonth = todayMonth
+                        },
+                        modifier = Modifier.testTag("budget_current_month_button")
                     ) {
-                        Text(
-                            text = AppStrings.t("current_month", language),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isCurrentCalendarMonth) {
-                                if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    if (isCurrentCalendarMonth) {
+                                        BudgetRoyalIndigo.copy(alpha = if (isDark) 0.24f else 0.12f)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                                .padding(horizontal = 13.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = AppStrings.t("current_month", language),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isCurrentCalendarMonth) {
+                                    if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -538,8 +559,6 @@ fun BudgetDashboardScreen(
                     currencySymbol = currencySymbol,
                     language = language,
                     isDark = isDark,
-                    cardColor = cardColor,
-                    borderColor = cardBorderColor,
                     onEditOverallBudget = {
                         viewModel.openAddBudget(
                             budget = explicitOverallBudget,
@@ -564,6 +583,7 @@ fun BudgetDashboardScreen(
                     cardColor = cardColor,
                     borderColor = cardBorderColor,
                     budgetedSpent = budgetedSpent,
+                    enableSubcategories = enableSubcategories,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -697,8 +717,6 @@ fun BudgetDashboardScreen(
                                 currencySymbol = currencySymbol,
                                 language = language,
                                 isDark = isDark,
-                                cardColor = cardColor,
-                                borderColor = cardBorderColor,
                                 onTogglePin = { viewModel.togglePinnedBudget(model.uniqueKey) },
                                 onCardClick = {
                                     // Push BudgetDetailsScreen onto back stack (never reset or switch bottom tab!)
@@ -780,8 +798,6 @@ fun BudgetDashboardScreen(
                             currencySymbol = currencySymbol,
                             language = language,
                             isDark = isDark,
-                            cardColor = cardColor,
-                            borderColor = cardBorderColor,
                             onCardClick = {
                                 // Push BudgetDetailsScreen onto back stack so Back always returns cleanly to BudgetDashboard
                                 viewModel.openBudgetDetails(
@@ -819,14 +835,11 @@ fun BudgetDashboardScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = cardColor,
-                                    border = BorderStroke(1.dp, cardBorderColor),
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable { showZeroSpendCategories = !showZeroSpendCategories }
-                                        .testTag("toggle_zero_spend_categories")
+                                TranslucentCard(
+                                    cornerRadius = BentoCardDefaults.CornerRadius,
+                                    isDarkTheme = isDark,
+                                    onClick = { showZeroSpendCategories = !showZeroSpendCategories },
+                                    modifier = Modifier.testTag("toggle_zero_spend_categories")
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -861,8 +874,6 @@ fun BudgetDashboardScreen(
                                     currencySymbol = currencySymbol,
                                     language = language,
                                     isDark = isDark,
-                                    cardColor = cardColor,
-                                    borderColor = cardBorderColor,
                                     onCardClick = {
                                         viewModel.openAddBudget(
                                             budget = null,
@@ -1000,8 +1011,6 @@ private fun OverallBudgetHeroCard(
     currencySymbol: String,
     language: AppLanguage,
     isDark: Boolean,
-    cardColor: Color,
-    borderColor: Color,
     onEditOverallBudget: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1322,8 +1331,6 @@ private fun ActiveBudgetBentoTile(
     currencySymbol: String,
     language: AppLanguage,
     isDark: Boolean,
-    cardColor: Color,
-    borderColor: Color,
     onTogglePin: () -> Unit,
     onCardClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1501,8 +1508,6 @@ private fun UnbudgetedCategoryCard(
     currencySymbol: String,
     language: AppLanguage,
     isDark: Boolean,
-    cardColor: Color,
-    borderColor: Color,
     onCardClick: () -> Unit,
     onSetLimit: () -> Unit,
     modifier: Modifier = Modifier

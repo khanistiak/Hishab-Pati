@@ -192,6 +192,7 @@ fun EditAccountScreen(
 
     val isNewAccount = account == null
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val allAccounts by viewModel.accounts.collectAsState()
     val currencySymbol = settings?.currencySymbol ?: "৳"
 
@@ -1675,6 +1676,7 @@ fun EditAccountScreen(
                     },
                     onDismissRequest = { showBillingDatePicker = false },
                     language = settings?.language ?: com.example.data.model.AppLanguage.ENGLISH,
+                    firstDayOfWeek = extendedSettings.startOfWeek,
                     titleText = "Select Bill / Cycle Date"
                 )
             }
@@ -1688,6 +1690,7 @@ fun EditAccountScreen(
                     },
                     onDismissRequest = { showDueDatePicker = false },
                     language = settings?.language ?: com.example.data.model.AppLanguage.ENGLISH,
+                    firstDayOfWeek = extendedSettings.startOfWeek,
                     titleText = "Select Payment Due Date"
                 )
             }

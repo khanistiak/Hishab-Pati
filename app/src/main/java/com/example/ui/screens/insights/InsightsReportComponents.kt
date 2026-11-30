@@ -1185,7 +1185,8 @@ fun CategorySpendingCard(
     ) -> Unit,
     currencySymbol: String,
     language: AppLanguage,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enableSubcategories: Boolean = true
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isBn = language == AppLanguage.BANGLA
@@ -1895,7 +1896,7 @@ fun CategorySpendingCard(
 
                 // Smoothly Expanding Subcategory Breakdown Card when a slice/icon is selected
                 AnimatedVisibility(
-                    visible = activeSelectedItem != null && selectedSubcategories.isNotEmpty(),
+                    visible = enableSubcategories && activeSelectedItem != null && selectedSubcategories.isNotEmpty(),
                     enter = expandVertically(animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(200)),
                     exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(tween(140))
                 ) {

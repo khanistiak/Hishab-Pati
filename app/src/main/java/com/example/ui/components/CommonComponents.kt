@@ -53,7 +53,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -391,6 +397,171 @@ fun AvatarBadge(
                     )
                 )
             }
+        }
+    }
+}
+
+/**
+ * Two-slot horizontal row (e.g., category/subtitle on the start and wallet/transfer path on the end)
+ * that allocates full intrinsic width to whichever side is shorter so neither label truncates early
+ * while unused horizontal space remains.
+ */
+@Composable
+fun BalancedTwoSlotMetaRow(
+    startText: String,
+    endText: String,
+    startStyle: TextStyle,
+    endStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    horizontalGap: Dp = 8.dp
+) {
+    val hasStart = startText.isNotBlank()
+    val hasEnd = endText.isNotBlank()
+    if (!hasStart && !hasEnd) return
+
+    if (!hasStart) {
+        Box(
+            modifier = modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Text(
+                text = endText,
+                style = endStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End
+            )
+        }
+        return
+    }
+
+    if (!hasEnd) {
+        Text(
+            text = startText,
+            style = startStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier.fillMaxWidth()
+        )
+        return
+    }
+
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            Text(
+                text = startText,
+                style = startStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = endText,
+                style = endStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End
+            )
+        }
+    ) { measurables, constraints ->
+        val gapPx = horizontalGap.roundToPx().coerceAtLeast(0)
+        val startMeasurable = measurables.getOrNull(0)
+        val endMeasurable = measurables.getOrNull(1)
+        if (startMeasurable == null || endMeasurable == null) {
+            return@Layout layout(constraints.minWidth, constraints.minHeight) {}
+        }
+
+        if (!constraints.hasBoundedWidth) {
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val s = startMeasurable.measure(loose)
+            val e = endMeasurable.measure(loose)
+            val width = (s.width + gapPx + e.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+            val height = maxOf(s.height, e.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+            return@Layout layout(width, height) {
+                s.placeRelative(0, (height - s.height) / 2)
+                e.placeRelative((width - e.width).coerceAtLeast(0), (height - e.height) / 2)
+            }
+        }
+
+        val maxRowWidth = constraints.maxWidth.coerceAtLeast(0)
+        val avail = (maxRowWidth - gapPx).coerceAtLeast(0)
+        val heightConstraint = if (constraints.hasBoundedHeight) constraints.maxHeight else Constraints.Infinity
+        val startIntrinsic = runCatching { startMeasurable.maxIntrinsicWidth(heightConstraint) }
+            .getOrDefault(avail / 2)
+            .coerceIn(0, avail)
+        val endIntrinsic = runCatching { endMeasurable.maxIntrinsicWidth(heightConstraint) }
+            .getOrDefault(avail / 2)
+            .coerceIn(0, avail)
+
+        val sPlaceable: Placeable
+        val ePlaceable: Placeable
+
+        if (startIntrinsic + endIntrinsic <= avail) {
+            sPlaceable = startMeasurable.measure(
+                constraints.copy(minWidth = 0, maxWidth = avail, minHeight = 0)
+            )
+            ePlaceable = endMeasurable.measure(
+                constraints.copy(
+                    minWidth = 0,
+                    maxWidth = (avail - sPlaceable.width).coerceAtLeast(0),
+                    minHeight = 0
+                )
+            )
+        } else {
+            val startShareCap = (avail * 0.45f).toInt().coerceAtLeast(0)
+            val endShareCap = (avail * 0.55f).toInt().coerceAtLeast(0)
+            when {
+                startIntrinsic <= startShareCap -> {
+                    sPlaceable = startMeasurable.measure(
+                        constraints.copy(minWidth = 0, maxWidth = startShareCap, minHeight = 0)
+                    )
+                    ePlaceable = endMeasurable.measure(
+                        constraints.copy(
+                            minWidth = 0,
+                            maxWidth = (avail - sPlaceable.width).coerceAtLeast(0),
+                            minHeight = 0
+                        )
+                    )
+                }
+                endIntrinsic <= endShareCap -> {
+                    ePlaceable = endMeasurable.measure(
+                        constraints.copy(minWidth = 0, maxWidth = endShareCap, minHeight = 0)
+                    )
+                    sPlaceable = startMeasurable.measure(
+                        constraints.copy(
+                            minWidth = 0,
+                            maxWidth = (avail - ePlaceable.width).coerceAtLeast(0),
+                            minHeight = 0
+                        )
+                    )
+                }
+                else -> {
+                    val sMax = (avail * 0.48f).toInt().coerceAtLeast(0)
+                    sPlaceable = startMeasurable.measure(
+                        constraints.copy(minWidth = 0, maxWidth = sMax, minHeight = 0)
+                    )
+                    ePlaceable = endMeasurable.measure(
+                        constraints.copy(
+                            minWidth = 0,
+                            maxWidth = (avail - sPlaceable.width).coerceAtLeast(0),
+                            minHeight = 0
+                        )
+                    )
+                }
+            }
+        }
+
+        val rowWidth = maxRowWidth.coerceAtLeast(constraints.minWidth)
+        val rowHeight = maxOf(sPlaceable.height, ePlaceable.height)
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        layout(rowWidth, rowHeight) {
+            sPlaceable.placeRelative(0, (rowHeight - sPlaceable.height) / 2)
+            val endX = (rowWidth - ePlaceable.width).coerceAtLeast(sPlaceable.width + gapPx)
+            ePlaceable.placeRelative(
+                x = endX.coerceAtMost((rowWidth - ePlaceable.width).coerceAtLeast(0)),
+                y = (rowHeight - ePlaceable.height) / 2
+            )
         }
     }
 }

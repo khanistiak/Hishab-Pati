@@ -191,7 +191,8 @@ fun NotificationManagerScreen(
     val isBangla = language == AppLanguage.BANGLA
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val hapticsEnabled = extendedSettings.hapticFeedbackEnabled
-    val appNotificationsEnabled = extendedSettings.notificationsEnabled
+    val appNotificationsEnabled = extendedSettings.notificationsEnabled &&
+        (settings?.notificationsEnabled ?: extendedSettings.notificationsEnabled)
 
     var systemPermissionGranted by remember {
         mutableStateOf(permissionStateOverride ?: hasSystemNotificationPermission(context))
@@ -236,7 +237,12 @@ fun NotificationManagerScreen(
         if (onRequestPermissionOverride != null) {
             onRequestPermissionOverride()
         } else if (shouldRequestRuntimeNotificationPermission(context)) {
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            val launched = runCatching {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }.isSuccess
+            if (!launched) {
+                openAppNotificationSettings(context)
+            }
         } else if (!hasSystemNotificationPermission(context)) {
             openAppNotificationSettings(context)
         } else {

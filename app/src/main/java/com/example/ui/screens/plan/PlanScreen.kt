@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
@@ -45,19 +46,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.DebtEntity
 import com.example.data.local.entity.SavingsGoalEntity
+import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AppLanguage
 import com.example.data.model.DebtType
 import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TranslucentCard
@@ -79,6 +84,47 @@ data class ToolItemData(
     val key: String
 )
 
+internal fun isUnsettledDebt(debt: DebtEntity?): Boolean {
+    if (debt == null || debt.isSettled) return false
+    val remaining = runCatching { calculateDebtRemaining(debt) }.getOrDefault(0.0)
+    return remaining.isFinite() && remaining > 0.001
+}
+
+internal fun filterUnsettledDebts(debts: List<DebtEntity>?): List<DebtEntity> {
+    if (debts.isNullOrEmpty()) return emptyList()
+    return runCatching {
+        debts.asSequence()
+            .filter { debt ->
+                isUnsettledDebt(debt) &&
+                    (debt.type == DebtType.BORROWED || debt.type == DebtType.LENT) &&
+                    debt.id.isNotBlank()
+            }
+            .distinctBy { it.id }
+            .toList()
+    }.getOrDefault(emptyList())
+}
+
+internal fun selectPreviewUnsettledDebts(
+    unsettledDebts: List<DebtEntity>,
+    maxItems: Int = 4
+): List<DebtEntity> {
+    if (unsettledDebts.size <= maxItems || maxItems <= 1) {
+        return unsettledDebts.take(maxItems.coerceAtLeast(0))
+    }
+    val initial = unsettledDebts.take(maxItems)
+    val hasBorrowedInAll = unsettledDebts.any { it.type == DebtType.BORROWED }
+    val hasLentInAll = unsettledDebts.any { it.type == DebtType.LENT }
+    if (!hasBorrowedInAll || !hasLentInAll) return initial
+
+    val hasBorrowedInInitial = initial.any { it.type == DebtType.BORROWED }
+    val hasLentInInitial = initial.any { it.type == DebtType.LENT }
+    if (hasBorrowedInInitial && hasLentInInitial) return initial
+
+    val missingType = if (!hasBorrowedInInitial) DebtType.BORROWED else DebtType.LENT
+    val topMissing = unsettledDebts.firstOrNull { it.type == missingType } ?: return initial
+    return (initial.take(maxItems - 1) + topMissing).distinctBy { it.id }
+}
+
 @Composable
 fun PlanScreen(
     viewModel: MainViewModel,
@@ -93,6 +139,11 @@ fun PlanScreen(
 
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
+
+    val unsettledDebts = remember(debts) { filterUnsettledDebts(debts) }
+    val previewUnsettledDebts = remember(unsettledDebts) {
+        selectPreviewUnsettledDebts(unsettledDebts, maxItems = 4)
+    }
 
     // Exactly 6 tools as specified in prompt
     val planTools = remember(language) {
@@ -245,17 +296,29 @@ fun PlanScreen(
             SectionHeader(
                 title = AppStrings.t("loans_debt", language),
                 actionText = AppStrings.t("explore_all", language),
-                onActionClick = { viewModel.openManageDebts() }
+                onActionClick = {
+                    runCatching {
+                        val preferredTab = unsettledDebts.firstOrNull()?.type ?: DebtType.BORROWED
+                        viewModel.openManageDebts(preferredTab)
+                    }
+                }
             )
         }
 
-        if (debts.isEmpty()) {
+        if (previewUnsettledDebts.isEmpty()) {
             item(key = "debts_empty") {
+                val hasSettledDebts = debts.isNotEmpty()
                 TranslucentCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                    onClick = { viewModel.openManageDebts() }
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .testTag("plan_debts_empty_card"),
+                    onClick = {
+                        runCatching {
+                            val fallbackTab = debts.firstOrNull()?.type ?: DebtType.BORROWED
+                            viewModel.openManageDebts(fallbackTab)
+                        }
+                    }
                 ) {
                     Row(
                         modifier = Modifier
@@ -263,22 +326,72 @@ fun PlanScreen(
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (language == AppLanguage.BANGLA) "কোন সক্রিয় ঋণ বা দেনা নেই। সব দেখতে ট্যাপ করুন।" else "No active loans or debts. Tap to explore all.",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (hasSettledDebts) Color(0xFFDCFCE7) else Color(0xFFE0E7FF),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (hasSettledDebts) Icons.Default.CheckCircle else Icons.Default.AccountBalance,
+                                    contentDescription = if (hasSettledDebts) {
+                                        if (language == AppLanguage.BANGLA) "সব ঋণ পরিশোধিত" else "All debts settled"
+                                    } else {
+                                        if (language == AppLanguage.BANGLA) "ঋণ ও দেনা" else "Loans and debts"
+                                    },
+                                    tint = if (hasSettledDebts) IncomeGreen else Color(0xFF4F46E5),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (hasSettledDebts) {
+                                    if (language == AppLanguage.BANGLA) "সব ঋণ ও দেনা পরিশোধিত" else "All loans & debts settled"
+                                } else {
+                                    if (language == AppLanguage.BANGLA) "কোন সক্রিয় ঋণ বা দেনা নেই" else "No active loans or debts"
+                                },
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             )
-                        )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (hasSettledDebts) {
+                                    if (language == AppLanguage.BANGLA) {
+                                        "আপনার কোনো অপরিশোধিত ধার বা পাওনা নেই। পরিশোধিত ইতিহাস দেখতে ট্যাপ করুন।"
+                                    } else {
+                                        "You have no unsettled borrowed or lent balances. Tap to view history in Manage Debts."
+                                    }
+                                } else {
+                                    if (language == AppLanguage.BANGLA) {
+                                        "ধার নেওয়া বা দেওয়া টাকার হিসাব রাখুন। সব দেখতে ট্যাপ করুন।"
+                                    } else {
+                                        "Track money you've borrowed or lent. Tap to explore Manage Debts."
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    lineHeight = 16.sp
+                                )
+                            )
+                        }
                     }
                 }
             }
         } else {
-            items(debts.take(4), key = { it.id }) { debt ->
+            items(previewUnsettledDebts, key = { it.id }) { debt ->
                 PlanDebtSummaryCard(
                     debt = debt,
                     currencySymbol = currencySymbol,
                     language = language,
-                    onClick = { viewModel.openDebtDetails(debt) }
+                    onClick = {
+                        runCatching { viewModel.openDebtDetails(debt) }
+                    }
                 )
             }
         }
@@ -497,10 +610,12 @@ fun PlanScreen(
                     )
                 }
 
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 2.dp,
+                    color = BentoCardDefaults.containerColor(isDark),
+                    border = BentoCardDefaults.borderStroke(isDark),
+                    shadowElevation = BentoCardDefaults.DefaultElevation,
                     modifier = Modifier.size(40.dp),
                     onClick = { viewModel.openNewSavingsGoal() }
                 ) {
@@ -620,12 +735,22 @@ fun PlanDebtSummaryCard(
     onClick: () -> Unit
 ) {
     val isPayable = debt.type == DebtType.BORROWED
-    val initial = debt.personName.trim().take(1).uppercase(java.util.Locale.US).ifEmpty { "?" }
+    val safePersonName = debt.personName.trim().ifEmpty {
+        if (language == AppLanguage.BANGLA) "অজানা" else "Unknown"
+    }
+    val safeReason = debt.reason.trim()
+    val safeNotes = remember(debt.notes) { stripInternalDebtTags(debt.notes).trim() }
+    val rawRemaining = remember(debt) {
+        runCatching { calculateDebtRemaining(debt) }.getOrDefault(0.0)
+    }
+    val remaining = if (rawRemaining.isFinite() && rawRemaining > 0.001) rawRemaining else 0.0
+    val isEffectivelySettled = debt.isSettled || remaining <= 0.001
 
     TranslucentCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp),
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .testTag("plan_debt_card_${debt.id}"),
         onClick = onClick
     ) {
         Row(
@@ -642,7 +767,11 @@ fun PlanDebtSummaryCard(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isPayable) Icons.Default.AccountBalance else Icons.Default.Person,
-                        contentDescription = null,
+                        contentDescription = if (isPayable) {
+                            if (language == AppLanguage.BANGLA) "ধার নেওয়া" else "Borrowed"
+                        } else {
+                            if (language == AppLanguage.BANGLA) "ধার দেওয়া" else "Lent"
+                        },
                         tint = if (isPayable) Color(0xFF4F46E5) else Color(0xFF16A34A),
                         modifier = Modifier.size(22.dp)
                     )
@@ -652,27 +781,38 @@ fun PlanDebtSummaryCard(
             Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                val personTitle = if (isPayable) debt.personName else {
-                    if (language == AppLanguage.BANGLA) "${debt.personName} আপনাকে দেবে" else "${debt.personName} owes you"
+                val personTitle = if (isPayable) safePersonName else {
+                    if (language == AppLanguage.BANGLA) "$safePersonName আপনাকে দেবে" else "$safePersonName owes you"
                 }
                 Text(
                     text = personTitle,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
-                    )
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                val subtitle = when {
+                    safeReason.isNotBlank() -> safeReason
+                    safeNotes.isNotBlank() -> safeNotes
+                    isPayable -> if (language == AppLanguage.BANGLA) "ধার নেওয়া" else "Borrowed"
+                    else -> safePersonName
+                }
                 Text(
-                    text = if (debt.reason.isNotBlank()) debt.reason else if (debt.notes.isNotBlank()) debt.notes else if (isPayable) "EMI ${currencySymbol}0" else debt.personName,
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                         fontSize = 12.sp
-                    )
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
+            Spacer(modifier = Modifier.width(8.dp))
+
             Column(horizontalAlignment = Alignment.End) {
-                val remaining = calculateDebtRemaining(debt)
                 Text(
                     text = if (remaining > 0.0) {
                         CurrencyFormatter.format(remaining, currencySymbol, showSign = !isPayable)
@@ -681,10 +821,10 @@ fun PlanDebtSummaryCard(
                     },
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        color = if (debt.isSettled) IncomeGreen else if (isPayable) MaterialTheme.colorScheme.onBackground else IncomeGreen
+                        color = if (isEffectivelySettled) IncomeGreen else if (isPayable) MaterialTheme.colorScheme.onBackground else IncomeGreen
                     )
                 )
-                if (debt.isSettled) {
+                if (isEffectivelySettled) {
                     Text(
                         text = AppStrings.t("settled", language),
                         style = MaterialTheme.typography.bodySmall.copy(
@@ -694,7 +834,11 @@ fun PlanDebtSummaryCard(
                         )
                     )
                 } else if (debt.tentativeCloseDateStr.isNotBlank()) {
-                    val dueText = if (language == AppLanguage.BANGLA) "মেয়াদ: ${DateFormatter.localizeText(debt.tentativeCloseDateStr, language)}" else "Due: ${debt.tentativeCloseDateStr}"
+                    val dueText = if (language == AppLanguage.BANGLA) {
+                        "মেয়াদ: ${DateFormatter.localizeText(debt.tentativeCloseDateStr, language)}"
+                    } else {
+                        "Due: ${debt.tentativeCloseDateStr}"
+                    }
                     Text(
                         text = dueText,
                         style = MaterialTheme.typography.bodySmall.copy(

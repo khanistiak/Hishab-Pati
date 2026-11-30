@@ -123,6 +123,7 @@ fun AddEditBudgetScreen(
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val subcategories by viewModel.subcategories.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
@@ -221,9 +222,10 @@ fun AddEditBudgetScreen(
         mutableStateOf(!isOverallMode && (initialBudget?.isManual == true))
     }
 
-    var enableSubcategories by remember(initialBudget) {
+    var enableSubcategories by remember(initialBudget, extendedSettings.enableSubcategories) {
         mutableStateOf(
-            initialBudget != null &&
+            extendedSettings.enableSubcategories &&
+                initialBudget != null &&
                 (initialBudget.selectedSubcategories.isNotBlank() || initialBudget.subcategoryName.isNotBlank())
         )
     }
@@ -301,7 +303,7 @@ fun AddEditBudgetScreen(
             else -> finalName
         }
 
-        val activeSubPairs = if (!isOverallMode && !isManualMode && enableSubcategories) {
+        val activeSubPairs = if (!isOverallMode && !isManualMode && extendedSettings.enableSubcategories && enableSubcategories) {
             selectedSubcategoryPairs.filter { pair ->
                 orderedCategories.any { it.equals(pair.first, ignoreCase = true) }
             }
@@ -1063,11 +1065,14 @@ fun AddEditBudgetScreen(
                         BudgetMultiCategoryPickerCard(
                             categories = expenseCategories,
                             subcategories = subcategories,
-                            enableSubcategories = enableSubcategories,
+                            enableSubcategories = extendedSettings.enableSubcategories && enableSubcategories,
+                            allowSubcategories = extendedSettings.enableSubcategories,
                             onToggleEnableSubcategories = { enabled ->
-                                enableSubcategories = enabled
-                                if (!enabled) {
-                                    selectedSubcategoryPairs = emptySet()
+                                if (extendedSettings.enableSubcategories) {
+                                    enableSubcategories = enabled
+                                    if (!enabled) {
+                                        selectedSubcategoryPairs = emptySet()
+                                    }
                                 }
                             },
                             selectedCategoryNames = selectedCategoryNames,
@@ -1212,6 +1217,7 @@ fun AddEditBudgetScreen(
             },
             onDismissRequest = { showDatePicker = false },
             language = language,
+            firstDayOfWeek = extendedSettings.startOfWeek,
             titleText = AppStrings.t("starting_date_label", language)
         )
     }

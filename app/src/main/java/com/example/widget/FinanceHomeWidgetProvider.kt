@@ -549,14 +549,12 @@ internal object FinanceWidgetRenderer {
         val isBn = snapshot.language == AppLanguage.BANGLA
         val symbol = snapshot.currencySymbol.ifBlank { "৳" }
 
-        val minWidthDp = runCatching {
-            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
-        }.getOrDefault(0)
-        val minHeightDp = runCatching {
-            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
-        }.getOrDefault(0)
-        val effectiveWidthDp = if (minWidthDp > 0) minWidthDp else 280
-        val effectiveHeightDp = if (minHeightDp > 0) minHeightDp else 136
+        val (effectiveWidthDp, effectiveHeightDp) = resolveEffectiveWidgetSizeDp(
+            context = context,
+            options = options,
+            defaultWidthDp = 280,
+            defaultHeightDp = 156
+        )
 
         val fontScale = runCatching {
             context.resources.configuration.fontScale
@@ -569,9 +567,9 @@ internal object FinanceWidgetRenderer {
         val isUltraNarrow = effectiveWidthDp < 185
 
         // Compute conservative row capacity accounting for system fontScale so rows are never sliced mid-line
-        val estimatedHeroDp = 76f + 54f * fontScale
-        val txHeaderChromeDp = 24f + 18f * fontScale
-        val rowHeightDp = 10f + maxOf(28f, 23f * fontScale)
+        val estimatedHeroDp = 86f + 62f * fontScale
+        val txHeaderChromeDp = 26f + 20f * fontScale
+        val rowHeightDp = 12f + maxOf(30f, 26f * fontScale)
         val remainingForRowsDp = effectiveHeightDp - estimatedHeroDp - txHeaderChromeDp - 10f
         val maxRows = if (remainingForRowsDp < rowHeightDp) {
             0
@@ -593,10 +591,14 @@ internal object FinanceWidgetRenderer {
             views.setTextColor(R.id.widget_see_all_button, themeVisual.accentColor)
         }
 
-        // 2. Crisp Compact Hero Padding & Width-Adaptive Typography
+        // 2. Crisp Hero Padding & Width-Adaptive Typography
         val padStartDp = if (isUltraNarrow) 14 else if (isNarrow) 17 else 20
         val padEndDp = if (isUltraNarrow) 14 else if (isNarrow) 16 else 18
-        val padVertDp = if (isUltraNarrow) 10 else 12
+        val padVertDp = when {
+            isUltraNarrow -> 11
+            !isExpanded -> ((effectiveHeightDp - 134) / 2).coerceIn(13, 22)
+            else -> 13
+        }
         runCatching {
             views.setViewPadding(
                 R.id.widget_hero_content,
@@ -613,9 +615,16 @@ internal object FinanceWidgetRenderer {
         } else {
             if (isBn) "মোট ব্যালেন্স" else "TOTAL BALANCE"
         }
-        val labelSp = if (isUltraNarrow) 9f else 10f
-        val maxLabelWidthDp = (effectiveWidthDp - padStartDp - padEndDp - 38 - 27 - 6).coerceAtLeast(44)
-        val maxLabelWidthPx = (maxLabelWidthDp * density).toInt().coerceAtLeast(1)
+        val maxLabelWidthDp = (effectiveWidthDp - padStartDp - padEndDp - 34 - 12 - 30)
+            .coerceAtLeast(80)
+            .toFloat()
+        val labelSp = fitHeaderTitleForEye(
+            titleText = balanceLabelText,
+            maxLabelWidthDp = maxLabelWidthDp,
+            fontScale = fontScale,
+            preferredSp = if (isUltraNarrow) 10.5f else 11.5f,
+            minSp = 9.5f
+        )
 
         views.setTextViewText(R.id.widget_total_balance_label, balanceLabelText)
         views.setTextViewTextSize(
@@ -624,6 +633,7 @@ internal object FinanceWidgetRenderer {
             labelSp
         )
         runCatching {
+            val maxLabelWidthPx = (maxLabelWidthDp * density).toInt().coerceAtLeast(1)
             views.setInt(R.id.widget_total_balance_label, "setMaxWidth", maxLabelWidthPx)
         }
 
@@ -635,11 +645,11 @@ internal object FinanceWidgetRenderer {
         }
 
         val preferredBalanceSp = when {
-            isUltraNarrow -> 19.5f
-            isNarrow -> 22f
-            else -> 24f
+            isUltraNarrow -> 22f
+            isNarrow -> 25f
+            else -> 28f
         }
-        val availableBalanceWidthDp = (effectiveWidthDp - padStartDp - padEndDp - 6).coerceAtLeast(88)
+        val availableBalanceWidthDp = (effectiveWidthDp - padStartDp - padEndDp - 4).coerceAtLeast(88)
         val (balanceText, balanceSp) = if (snapshot.hideBalance) {
             "${symbol}••••••" to preferredBalanceSp
         } else {
@@ -651,7 +661,7 @@ internal object FinanceWidgetRenderer {
                 availableWidthDp = availableBalanceWidthDp.toFloat(),
                 fontScale = fontScale,
                 preferredSp = preferredBalanceSp,
-                minFullSp = 12f
+                minFullSp = 13.5f
             )
         }
         views.setTextViewText(R.id.widget_total_balance_value, balanceText)
@@ -664,61 +674,62 @@ internal object FinanceWidgetRenderer {
         views.setTextViewTextSize(
             R.id.widget_this_month_label,
             TypedValue.COMPLEX_UNIT_SP,
-            if (isUltraNarrow) 8.5f else 9f
+            if (isUltraNarrow) 9.5f else 10.5f
         )
         views.setViewVisibility(R.id.widget_this_month_label, View.VISIBLE)
 
         val pillRowWidthDp = (effectiveWidthDp - padStartDp - padEndDp).coerceAtLeast(96)
-        val singlePillInnerWidthDp = ((pillRowWidthDp - 8f) / 2f - 33f).coerceAtLeast(48f)
-        val fullIncomeLabel = if (isBn) "আয়" else "Income"
-        val fullExpenseLabel = if (isBn) "ব্যয়" else "Expense"
-        val shortIncomeLabel = if (isBn) "আয়" else "In"
-        val shortExpenseLabel = if (isBn) "ব্যয়" else "Out"
-        val pillLabelSp = if (isUltraNarrow) 9f else if (isNarrow) 9.5f else 10f
-        val preferredPillSp = if (isUltraNarrow) 9.5f else if (isNarrow) 10.5f else 11f
+        val singlePillInnerWidthDp = ((pillRowWidthDp - 8f) / 2f - 41f).coerceAtLeast(48f)
+        val incomeLabelText = if (isBn) "আয়" else "Income"
+        val expenseLabelText = if (isBn) "ব্যয়" else "Expense"
+        val preferredPillLabelSp = if (isUltraNarrow) 10.5f else if (isNarrow) 11f else 11.5f
+        val preferredPillValueSp = if (isUltraNarrow) 11f else if (isNarrow) 12f else 12.5f
 
-        val (inLabel, inValueText, inValueSp) = if (snapshot.hideBalance) {
-            Triple(fullIncomeLabel, "${symbol}••••", preferredPillSp)
+        val inSpec = if (snapshot.hideBalance) {
+            CashflowPillSpec(incomeLabelText, preferredPillLabelSp, "${symbol}••••", preferredPillValueSp)
         } else {
             fitCashflowRow(
                 prefixSign = "+",
                 amount = snapshot.monthIncome,
                 symbol = symbol,
                 language = snapshot.language,
-                fullLabel = fullIncomeLabel,
-                shortLabel = shortIncomeLabel,
+                labelText = incomeLabelText,
                 innerRowWidthDp = singlePillInnerWidthDp,
                 fontScale = fontScale,
-                labelSp = pillLabelSp,
-                preferredValueSp = preferredPillSp
+                preferredLabelSp = preferredPillLabelSp,
+                minLabelSp = 8.0f,
+                preferredValueSp = preferredPillValueSp,
+                minFullValueSp = 9.5f
             )
         }
-        val (outLabel, outValueText, outValueSp) = if (snapshot.hideBalance) {
-            Triple(fullExpenseLabel, "${symbol}••••", preferredPillSp)
+        val outSpec = if (snapshot.hideBalance) {
+            CashflowPillSpec(expenseLabelText, preferredPillLabelSp, "${symbol}••••", preferredPillValueSp)
         } else {
             fitCashflowRow(
                 prefixSign = "-",
                 amount = snapshot.monthExpense,
                 symbol = symbol,
                 language = snapshot.language,
-                fullLabel = fullExpenseLabel,
-                shortLabel = shortExpenseLabel,
+                labelText = expenseLabelText,
                 innerRowWidthDp = singlePillInnerWidthDp,
                 fontScale = fontScale,
-                labelSp = pillLabelSp,
-                preferredValueSp = preferredPillSp
+                preferredLabelSp = preferredPillLabelSp,
+                minLabelSp = 8.0f,
+                preferredValueSp = preferredPillValueSp,
+                minFullValueSp = 9.5f
             )
         }
-        val uniformPillSp = minOf(inValueSp, outValueSp)
-        views.setTextViewText(R.id.widget_month_in_label, inLabel)
-        views.setTextViewTextSize(R.id.widget_month_in_label, TypedValue.COMPLEX_UNIT_SP, pillLabelSp)
-        views.setTextViewText(R.id.widget_month_in_value, inValueText)
-        views.setTextViewTextSize(R.id.widget_month_in_value, TypedValue.COMPLEX_UNIT_SP, uniformPillSp)
+        val uniformPillLabelSp = minOf(inSpec.labelSp, outSpec.labelSp)
+        val uniformPillValueSp = minOf(inSpec.valueSp, outSpec.valueSp)
+        views.setTextViewText(R.id.widget_month_in_label, inSpec.labelText)
+        views.setTextViewTextSize(R.id.widget_month_in_label, TypedValue.COMPLEX_UNIT_SP, uniformPillLabelSp)
+        views.setTextViewText(R.id.widget_month_in_value, inSpec.valueText)
+        views.setTextViewTextSize(R.id.widget_month_in_value, TypedValue.COMPLEX_UNIT_SP, uniformPillValueSp)
 
-        views.setTextViewText(R.id.widget_month_out_label, outLabel)
-        views.setTextViewTextSize(R.id.widget_month_out_label, TypedValue.COMPLEX_UNIT_SP, pillLabelSp)
-        views.setTextViewText(R.id.widget_month_out_value, outValueText)
-        views.setTextViewTextSize(R.id.widget_month_out_value, TypedValue.COMPLEX_UNIT_SP, uniformPillSp)
+        views.setTextViewText(R.id.widget_month_out_label, outSpec.labelText)
+        views.setTextViewTextSize(R.id.widget_month_out_label, TypedValue.COMPLEX_UNIT_SP, uniformPillLabelSp)
+        views.setTextViewText(R.id.widget_month_out_value, outSpec.valueText)
+        views.setTextViewTextSize(R.id.widget_month_out_value, TypedValue.COMPLEX_UNIT_SP, uniformPillValueSp)
 
         // 3. Selectable Lower Section Inside Unified Bento Box
         val (sectionTitle, emptyStateText, seeAllAction) = when (snapshot.expandedSection) {
@@ -984,9 +995,113 @@ internal object FinanceWidgetRenderer {
         }
     }
 
+    internal fun resolveEffectiveWidgetSizeDp(
+        context: Context,
+        options: Bundle?,
+        defaultWidthDp: Int,
+        defaultHeightDp: Int
+    ): Pair<Int, Int> {
+        val minW = runCatching {
+            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+        }.getOrDefault(0)
+        val maxW = runCatching {
+            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0) ?: 0
+        }.getOrDefault(0)
+        val minH = runCatching {
+            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+        }.getOrDefault(0)
+        val maxH = runCatching {
+            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
+        }.getOrDefault(0)
+
+        val isLandscape = runCatching {
+            context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        }.getOrDefault(false)
+
+        val widthDp = if (isLandscape) {
+            when {
+                maxW > 0 -> maxW
+                minW > 0 -> minW
+                else -> defaultWidthDp
+            }
+        } else {
+            when {
+                minW > 0 -> minW
+                maxW > 0 -> maxW
+                else -> defaultWidthDp
+            }
+        }
+
+        val heightDp = if (isLandscape) {
+            when {
+                minH > 0 -> minH
+                maxH > 0 -> maxH
+                else -> defaultHeightDp
+            }
+        } else {
+            when {
+                maxH > 0 -> maxH
+                minH > 0 -> minH
+                else -> defaultHeightDp
+            }
+        }
+
+        return widthDp to heightDp
+    }
+
+    internal data class CashflowPillSpec(
+        val labelText: String,
+        val labelSp: Float,
+        val valueText: String,
+        val valueSp: Float
+    )
+
+    internal fun measureTextWidthDp(
+        text: String,
+        sp: Float,
+        isBold: Boolean,
+        fontScale: Float,
+        letterSpacing: Float = 0f
+    ): Float {
+        if (text.isEmpty()) return 0f
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.create(
+                "sans-serif-medium",
+                if (isBold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
+            )
+            textSize = sp * fontScale
+            if (letterSpacing != 0f) {
+                this.letterSpacing = letterSpacing
+            }
+        }
+        return paint.measureText(text) * 1.04f
+    }
+
+    internal fun fitHeaderTitleForEye(
+        titleText: String,
+        maxLabelWidthDp: Float,
+        fontScale: Float,
+        preferredSp: Float,
+        minSp: Float
+    ): Float {
+        var sp = preferredSp
+        while (sp > minSp &&
+            measureTextWidthDp(
+                text = titleText,
+                sp = sp,
+                isBold = true,
+                fontScale = fontScale,
+                letterSpacing = 0.03f
+            ) > maxLabelWidthDp
+        ) {
+            sp -= 0.5f
+        }
+        return sp.coerceAtLeast(minSp)
+    }
+
     /**
-     * Scales text size smoothly (factoring system fontScale) so full currency amounts stay
-     * legible without right-edge clipping, falling back to compact notation only if needed.
+     * Scales text size smoothly (factoring system fontScale) so full whole-number currency amounts
+     * stay legible without right-edge clipping, falling back to compact notation only if needed.
      */
     internal fun fitAmountForWidth(
         amount: Double,
@@ -998,22 +1113,22 @@ internal object FinanceWidgetRenderer {
         preferredSp: Float,
         minFullSp: Float
     ): Pair<String, Float> {
-        val effectiveAvailDp = (availableWidthDp / fontScale).coerceAtLeast(32f)
-        val charWidthFactor = 0.62f
+        val safeVal = if (amount.isFinite()) amount else 0.0
+        val wholeAmount = kotlin.math.round(safeVal).let { if (it == 0.0) 0.0 else it }
+        val fullText = safeFormatAmount(wholeAmount, symbol, language, compact = false, wholeNumber = true) + suffix
 
-        val fullText = safeFormatAmount(amount, symbol, language, compact = false) + suffix
-        if ((fullText.length * minFullSp * charWidthFactor) <= effectiveAvailDp) {
+        if (measureTextWidthDp(fullText, minFullSp, isBold = true, fontScale = fontScale) <= availableWidthDp) {
             var sp = preferredSp
-            while (sp > minFullSp && (fullText.length * sp * charWidthFactor) > effectiveAvailDp) {
+            while (sp > minFullSp && measureTextWidthDp(fullText, sp, isBold = true, fontScale = fontScale) > availableWidthDp) {
                 sp -= 0.75f
             }
             return fullText to sp.coerceAtLeast(minFullSp)
         }
 
-        val compactText = safeFormatAmount(amount, symbol, language, compact = true) + suffix
-        var sp = preferredSp.coerceAtMost(18f)
-        val absoluteFloorSp = (minFullSp - 0.5f).coerceAtLeast(7.5f)
-        while (sp > absoluteFloorSp && (compactText.length * sp * charWidthFactor) > effectiveAvailDp) {
+        val compactText = safeFormatAmount(wholeAmount, symbol, language, compact = true, wholeNumber = true) + suffix
+        var sp = preferredSp.coerceAtMost(22f)
+        val absoluteFloorSp = (minFullSp - 1.0f).coerceAtLeast(10.0f)
+        while (sp > absoluteFloorSp && measureTextWidthDp(compactText, sp, isBold = true, fontScale = fontScale) > availableWidthDp) {
             sp -= 0.5f
         }
         return compactText to sp.coerceAtLeast(absoluteFloorSp)
@@ -1024,55 +1139,67 @@ internal object FinanceWidgetRenderer {
         amount: Double,
         symbol: String,
         language: AppLanguage,
-        fullLabel: String,
-        shortLabel: String,
+        labelText: String,
         innerRowWidthDp: Float,
         fontScale: Float,
-        labelSp: Float,
-        preferredValueSp: Float
-    ): Triple<String, String, Float> {
+        preferredLabelSp: Float,
+        minLabelSp: Float,
+        preferredValueSp: Float,
+        minFullValueSp: Float
+    ): CashflowPillSpec {
         val safeVal = if (amount.isFinite() && amount >= 0.0) amount else 0.0
-        val effectiveRowWidthDp = (innerRowWidthDp / fontScale).coerceAtLeast(52f)
-        val charWidthFactor = 0.62f
-
+        val wholeAmount = kotlin.math.round(safeVal).let { if (it == 0.0) 0.0 else it }
         val fullFormatted = prefixSign + safeFormatAmount(
-            amount = safeVal,
+            amount = wholeAmount,
             symbol = symbol,
             language = language,
-            compact = false
+            compact = false,
+            wholeNumber = true
         )
 
-        val fullLabelWidth = fullLabel.length * labelSp * 0.56f + 6f
-        val availWithFullLabel = (effectiveRowWidthDp - fullLabelWidth).coerceAtLeast(28f)
-        if (fullFormatted.length * 8.5f * charWidthFactor <= availWithFullLabel) {
-            var sp = preferredValueSp
-            while (sp > 8.5f && (fullFormatted.length * sp * charWidthFactor) > availWithFullLabel) {
-                sp -= 0.5f
-            }
-            return Triple(fullLabel, fullFormatted, sp.coerceAtLeast(8.5f))
+        val prefLabelW = measureTextWidthDp(labelText, preferredLabelSp, isBold = false, fontScale = fontScale)
+        val prefValueW = measureTextWidthDp(fullFormatted, preferredValueSp, isBold = true, fontScale = fontScale)
+        if (prefLabelW + prefValueW <= innerRowWidthDp) {
+            return CashflowPillSpec(labelText, preferredLabelSp, fullFormatted, preferredValueSp)
         }
 
-        val shortLabelWidth = shortLabel.length * labelSp * 0.56f + 6f
-        val availWithShortLabel = (effectiveRowWidthDp - shortLabelWidth).coerceAtLeast(34f)
-        if (fullFormatted.length * 8.2f * charWidthFactor <= availWithShortLabel) {
-            var sp = preferredValueSp
-            while (sp > 8.2f && (fullFormatted.length * sp * charWidthFactor) > availWithShortLabel) {
-                sp -= 0.5f
+        // Shrink Income / Expense label text size FIRST so the numeric amount remains full-sized and legible
+        var lSp = preferredLabelSp - 0.5f
+        while (lSp >= minLabelSp) {
+            val lW = measureTextWidthDp(labelText, lSp, isBold = false, fontScale = fontScale)
+            if (lW + prefValueW <= innerRowWidthDp) {
+                return CashflowPillSpec(labelText, lSp, fullFormatted, preferredValueSp)
             }
-            return Triple(shortLabel, fullFormatted, sp.coerceAtLeast(8.2f))
+            lSp -= 0.5f
+        }
+
+        // Only after label reaches minLabelSp, step down the numeric amount size gently
+        val minLabelW = measureTextWidthDp(labelText, minLabelSp, isBold = false, fontScale = fontScale)
+        var vSp = preferredValueSp - 0.5f
+        while (vSp >= minFullValueSp) {
+            val vW = measureTextWidthDp(fullFormatted, vSp, isBold = true, fontScale = fontScale)
+            if (minLabelW + vW <= innerRowWidthDp) {
+                return CashflowPillSpec(labelText, minLabelSp, fullFormatted, vSp)
+            }
+            vSp -= 0.5f
         }
 
         val compactFormatted = prefixSign + safeFormatAmount(
-            amount = safeVal,
+            amount = wholeAmount,
             symbol = symbol,
             language = language,
-            compact = true
+            compact = true,
+            wholeNumber = true
         )
-        var sp = preferredValueSp
-        while (sp > 8.0f && (compactFormatted.length * sp * charWidthFactor) > availWithFullLabel) {
-            sp -= 0.5f
+        var compactVSp = preferredValueSp
+        while (compactVSp > 9.0f) {
+            val cW = measureTextWidthDp(compactFormatted, compactVSp, isBold = true, fontScale = fontScale)
+            if (minLabelW + cW <= innerRowWidthDp) {
+                return CashflowPillSpec(labelText, minLabelSp, compactFormatted, compactVSp)
+            }
+            compactVSp -= 0.5f
         }
-        return Triple(fullLabel, compactFormatted, sp.coerceAtLeast(8.0f))
+        return CashflowPillSpec(labelText, minLabelSp, compactFormatted, 9.0f)
     }
 
     private fun computeRightValueSp(
@@ -1080,9 +1207,9 @@ internal object FinanceWidgetRenderer {
         effectiveWidthDp: Int,
         fontScale: Float
     ): Float {
-        val maxAmountWidthDp = (effectiveWidthDp * 0.34f / fontScale).coerceAtLeast(48f)
-        var amountSp = 11.0f
-        while (amountSp > 9.0f && (text.length * amountSp * 0.62f) > maxAmountWidthDp) {
+        val maxAmountWidthDp = (effectiveWidthDp * 0.34f).coerceAtLeast(48f)
+        var amountSp = 12.5f
+        while (amountSp > 10.0f && measureTextWidthDp(text, amountSp, isBold = true, fontScale = fontScale) > maxAmountWidthDp) {
             amountSp -= 0.5f
         }
         return amountSp
@@ -1395,14 +1522,26 @@ internal object FinanceWidgetRenderer {
         amount: Double,
         symbol: String,
         language: AppLanguage,
-        compact: Boolean
+        compact: Boolean,
+        wholeNumber: Boolean = true
     ): String {
         val safeVal = if (amount.isFinite()) amount else 0.0
+        val normalized = if (wholeNumber) {
+            kotlin.math.round(safeVal).let { if (it == 0.0) 0.0 else it }
+        } else {
+            safeVal
+        }
         return runCatching {
             if (compact) {
-                CurrencyFormatter.formatCompact(safeVal, symbol = symbol, language = language)
+                CurrencyFormatter.formatCompact(normalized, symbol = symbol, language = language)
+                    .replace(".0Cr", "Cr")
+                    .replace(".0L", "L")
+                    .replace(".0K", "K")
+                    .replace(".০Cr", "Cr")
+                    .replace(".০L", "L")
+                    .replace(".০K", "K")
             } else {
-                CurrencyFormatter.format(safeVal, symbol = symbol, showSign = false, language = language)
+                CurrencyFormatter.format(normalized, symbol = symbol, showSign = false, language = language)
             }
         }.getOrElse { "${symbol}0" }
     }

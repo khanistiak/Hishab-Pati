@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +78,8 @@ import com.example.ui.ActivitySort
 import com.example.ui.MainTab
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.BalancedTwoSlotMetaRow
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
@@ -112,8 +115,11 @@ fun ActivityScreen(
     val transactions by viewModel.transactions.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val categories by viewModel.categories.collectAsState()
+    val budgets by viewModel.budgets.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val categorySortTypes by viewModel.categorySortTypes.collectAsState()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val searchQuery by viewModel.activitySearchQuery.collectAsState()
     val selectedFilter by viewModel.activityFilter.collectAsState()
@@ -181,22 +187,28 @@ fun ActivityScreen(
     }
 
     // Time boundary calculation supporting all periods
-    val (reportStartTime, reportEndTime) = remember(selectedTimeRange, customDateRange, transactions) {
+    val (reportStartTime, reportEndTime) = remember(selectedTimeRange, customDateRange, transactions, extendedSettings.startOfWeek) {
         if (customDateRange != null) {
             customDateRange!!.first to customDateRange!!.second
         } else {
             val nowMs = System.currentTimeMillis()
+            val safeStartOfWeek = if (extendedSettings.startOfWeek in java.util.Calendar.SUNDAY..java.util.Calendar.SATURDAY) {
+                extendedSettings.startOfWeek
+            } else {
+                java.util.Calendar.SUNDAY
+            }
             when (selectedTimeRange) {
                 "THIS_WEEK" -> {
                     val c = java.util.Calendar.getInstance().apply {
-                        set(java.util.Calendar.DAY_OF_WEEK, firstDayOfWeek)
+                        val daysSinceStart = (get(java.util.Calendar.DAY_OF_WEEK) - safeStartOfWeek + 7) % 7
+                        add(java.util.Calendar.DAY_OF_YEAR, -daysSinceStart)
                         set(java.util.Calendar.HOUR_OF_DAY, 0)
                         set(java.util.Calendar.MINUTE, 0)
                         set(java.util.Calendar.SECOND, 0)
                         set(java.util.Calendar.MILLISECOND, 0)
                     }
                     val s = c.timeInMillis
-                    c.add(java.util.Calendar.DAY_OF_WEEK, 6)
+                    c.add(java.util.Calendar.DAY_OF_YEAR, 6)
                     c.set(java.util.Calendar.HOUR_OF_DAY, 23)
                     c.set(java.util.Calendar.MINUTE, 59)
                     c.set(java.util.Calendar.SECOND, 59)
@@ -205,15 +217,15 @@ fun ActivityScreen(
                 }
                 "PREVIOUS_WEEK" -> {
                     val c = java.util.Calendar.getInstance().apply {
-                        add(java.util.Calendar.WEEK_OF_YEAR, -1)
-                        set(java.util.Calendar.DAY_OF_WEEK, firstDayOfWeek)
+                        val daysSinceStart = (get(java.util.Calendar.DAY_OF_WEEK) - safeStartOfWeek + 7) % 7
+                        add(java.util.Calendar.DAY_OF_YEAR, -daysSinceStart - 7)
                         set(java.util.Calendar.HOUR_OF_DAY, 0)
                         set(java.util.Calendar.MINUTE, 0)
                         set(java.util.Calendar.SECOND, 0)
                         set(java.util.Calendar.MILLISECOND, 0)
                     }
                     val s = c.timeInMillis
-                    c.add(java.util.Calendar.DAY_OF_WEEK, 6)
+                    c.add(java.util.Calendar.DAY_OF_YEAR, 6)
                     c.set(java.util.Calendar.HOUR_OF_DAY, 23)
                     c.set(java.util.Calendar.MINUTE, 59)
                     c.set(java.util.Calendar.SECOND, 59)
@@ -450,6 +462,8 @@ fun ActivityScreen(
             startTime = reportStartTime,
             endTime = reportEndTime,
             reportTotalAmount = reportTotalAmount,
+            enableSubcategories = extendedSettings.enableSubcategories,
+            startOfWeek = extendedSettings.startOfWeek,
             onBack = { isFilteredReportMode = false },
             onOpenFilter = { showFilterBottomSheet = true },
             onOpenSort = { showSortBottomSheet = true },
@@ -812,7 +826,7 @@ fun ActivityScreen(
                                     }
 
                                     val categorySubcategory = when {
-                                        tx.subcategory.isNotBlank() -> "${tx.category} • ${tx.subcategory}"
+                                        extendedSettings.enableSubcategories && tx.subcategory.isNotBlank() -> "${tx.category} • ${tx.subcategory}"
                                         tx.category.isNotBlank() -> tx.category
                                         isTransfer -> if (isBn) "স্থানান্তর" else "Transfer"
                                         else -> ""
@@ -838,54 +852,57 @@ fun ActivityScreen(
 
                                         Spacer(modifier = Modifier.width(12.dp))
 
-                                        // Left Column: Title (top) & Category • Subcategory (below)
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = tx.title,
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 15.sp,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (categorySubcategory.isNotBlank()) {
-                                                Spacer(modifier = Modifier.height(2.dp))
+                                        // Right of Icon: Two independent horizontal rows so a long wallet/transfer path
+                                        // never squeezes the transaction title away from the right-aligned amount.
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
                                                 Text(
-                                                    text = categorySubcategory,
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                                        fontSize = 12.sp
+                                                    text = tx.title,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 14.5.sp,
+                                                        lineHeight = 19.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    ),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+
+                                                Spacer(modifier = Modifier.width(10.dp))
+
+                                                Text(
+                                                    text = amountPrefix + CurrencyFormatter.format(tx.amount, currencySymbol, language = language),
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.5.sp,
+                                                        lineHeight = 19.sp,
+                                                        color = amountColor
                                                     ),
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    softWrap = false
                                                 )
                                             }
-                                        }
 
-                                        Spacer(modifier = Modifier.width(8.dp))
-
-                                        // Right Column: Amount (top) & Wallet / Transfer path (below)
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = amountPrefix + CurrencyFormatter.format(tx.amount, currencySymbol, language = language),
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 15.sp,
-                                                    color = amountColor
+                                            BalancedTwoSlotMetaRow(
+                                                startText = categorySubcategory,
+                                                endText = accountLabel,
+                                                startStyle = MaterialTheme.typography.bodySmall.copy(
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                                    fontSize = 12.sp
                                                 ),
-                                                maxLines = 1
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = accountLabel,
-                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                endStyle = MaterialTheme.typography.bodySmall.copy(
                                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                                                     fontSize = 12.sp
                                                 ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                horizontalGap = 8.dp
                                             )
                                         }
                                     }
@@ -1014,8 +1031,9 @@ fun ActivityScreen(
                         // Distinct sort control immediately to the right of search field
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 1.dp,
+                            color = BentoCardDefaults.containerColor(isDark),
+                            border = BentoCardDefaults.borderStroke(isDark),
+                            shadowElevation = BentoCardDefaults.DefaultElevation,
                             modifier = Modifier
                                 .size(50.dp)
                                 .testTag("activity_search_sort_button"),
@@ -1042,8 +1060,10 @@ fun ActivityScreen(
             transaction = tx,
             accounts = accounts,
             categories = categories,
+            budgets = budgets,
             currencySymbol = currencySymbol,
             language = language,
+            enableSubcategories = extendedSettings.enableSubcategories,
             onDismiss = { selectedTxForDetails = null },
             onDuplicate = { targetTx ->
                 selectedTxForDetails = null
@@ -1121,7 +1141,9 @@ fun ActivityScreen(
                     val isSelected = selectedSort == sortOpt
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else BentoCardDefaults.containerColor(isDark),
+                        border = if (isSelected) null else BentoCardDefaults.borderStroke(isDark),
+                        shadowElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -1174,6 +1196,7 @@ fun ActivityScreen(
             language = language,
             transactions = transactions,
             categorySortTypes = categorySortTypes,
+            startOfWeek = extendedSettings.startOfWeek,
             onApply = { type, timeRange, customRange, cat, accId ->
                 viewModel.activityFilter.value = type
                 selectedTimeRange = timeRange

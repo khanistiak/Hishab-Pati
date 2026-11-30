@@ -302,7 +302,8 @@ fun CategorySelectionBottomSheet(
     onDismiss: () -> Unit,
     newlyAddedCategoryName: String? = null,
     transactions: List<com.example.data.local.entity.TransactionEntity> = emptyList(),
-    categorySortTypes: Map<Int, CategorySortType>? = null
+    categorySortTypes: Map<Int, CategorySortType>? = null,
+    enableSubcategories: Boolean = true
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
@@ -331,9 +332,13 @@ fun CategorySelectionBottomSheet(
     val searchInteractionSource = remember { MutableInteractionSource() }
 
     // Track which category has its subcategories expanded inline
-    var expandedCategoryId by remember {
+    var expandedCategoryId by remember(enableSubcategories) {
         mutableStateOf<String?>(
-            categories.firstOrNull { it.name.equals(selectedCategoryName, ignoreCase = true) }?.id
+            if (enableSubcategories) {
+                categories.firstOrNull { it.name.equals(selectedCategoryName, ignoreCase = true) }?.id
+            } else {
+                null
+            }
         )
     }
 
@@ -681,20 +686,25 @@ fun CategorySelectionBottomSheet(
                 ) {
                     items(filteredList, key = { it.id }) { cat ->
                         val isSelected = selectedCategoryName == cat.name
-                        val catSubs = remember(cat.id, subcategories) {
-                            subcategories
-                                .filter { it.categoryId == cat.id }
-                                .sortedBy { it.sortOrder }
+                        val catSubs = remember(cat.id, subcategories, enableSubcategories) {
+                            if (!enableSubcategories) {
+                                emptyList()
+                            } else {
+                                subcategories
+                                    .filter { it.categoryId == cat.id }
+                                    .sortedBy { it.sortOrder }
+                            }
                         }
-                        val isExpanded = expandedCategoryId == cat.id
+                        val isExpanded = enableSubcategories && expandedCategoryId == cat.id
 
                         Column(modifier = Modifier.fillMaxWidth()) {
                             CategoryItemCard(
                                 category = cat,
                                 subcategoryCount = catSubs.size,
+                                enableSubcategories = enableSubcategories,
                                 isSelected = isSelected,
                                 isExpanded = isExpanded,
-                                selectedSubcategoryName = if (isSelected) selectedSubcategoryName else "",
+                                selectedSubcategoryName = if (enableSubcategories && isSelected) selectedSubcategoryName else "",
                                 language = language,
                                 isDark = isDark,
                                 textPrimary = textPrimary,
@@ -705,7 +715,7 @@ fun CategorySelectionBottomSheet(
                                 accentBlue = accentBlue,
                                 buttonBg = buttonBg,
                                 onClick = {
-                                    if (catSubs.isNotEmpty()) {
+                                    if (enableSubcategories && catSubs.isNotEmpty()) {
                                         expandedCategoryId = if (isExpanded) null else cat.id
                                     } else {
                                         commitSelection(cat.name, "")
@@ -713,7 +723,7 @@ fun CategorySelectionBottomSheet(
                                 }
                             )
 
-                            if (isExpanded && catSubs.isNotEmpty()) {
+                            if (enableSubcategories && isExpanded && catSubs.isNotEmpty()) {
                                 InlineCategorySubcategoriesRow(
                                     category = cat,
                                     subcategories = catSubs,
@@ -856,6 +866,7 @@ private fun InlineCategorySubcategoriesRow(
 private fun CategoryItemCard(
     category: CategoryEntity,
     subcategoryCount: Int,
+    enableSubcategories: Boolean,
     isSelected: Boolean,
     isExpanded: Boolean,
     selectedSubcategoryName: String,
@@ -907,23 +918,25 @@ private fun CategoryItemCard(
                     color = textPrimary
                 )
 
-                val subtitle = when {
-                    isSelected && selectedSubcategoryName.isNotBlank() -> "• $selectedSubcategoryName"
-                    subcategoryCount > 0 -> {
-                        val countStr = if (language == AppLanguage.BANGLA) CurrencyFormatter.convertToBanglaDigits(subcategoryCount.toString()) else subcategoryCount.toString()
-                        if (language == AppLanguage.BANGLA) "$countStr টি সাবক্যাটাগরি" else "$countStr subcategories"
+                if (enableSubcategories) {
+                    val subtitle = when {
+                        isSelected && selectedSubcategoryName.isNotBlank() -> "• $selectedSubcategoryName"
+                        subcategoryCount > 0 -> {
+                            val countStr = if (language == AppLanguage.BANGLA) CurrencyFormatter.convertToBanglaDigits(subcategoryCount.toString()) else subcategoryCount.toString()
+                            if (language == AppLanguage.BANGLA) "$countStr টি সাবক্যাটাগরি" else "$countStr subcategories"
+                        }
+                        else -> if (language == AppLanguage.BANGLA) "কোন সাবক্যাটাগরি নেই" else "No subcategories"
                     }
-                    else -> if (language == AppLanguage.BANGLA) "কোন সাবক্যাটাগরি নেই" else "No subcategories"
-                }
 
-                Text(
-                    text = subtitle,
-                    fontSize = 12.sp,
-                    color = if (isSelected && selectedSubcategoryName.isNotBlank()) accentBlue else textSecondary
-                )
+                    Text(
+                        text = subtitle,
+                        fontSize = 12.sp,
+                        color = if (isSelected && selectedSubcategoryName.isNotBlank()) accentBlue else textSecondary
+                    )
+                }
             }
 
-            if (subcategoryCount > 0) {
+            if (enableSubcategories && subcategoryCount > 0) {
                 // Trailing indicator indicating subcategories (chevron)
                 Surface(
                     shape = CircleShape,

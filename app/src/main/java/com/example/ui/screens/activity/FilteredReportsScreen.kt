@@ -134,7 +134,9 @@ fun FilteredReportsScreen(
     val transactions by viewModel.transactions.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val categories by viewModel.categories.collectAsState()
+    val budgets by viewModel.budgets.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val categorySortTypes by viewModel.categorySortTypes.collectAsState()
     val initialArgs by viewModel.filteredReportArgs.collectAsState()
 
@@ -187,8 +189,8 @@ fun FilteredReportsScreen(
     }
 
     // Resolve active time window cleanly
-    val (startTime, endTime) = remember(selectedTimeRange, customDateRange, transactions) {
-        computeReportTimeBounds(selectedTimeRange, customDateRange, transactions)
+    val (startTime, endTime) = remember(selectedTimeRange, customDateRange, transactions, extendedSettings.startOfWeek) {
+        computeReportTimeBounds(selectedTimeRange, customDateRange, transactions, extendedSettings.startOfWeek)
     }
 
     val periodDisplayLabel = remember(customDateRangeLabel, selectedTimeRange, startTime, endTime, language) {
@@ -428,7 +430,8 @@ fun FilteredReportsScreen(
                         onSelectCategory = { selectedCategory = it },
                         currencySymbol = currencySymbol,
                         language = language,
-                        isIncomeMode = filterType == ActivityFilterType.INCOME
+                        isIncomeMode = filterType == ActivityFilterType.INCOME,
+                        enableSubcategories = extendedSettings.enableSubcategories
                     )
                 }
             }
@@ -648,7 +651,8 @@ fun FilteredReportsScreen(
                                         categories = categories,
                                         currencySymbol = currencySymbol,
                                         language = language,
-                                        onClick = { selectedTxForDetails = tx }
+                                        onClick = { selectedTxForDetails = tx },
+                                        enableSubcategories = extendedSettings.enableSubcategories
                                     )
                                 }
                             }
@@ -1125,8 +1129,10 @@ fun FilteredReportsScreen(
             transaction = tx,
             accounts = accounts,
             categories = categories,
+            budgets = budgets,
             currencySymbol = currencySymbol,
             language = language,
+            enableSubcategories = extendedSettings.enableSubcategories,
             onDismiss = { selectedTxForDetails = null },
             onDuplicate = { target ->
                 selectedTxForDetails = null
@@ -1188,6 +1194,7 @@ fun FilteredReportsScreen(
             language = language,
             transactions = transactions,
             categorySortTypes = categorySortTypes,
+            startOfWeek = extendedSettings.startOfWeek,
             onApply = { type, timeRange, customRange, cat, accId ->
                 filterType = type
                 selectedTimeRange = timeRange
@@ -1313,6 +1320,7 @@ fun FilteredReportsScreen(
             initialStartDateMillis = startTime,
             initialEndDateMillis = endTime,
             language = language,
+            firstDayOfWeek = extendedSettings.startOfWeek,
             onDateRangeSelected = { range, label ->
                 selectedTimeRange = "CUSTOM"
                 customDateRange = range
@@ -1637,14 +1645,17 @@ private fun InteractiveDailyBarChartCard(
 private fun computeReportTimeBounds(
     selectedTimeRange: String,
     customDateRange: Pair<Long, Long>?,
-    transactions: List<TransactionEntity>
+    transactions: List<TransactionEntity>,
+    startOfWeek: Int = Calendar.SUNDAY
 ): Pair<Long, Long> {
     if (customDateRange != null) return customDateRange
     val nowMs = System.currentTimeMillis()
+    val safeStartOfWeek = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SUNDAY
     return when (selectedTimeRange) {
         "THIS_WEEK" -> {
             val c = Calendar.getInstance().apply {
-                set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
+                val daysSinceStart = (get(Calendar.DAY_OF_WEEK) - safeStartOfWeek + 7) % 7
+                add(Calendar.DAY_OF_YEAR, -daysSinceStart)
                 set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             }
@@ -1656,8 +1667,8 @@ private fun computeReportTimeBounds(
         }
         "PREVIOUS_WEEK" -> {
             val c = Calendar.getInstance().apply {
-                add(Calendar.WEEK_OF_YEAR, -1)
-                set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
+                val daysSinceStart = (get(Calendar.DAY_OF_WEEK) - safeStartOfWeek + 7) % 7
+                add(Calendar.DAY_OF_YEAR, -daysSinceStart - 7)
                 set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             }

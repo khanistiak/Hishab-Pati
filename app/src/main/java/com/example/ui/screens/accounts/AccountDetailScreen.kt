@@ -134,6 +134,7 @@ fun AccountDetailScreen(
     val transactions by viewModel.transactions.collectAsState()
     val selectedAccountId by viewModel.selectedAccountId.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
 
     val context = LocalContext.current
     val currencySymbol = settings?.currencySymbol ?: "৳"
@@ -1092,6 +1093,7 @@ fun AccountDetailScreen(
                                     tx = tx,
                                     account = account,
                                     currencySymbol = currencySymbol,
+                                    enableSubcategories = extendedSettings.enableSubcategories,
                                     onClick = {
                                         viewModel.transactionToEdit.value = tx
                                         viewModel.openSubScreen(SubScreen.ADD_EDIT_TRANSACTION)
@@ -1590,6 +1592,7 @@ private fun AccountTransactionRow(
     tx: TransactionEntity,
     account: AccountEntity,
     currencySymbol: String,
+    enableSubcategories: Boolean = true,
     onClick: () -> Unit
 ) {
     val isIncoming = tx.type == TransactionType.INCOME ||
@@ -1642,7 +1645,7 @@ private fun AccountTransactionRow(
             )
 
             val subtitleText = listOfNotNull(
-                if (tx.subcategory.isNotBlank()) tx.subcategory else tx.category,
+                if (enableSubcategories && tx.subcategory.isNotBlank()) tx.subcategory else tx.category,
                 DateFormatter.formatTime(tx.timestamp)
             ).joinToString(" · ")
 

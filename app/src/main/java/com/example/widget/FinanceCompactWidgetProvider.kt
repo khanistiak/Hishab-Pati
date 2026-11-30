@@ -129,15 +129,12 @@ internal object FinanceCompactWidgetRenderer {
         val isBn = snapshot.language == AppLanguage.BANGLA
         val symbol = snapshot.currencySymbol.ifBlank { "৳" }
 
-        val minWidthDp = runCatching {
-            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
-        }.getOrDefault(0)
-        val minHeightDp = runCatching {
-            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
-        }.getOrDefault(0)
-
-        val effectiveWidthDp = if (minWidthDp > 0) minWidthDp else 148
-        val effectiveHeightDp = if (minHeightDp > 0) minHeightDp else 148
+        val (effectiveWidthDp, effectiveHeightDp) = FinanceWidgetRenderer.resolveEffectiveWidgetSizeDp(
+            context = context,
+            options = options,
+            defaultWidthDp = 156,
+            defaultHeightDp = 162
+        )
 
         val fontScale = runCatching {
             context.resources.configuration.fontScale
@@ -146,9 +143,11 @@ internal object FinanceCompactWidgetRenderer {
             context.resources.displayMetrics.density
         }.getOrDefault(1f).coerceAtLeast(1f)
 
-        val isTightHeight = effectiveHeightDp < 130
-        val isTallHeight = effectiveHeightDp >= 158
-        val isTightWidth = effectiveWidthDp < 132
+        val layoutHeightDp = effectiveHeightDp / fontScale
+        val layoutWidthDp = effectiveWidthDp / fontScale
+        val isTightHeight = layoutHeightDp < 138f
+        val isTallHeight = layoutHeightDp >= 162f
+        val isTightWidth = layoutWidthDp < 134f
 
         // 1. Dynamic Settings Theme Color Sync
         val themeVisual = FinanceWidgetRenderer.resolveThemeVisual(snapshot.themeColor)
@@ -157,17 +156,17 @@ internal object FinanceCompactWidgetRenderer {
         }
 
         // 2. Height-aware padding & pill breathing room so vertical space distributes evenly
-        val padHorizDp = if (isTightWidth) 11 else 13
+        val padHorizDp = if (isTightWidth) 10 else 12
         val padVertDp = when {
             isTightHeight -> 8f
-            isTallHeight -> 12f
-            else -> 10f
+            isTallHeight -> 13f
+            else -> 10.5f
         }
-        val pillPadHorizDp = if (isTightWidth) 7 else 8
+        val pillPadHorizDp = if (isTightWidth) 7 else 9
         val pillPadVertDp = when {
-            isTightHeight -> 3.5f
-            isTallHeight -> 5.5f
-            else -> 4.5f
+            isTightHeight -> 4f
+            isTallHeight -> 6.5f
+            else -> 5f
         }
         runCatching {
             views.setViewPadding(
@@ -193,16 +192,23 @@ internal object FinanceCompactWidgetRenderer {
             )
         }
 
-        // 3. Upper Section: BALANCE / Wallet Label + Eye Toggle + Prominent Balance Value
+        // 3. Upper Section: BALANCE / Wallet Label + Dynamic Inline Eye Toggle + Prominent Balance Value
         val balanceLabelText = if (!snapshot.selectedWalletName.isNullOrBlank()) {
             val clean = snapshot.selectedWalletName.trim()
             if (isBn) clean else clean.uppercase(Locale.US)
         } else {
             if (isBn) "ব্যালেন্স" else "BALANCE"
         }
-        val headerLabelSp = if (isTightHeight) 9f else 9.5f
-        val maxLabelWidthDp = (effectiveWidthDp - padHorizDp * 2 - 34 - 26 - 4).coerceAtLeast(28)
-        val maxLabelWidthPx = (maxLabelWidthDp * density).toInt().coerceAtLeast(1)
+        val maxLabelWidthDp = (effectiveWidthDp - padHorizDp * 2 - 28 - 10 - 27)
+            .coerceAtLeast(52)
+            .toFloat()
+        val headerLabelSp = FinanceWidgetRenderer.fitHeaderTitleForEye(
+            titleText = balanceLabelText,
+            maxLabelWidthDp = maxLabelWidthDp,
+            fontScale = fontScale,
+            preferredSp = if (isTightHeight || isTightWidth) 10f else 11.5f,
+            minSp = 9.5f
+        )
 
         views.setTextViewText(R.id.widget_compact_balance_label, balanceLabelText)
         views.setTextViewTextSize(
@@ -211,6 +217,7 @@ internal object FinanceCompactWidgetRenderer {
             headerLabelSp
         )
         runCatching {
+            val maxLabelWidthPx = (maxLabelWidthDp * density).toInt().coerceAtLeast(1)
             views.setInt(R.id.widget_compact_balance_label, "setMaxWidth", maxLabelWidthPx)
         }
 
@@ -222,11 +229,11 @@ internal object FinanceCompactWidgetRenderer {
         }
 
         val preferredBalanceSp = when {
-            isTightHeight || isTightWidth -> 18.5f
-            effectiveWidthDp >= 165 -> 23f
-            else -> 21.5f
+            isTightHeight || isTightWidth -> 22f
+            effectiveWidthDp >= 168 -> 27.5f
+            else -> 25f
         }
-        val balanceAvailWidthDp = (effectiveWidthDp - padHorizDp * 2 - 4).coerceAtLeast(78).toFloat()
+        val balanceAvailWidthDp = (effectiveWidthDp - padHorizDp * 2 - 2).coerceAtLeast(82).toFloat()
         val (balanceText, balanceSp) = if (snapshot.hideBalance) {
             "${symbol}••••••" to preferredBalanceSp
         } else {
@@ -238,7 +245,7 @@ internal object FinanceCompactWidgetRenderer {
                 availableWidthDp = balanceAvailWidthDp,
                 fontScale = fontScale,
                 preferredSp = preferredBalanceSp,
-                minFullSp = 11.5f
+                minFullSp = 13f
             )
         }
         views.setTextViewText(R.id.widget_compact_balance_value, balanceText)
@@ -252,60 +259,63 @@ internal object FinanceCompactWidgetRenderer {
         views.setTextViewTextSize(
             R.id.widget_compact_this_month_label,
             TypedValue.COMPLEX_UNIT_SP,
-            if (isTightHeight) 8f else 8.5f
+            if (isTightHeight) 9.5f else 10.5f
         )
 
-        val fullIncomeLabel = if (isBn) "আয়" else "Income"
-        val fullExpenseLabel = if (isBn) "ব্যয়" else "Expense"
-        val shortIncomeLabel = if (isBn) "আয়" else "In"
-        val shortExpenseLabel = if (isBn) "ব্যয়" else "Out"
+        val incomeLabelText = if (isBn) "আয়" else "Income"
+        val expenseLabelText = if (isBn) "ব্যয়" else "Expense"
 
-        val innerRowWidthDp = (effectiveWidthDp - padHorizDp * 2 - pillPadHorizDp * 2 - 14).coerceAtLeast(62).toFloat()
-        val labelSp = if (isTightHeight || isTightWidth) 9.5f else 10f
-        val preferredPillSp = if (isTightHeight) 10f else 11f
+        val innerRowWidthDp = (effectiveWidthDp - padHorizDp * 2 - pillPadHorizDp * 2 - 21)
+            .coerceAtLeast(62)
+            .toFloat()
+        val preferredLabelSp = if (isTightHeight || isTightWidth) 10.5f else 11.5f
+        val preferredValueSp = if (isTightHeight) 11.5f else 12.5f
 
-        val (incomeLabel, incomeValueText, incomeValueSp) = if (snapshot.hideBalance) {
-            Triple(fullIncomeLabel, "${symbol}••••", preferredPillSp)
+        val inSpec = if (snapshot.hideBalance) {
+            FinanceWidgetRenderer.CashflowPillSpec(incomeLabelText, preferredLabelSp, "${symbol}••••", preferredValueSp)
         } else {
             FinanceWidgetRenderer.fitCashflowRow(
                 prefixSign = "+",
                 amount = snapshot.monthIncome,
                 symbol = symbol,
                 language = snapshot.language,
-                fullLabel = fullIncomeLabel,
-                shortLabel = shortIncomeLabel,
+                labelText = incomeLabelText,
                 innerRowWidthDp = innerRowWidthDp,
                 fontScale = fontScale,
-                labelSp = labelSp,
-                preferredValueSp = preferredPillSp
+                preferredLabelSp = preferredLabelSp,
+                minLabelSp = 8.0f,
+                preferredValueSp = preferredValueSp,
+                minFullValueSp = 9.5f
             )
         }
-        val (expenseLabel, expenseValueText, expenseValueSp) = if (snapshot.hideBalance) {
-            Triple(fullExpenseLabel, "${symbol}••••", preferredPillSp)
+        val outSpec = if (snapshot.hideBalance) {
+            FinanceWidgetRenderer.CashflowPillSpec(expenseLabelText, preferredLabelSp, "${symbol}••••", preferredValueSp)
         } else {
             FinanceWidgetRenderer.fitCashflowRow(
                 prefixSign = "-",
                 amount = snapshot.monthExpense,
                 symbol = symbol,
                 language = snapshot.language,
-                fullLabel = fullExpenseLabel,
-                shortLabel = shortExpenseLabel,
+                labelText = expenseLabelText,
                 innerRowWidthDp = innerRowWidthDp,
                 fontScale = fontScale,
-                labelSp = labelSp,
-                preferredValueSp = preferredPillSp
+                preferredLabelSp = preferredLabelSp,
+                minLabelSp = 8.0f,
+                preferredValueSp = preferredValueSp,
+                minFullValueSp = 9.5f
             )
         }
 
-        val uniformRowValueSp = minOf(incomeValueSp, expenseValueSp)
-        views.setTextViewText(R.id.widget_compact_income_label, incomeLabel)
-        views.setTextViewTextSize(R.id.widget_compact_income_label, TypedValue.COMPLEX_UNIT_SP, labelSp)
-        views.setTextViewText(R.id.widget_compact_income_value, incomeValueText)
+        val uniformRowLabelSp = minOf(inSpec.labelSp, outSpec.labelSp)
+        val uniformRowValueSp = minOf(inSpec.valueSp, outSpec.valueSp)
+        views.setTextViewText(R.id.widget_compact_income_label, inSpec.labelText)
+        views.setTextViewTextSize(R.id.widget_compact_income_label, TypedValue.COMPLEX_UNIT_SP, uniformRowLabelSp)
+        views.setTextViewText(R.id.widget_compact_income_value, inSpec.valueText)
         views.setTextViewTextSize(R.id.widget_compact_income_value, TypedValue.COMPLEX_UNIT_SP, uniformRowValueSp)
 
-        views.setTextViewText(R.id.widget_compact_expense_label, expenseLabel)
-        views.setTextViewTextSize(R.id.widget_compact_expense_label, TypedValue.COMPLEX_UNIT_SP, labelSp)
-        views.setTextViewText(R.id.widget_compact_expense_value, expenseValueText)
+        views.setTextViewText(R.id.widget_compact_expense_label, outSpec.labelText)
+        views.setTextViewTextSize(R.id.widget_compact_expense_label, TypedValue.COMPLEX_UNIT_SP, uniformRowLabelSp)
+        views.setTextViewText(R.id.widget_compact_expense_value, outSpec.valueText)
         views.setTextViewTextSize(R.id.widget_compact_expense_value, TypedValue.COMPLEX_UNIT_SP, uniformRowValueSp)
 
         // 5. Working Tap PendingIntents (Card -> Home, Eye -> Toggle Hide, Top-Right + -> Add Transaction)

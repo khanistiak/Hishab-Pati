@@ -259,7 +259,7 @@ data class TransactionDraftState(
     val editingTransactionId: String? = null,
     val selectedType: TransactionType = TransactionType.EXPENSE,
     val expression: String = "",
-    val isCalculatorVisible: Boolean = true,
+    val isCalculatorVisible: Boolean = false,
     val title: String = "",
     val selectedCategoryName: String = "Food & Dining",
     val selectedSubcategoryName: String? = null,
@@ -283,7 +283,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val database = AppDatabase.getDatabase(application)
     val repository = WalletRepository(database)
 
-    val backupManager = JsonBackupManager(database)
+    val backupManager = JsonBackupManager(database, application)
     val firestoreRepository = FirestoreWalletRepository(application)
     val isSyncingCloud = MutableStateFlow(false)
 
@@ -460,7 +460,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateExtendedSettings(transform: (ExtendedSettingsState) -> ExtendedSettingsState) {
         val updated = transform(_extendedSettings.value)
         _extendedSettings.value = updated
-        UserSettingsPreferences.save(getApplication(), updated)
+        runCatching {
+            UserSettingsPreferences.save(getApplication(), updated)
+        }
     }
 
     fun setDailyLoggingReminder(
@@ -586,7 +588,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setUseScreenLock(enabled: Boolean) {
-        updateExtendedSettings { it.copy(useScreenLock = enabled) }
         toggleAppLock(enabled)
     }
 
@@ -622,12 +623,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val isCloudSyncEnabled = MutableStateFlow(true)
+    val lastLocalBackupTimestamp = MutableStateFlow(
+        UserSettingsPreferences.loadLastLocalBackupTimestamp(application)
+    )
     val lastCloudBackupTimestamp = MutableStateFlow(0L)
     val lastCloudBackupSize = MutableStateFlow(0L)
     val lastCloudSyncTimestamp = MutableStateFlow(0L)
     val cloudSyncError = MutableStateFlow<String?>(null)
     val currentUser = MutableStateFlow<FirebaseUser?>(runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull())
     val autoBackupFrequency = MutableStateFlow(AutoBackupFrequency.DAILY)
+
+    fun recordLocalBackupTimestamp(timestamp: Long = System.currentTimeMillis()) {
+        val safeTs = timestamp.takeIf { it > 0L } ?: System.currentTimeMillis()
+        lastLocalBackupTimestamp.value = safeTs
+        runCatching {
+            UserSettingsPreferences.saveLastLocalBackupTimestamp(getApplication(), safeTs)
+        }
+    }
 
     val updateManager = GitHubUpdateManager()
     val updateState: StateFlow<UpdateState> = updateManager.updateState
@@ -686,6 +698,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             repository.initializeIfNeeded()
+            runCatching {
+                val dbSettings = repository.settings.first()
+                val ext = _extendedSettings.value
+                if (dbSettings != null &&
+                    (dbSettings.appLockEnabled != ext.useScreenLock ||
+                        dbSettings.notificationsEnabled != ext.notificationsEnabled)
+                ) {
+                    repository.saveSettings(
+                        dbSettings.copy(
+                            appLockEnabled = ext.useScreenLock,
+                            notificationsEnabled = ext.notificationsEnabled
+                        )
+                    )
+                }
+            }
         }
         if (resolveAuthenticatedUser() != null) {
             currentUser.value = resolveAuthenticatedUser()
@@ -715,7 +742,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 h = 31 * h + txs.size
                 txs.forEach { h = 31 * h + it.id.hashCode() + it.amount.toBits().hashCode() + it.updatedAt.hashCode() + it.category.hashCode() + it.subcategory.hashCode() }
                 h = 31 * h + cats.size
-                cats.forEach { h = 31 * h + it.id.hashCode() + it.sortOrder * 13 + it.name.hashCode() + if (it.isActive) 1 else 0 }
+                cats.forEach {
+                    h = 31 * h + it.id.hashCode() +
+                        it.sortOrder * 13 +
+                        it.name.hashCode() +
+                        it.nameBn.hashCode() +
+                        it.iconName.hashCode() * 17 +
+                        it.colorHex.hashCode() * 23 +
+                        if (it.isActive) 1 else 0
+                }
                 h = 31 * h + subs.size
                 subs.forEach { h = 31 * h + it.id.hashCode() + it.sortOrder * 7 + it.name.hashCode() }
                 h = 31 * h + bgts.size
@@ -726,8 +761,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 debts,
                 savingsGoals,
                 settings,
-                _categorySortTypes
-            ) { dbs, goals, st, sortMap ->
+                _categorySortTypes,
+                _extendedSettings
+            ) { dbs, goals, st, sortMap, ext ->
                 var h = 19
                 h = 31 * h + dbs.size
                 dbs.forEach { h = 31 * h + it.id.hashCode() + it.amount.toBits().hashCode() + it.paidAmount.toBits().hashCode() + if (it.isSettled) 1 else 0 }
@@ -737,6 +773,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 h = 31 * h + (st?.language?.name?.hashCode() ?: 0)
                 h = 31 * h + (st?.userName?.hashCode() ?: 0)
                 h = 31 * h + sortMap.hashCode()
+                h = 31 * h + ext.hashCode()
                 h
             }
             combine(coreFlow, secondaryFlow) { a, b -> 31 * a + b }.collect { fingerprint ->
@@ -835,51 +872,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val appContext = getApplication<Application>()
             val extracted = backupManager.extractCategorySortTypes(jsonString)
-            if (extracted.isNotEmpty()) {
-                val updatedMap = _categorySortTypes.value.toMutableMap()
-                extracted.forEach { (tabIdx, sortType) ->
-                    if (tabIdx in 0..2) {
-                        UserSettingsPreferences.saveCategorySortType(appContext, tabIdx, sortType)
-                        updatedMap[tabIdx] = sortType
-                    }
-                }
-                _categorySortTypes.value = updatedMap
-                return
-            }
-
-            // Backward-compatible detection for older backups created before categorySortTypes was saved:
-            // If restored categories have a custom sortOrder sequence different from InitialData defaults,
-            // switch that tab to CUSTOM so custom ordering is immediately respected in all pickers.
             val restoredCategories = repository.categories.first()
-            val defaultCategories = InitialData.getDefaultCategories().first
             val updatedMap = _categorySortTypes.value.toMutableMap()
-            for (tabIdx in 0..2) {
-                val restoredForTab = restoredCategories
-                    .filter {
-                        when (tabIdx) {
-                            1 -> it.isIncome
-                            2 -> it.isTransfer
-                            else -> !it.isIncome && !it.isTransfer
-                        }
-                    }
-                    .sortedBy { it.sortOrder }
-                    .map { it.name }
-                val defaultForTab = defaultCategories
-                    .filter {
-                        when (tabIdx) {
-                            1 -> it.isIncome
-                            2 -> it.isTransfer
-                            else -> !it.isIncome && !it.isTransfer
-                        }
-                    }
-                    .sortedBy { it.sortOrder }
-                    .map { it.name }
 
-                val commonRestored = restoredForTab.filter { it in defaultForTab }
-                val commonDefault = defaultForTab.filter { it in restoredForTab }
-                if (commonRestored.size >= 2 && commonRestored != commonDefault) {
-                    UserSettingsPreferences.saveCategorySortType(appContext, tabIdx, CategorySortType.CUSTOM)
-                    updatedMap[tabIdx] = CategorySortType.CUSTOM
+            for (tabIdx in 0..2) {
+                val explicitSort = extracted[tabIdx]
+                if (explicitSort != null) {
+                    UserSettingsPreferences.saveCategorySortType(appContext, tabIdx, explicitSort)
+                    updatedMap[tabIdx] = explicitSort
+                    continue
+                }
+
+                // Backward-compatible detection for backups without explicit categorySortTypes for this tab:
+                // Compare restored sortOrder sequence against DEFAULT ordering (covers both built-in & custom categories).
+                val tabCats = com.example.ui.util.CategoryOrderingUtil.filterForTab(
+                    categories = restoredCategories,
+                    tabIndex = tabIdx
+                )
+                if (tabCats.size >= 2) {
+                    val distinctOrders = tabCats.map { it.sortOrder }.toSet()
+                    if (distinctOrders.size > 1) {
+                        val restoredIds = tabCats
+                            .sortedWith(
+                                compareBy<CategoryEntity> { it.sortOrder }
+                                    .thenBy { it.name.lowercase(Locale.ENGLISH) }
+                            )
+                            .map { it.id }
+                        val defaultIds = com.example.ui.util.CategoryOrderingUtil.sortCategories(
+                            categories = tabCats,
+                            tabIndex = tabIdx,
+                            sortType = CategorySortType.DEFAULT
+                        ).map { it.id }
+                        if (restoredIds != defaultIds) {
+                            UserSettingsPreferences.saveCategorySortType(appContext, tabIdx, CategorySortType.CUSTOM)
+                            updatedMap[tabIdx] = CategorySortType.CUSTOM
+                        }
+                    }
                 }
             }
             _categorySortTypes.value = updatedMap
@@ -887,6 +915,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             throw e
         } catch (_: Exception) {
             // Never crash restore flow if sort preference extraction fails
+        }
+    }
+
+    private suspend fun refreshRestoredPreferences(jsonString: String, replaceAll: Boolean) {
+        try {
+            val appContext = getApplication<Application>()
+            runCatching {
+                backupManager.applyUserPreferencesFromBackup(
+                    jsonString = jsonString,
+                    context = appContext,
+                    replaceAll = replaceAll
+                )
+            }
+            val restoredExt = runCatching {
+                UserSettingsPreferences.load(appContext)
+            }.getOrElse { _extendedSettings.value }
+            _extendedSettings.value = restoredExt
+            runCatching {
+                homeCustomization.value = UserSettingsPreferences.loadHomeCustomization(appContext)
+            }
+            runCatching {
+                _pinnedBudgetKeys.value = UserSettingsPreferences.loadPinnedBudgetKeys(appContext)
+            }
+            runCatching {
+                refreshWidgetSettingsFromStore()
+            }
+            runCatching {
+                val dbSettings = repository.settings.first()
+                if (dbSettings != null &&
+                    (dbSettings.appLockEnabled != restoredExt.useScreenLock ||
+                        dbSettings.notificationsEnabled != restoredExt.notificationsEnabled)
+                ) {
+                    repository.saveSettings(
+                        dbSettings.copy(
+                            appLockEnabled = restoredExt.useScreenLock,
+                            notificationsEnabled = restoredExt.notificationsEnabled
+                        )
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Never crash restore flow if extended preference reload fails
         }
     }
 
@@ -1141,10 +1213,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val (json, info) = fetched.getOrThrow()
                     val restoreRes = backupManager.restoreWithDetailedSummary(
                         jsonString = json,
-                        replaceAll = true
+                        replaceAll = true,
+                        categorySortTypes = _categorySortTypes.value
                     )
                     if (restoreRes.isSuccess) {
                         applyRestoredCategorySortTypes(json)
+                        refreshRestoredPreferences(json, replaceAll = true)
                         cloudBackupInfo.value = info
                         cloudSyncError.value = null
                         val now = System.currentTimeMillis()
@@ -1270,10 +1344,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val (json, info) = fetched.getOrThrow()
                         val restoreRes = backupManager.restoreWithDetailedSummary(
                             jsonString = json,
-                            replaceAll = true
+                            replaceAll = true,
+                            categorySortTypes = _categorySortTypes.value
                         )
                         if (restoreRes.isSuccess) {
                             applyRestoredCategorySortTypes(json)
+                            refreshRestoredPreferences(json, replaceAll = true)
                             cloudBackupInfo.value = info
                             cloudSyncError.value = null
                             val now = System.currentTimeMillis()
@@ -1843,7 +1919,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notes: String = "",
         tags: String = "",
         customTitle: String = "",
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        assignedBudgetIds: Set<String> = emptySet()
     ) {
         if (amount <= 0.0) {
             return
@@ -1870,13 +1947,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             else -> {
+                val cleanToken = normalizeSingleAssignedBudgetToken(assignedBudgetIds)
+                val sanitizedBudgetIds = if (cleanToken.isNotEmpty()) setOf(cleanToken) else emptySet()
                 recordDebtPayment(
                     debtId = debt.id,
                     paymentAmount = amount,
                     note = notes,
                     account = account,
                     customTitle = customTitle,
-                    timestamp = timestamp
+                    timestamp = timestamp,
+                    assignedBudgetIds = sanitizedBudgetIds
                 )
             }
         }
@@ -2020,6 +2100,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val current = settings.value ?: AppSettingsEntity()
             repository.saveSettings(current.copy(currencyCode = code, currencySymbol = symbol))
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -2057,23 +2138,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleAppLock(enabled: Boolean) {
         updateExtendedSettings { it.copy(useScreenLock = enabled) }
         viewModelScope.launch {
-            val current = settings.value ?: AppSettingsEntity()
-            repository.saveSettings(current.copy(appLockEnabled = enabled))
+            runCatching {
+                val current = repository.settings.first() ?: settings.value ?: AppSettingsEntity()
+                if (current.appLockEnabled != enabled) {
+                    repository.saveSettings(current.copy(appLockEnabled = enabled))
+                }
+            }
         }
     }
 
     fun toggleScreenshotProtection(enabled: Boolean) {
         viewModelScope.launch {
-            val current = settings.value ?: AppSettingsEntity()
-            repository.saveSettings(current.copy(screenshotProtectionEnabled = enabled))
+            runCatching {
+                val current = repository.settings.first() ?: settings.value ?: AppSettingsEntity()
+                repository.saveSettings(current.copy(screenshotProtectionEnabled = enabled))
+            }
         }
     }
 
     fun toggleNotifications(enabled: Boolean) {
         updateExtendedSettings { it.withMasterNotificationsToggled(enabled) }
         viewModelScope.launch {
-            val current = settings.value ?: AppSettingsEntity()
-            repository.saveSettings(current.copy(notificationsEnabled = enabled))
+            runCatching {
+                val current = repository.settings.first() ?: settings.value ?: AppSettingsEntity()
+                if (current.notificationsEnabled != enabled) {
+                    repository.saveSettings(current.copy(notificationsEnabled = enabled))
+                }
+            }
         }
     }
 
@@ -2163,11 +2254,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repository.getDebtById(dId) ?: debts.value.firstOrNull { it.id == dId }
             }
 
-            val resolvedAssignedBudgetIds = assignedBudgetIds
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .joinToString(",")
+            val resolvedAssignedBudgetIds = normalizeSingleAssignedBudgetToken(assignedBudgetIds)
 
             val cleanUserNotes = stripInternalDebtTags(notes)
             val shouldPreserveInternalDebtTag = !resolvedDebtId.isNullOrBlank() && (
@@ -2374,13 +2461,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun confirmVoiceTransaction(parsed: ParsedVoiceTransaction) {
-        val defaultAccId = accounts.value.firstOrNull()?.id ?: "acc_cash"
+        val defaultAccId = UserSettingsPreferences.resolveDefaultWallet(
+            accounts.value,
+            extendedSettings.value.defaultWalletId
+        )?.id ?: accounts.value.firstOrNull()?.id ?: "acc_cash"
+        val effectiveSubcategory = if (extendedSettings.value.enableSubcategories) {
+            parsed.subcategoryName
+        } else {
+            ""
+        }
         saveTransaction(
             type = parsed.type,
             amount = parsed.amount,
             title = parsed.description.ifBlank { parsed.categoryName.ifBlank { "Voice Entry" } },
             category = parsed.categoryName.ifBlank { "Miscellaneous" },
-            subcategory = parsed.subcategoryName,
+            subcategory = effectiveSubcategory,
             accountId = parsed.matchedAccountId ?: defaultAccId,
             toAccountId = parsed.matchedToAccountId,
             notes = parsed.rawText
@@ -2425,7 +2520,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isActive = isActive,
             sortOrder = nextSortOrder
         )
-        val subEntities = initialSubcategories.mapNotNull { subName ->
+        val effectiveInitialSubcategories = if (extendedSettings.value.enableSubcategories) {
+            initialSubcategories
+        } else {
+            emptyList()
+        }
+        val subEntities = effectiveInitialSubcategories.mapNotNull { subName ->
             val trimmed = subName.trim()
             if (trimmed.isEmpty()) null
             else SubcategoryEntity(
@@ -2512,11 +2612,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addSubcategory(categoryId: String, name: String, nameBn: String? = null) {
+        if (!extendedSettings.value.enableSubcategories) return
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
         viewModelScope.launch {
             val sub = SubcategoryEntity(
                 id = "sub_${UUID.randomUUID().toString().take(8)}",
                 categoryId = categoryId,
-                name = name.trim(),
+                name = trimmed,
                 nameBn = nameBn ?: ""
             )
             repository.insertSubcategory(sub)
@@ -2677,7 +2780,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         note: String = "",
         account: AccountEntity? = null,
         customTitle: String = "",
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        assignedBudgetIds: Set<String> = emptySet()
     ) {
         if (paymentAmount <= 0.0) return
         viewModelScope.launch {
@@ -2699,6 +2803,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedDebt.value = updated
             }
 
+            val cleanAssignedBudgetIds = normalizeSingleAssignedBudgetToken(assignedBudgetIds)
             val isPayable = existing.type == DebtType.BORROWED
             val tx = TransactionEntity(
                 id = "tx_repay_${existing.id}_${UUID.randomUUID().toString().take(8)}",
@@ -2714,9 +2819,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     append("[Debt:${existing.id}]")
                 }.trim(),
                 payeeOrPayer = existing.personName,
-                debtId = existing.id
+                debtId = existing.id,
+                assignedBudgetIds = cleanAssignedBudgetIds
             )
             repository.insertTransaction(tx)
+        }
+    }
+
+    private fun normalizeSingleAssignedBudgetToken(assignedBudgetIds: Set<String>): String {
+        val tokens = assignedBudgetIds
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        val chosenId = tokens.firstOrNull {
+            !it.equals(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true)
+        }
+        if (chosenId != null) return chosenId
+        return if (tokens.any { it.equals(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true) }) {
+            TransactionEntity.UNASSIGNED_BUDGET_SENTINEL
+        } else {
+            ""
         }
     }
 
@@ -3076,7 +3199,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             val res = backupManager.restoreWithDetailedSummary(
                 jsonString = json,
-                replaceAll = mode == RestoreMode.REPLACE_ALL
+                replaceAll = mode == RestoreMode.REPLACE_ALL,
+                categorySortTypes = _categorySortTypes.value
             ) { progress ->
                 restoreUiState.value = RestoreUiState.Step3Restoring(
                     progress = progress,
@@ -3085,7 +3209,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (res.isSuccess) {
                 applyRestoredCategorySortTypes(json)
+                refreshRestoredPreferences(json, replaceAll = mode == RestoreMode.REPLACE_ALL)
                 refreshAllApplicationStates()
+                com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
                 restoreUiState.value = RestoreUiState.Step4Success(res.getOrThrow())
             } else {
                 val ex = res.exceptionOrNull()

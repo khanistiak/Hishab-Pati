@@ -50,7 +50,8 @@ object InsightsCalculator {
         offset: Int = 0,
         customStart: Long? = null,
         customEnd: Long? = null,
-        language: AppLanguage = AppLanguage.ENGLISH
+        language: AppLanguage = AppLanguage.ENGLISH,
+        startOfWeek: Int = Calendar.SUNDAY
     ): InsightsDateRange {
         val cal = Calendar.getInstance()
         val startCal = Calendar.getInstance()
@@ -79,8 +80,9 @@ object InsightsCalculator {
                 )
             }
             InsightsPeriod.THIS_WEEK -> {
-                startCal.add(Calendar.WEEK_OF_YEAR, offset)
-                startCal.set(Calendar.DAY_OF_WEEK, startCal.firstDayOfWeek)
+                val safeStartOfWeek = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SUNDAY
+                val daysSinceStart = (startCal.get(Calendar.DAY_OF_WEEK) - safeStartOfWeek + 7) % 7
+                startCal.add(Calendar.DAY_OF_YEAR, -daysSinceStart + (offset * 7))
                 startCal.set(Calendar.HOUR_OF_DAY, 0)
                 startCal.set(Calendar.MINUTE, 0)
                 startCal.set(Calendar.SECOND, 0)

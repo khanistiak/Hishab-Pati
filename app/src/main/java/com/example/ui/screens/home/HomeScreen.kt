@@ -480,6 +480,7 @@ fun HomeScreen(
                                 currencySymbol = currencySymbol,
                                 isBangla = isBangla,
                                 isDarkTheme = isDarkTheme,
+                                enableSubcategories = extendedSettings.enableSubcategories,
                                 onSeeAllClick = { viewModel.setTab(MainTab.ACTIVITY) },
                                 onTransactionClick = { tx ->
                                     viewModel.transactionToEdit.value = tx
@@ -720,7 +721,7 @@ private fun HomeHeader(
                     shape = CircleShape,
                     color = headerActionBg,
                     border = headerActionBorder,
-                    shadowElevation = 4.dp,
+                    shadowElevation = BentoCardDefaults.DefaultElevation,
                     onClick = onThemeToggle,
                     modifier = Modifier.size(40.dp)
                 ) {
@@ -750,7 +751,7 @@ private fun HomeHeader(
                     shape = CircleShape,
                     color = headerActionBg,
                     border = headerActionBorder,
-                    shadowElevation = 4.dp,
+                    shadowElevation = BentoCardDefaults.DefaultElevation,
                     onClick = onSearchClick,
                     modifier = Modifier.size(40.dp)
                 ) {
@@ -772,7 +773,7 @@ private fun HomeHeader(
                     shape = CircleShape,
                     color = headerActionBg,
                     border = headerActionBorder,
-                    shadowElevation = 4.dp,
+                    shadowElevation = BentoCardDefaults.DefaultElevation,
                     onClick = onNotificationClick,
                     modifier = Modifier
                         .size(40.dp)
@@ -1277,6 +1278,7 @@ internal fun CustomizeHomeBottomSheet(
 
     val bottomSheetListState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
+    val hapticsEnabled = com.example.ui.util.LocalHapticsEnabled.current
 
     val dragDropState = rememberDragDropListState(
         lazyListState = bottomSheetListState,
@@ -1287,7 +1289,9 @@ internal fun CustomizeHomeBottomSheet(
                 val item = list.removeAt(fromIndex)
                 list.add(toIndex, item)
                 localSectionOrder = list
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (hapticsEnabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
             }
         },
         onDragEnd = {
@@ -1440,11 +1444,12 @@ internal fun CustomizeHomeBottomSheet(
                     val isBalanceSelected = current.cardStyle == HomeCardStyle.BALANCE_CARD
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
+                        color = BentoCardDefaults.containerColor(isDarkSheet),
                         border = BorderStroke(
                             width = if (isBalanceSelected) 2.dp else 1.dp,
-                            color = if (isBalanceSelected) primaryAccent else Color.LightGray.copy(alpha = 0.35f)
+                            color = if (isBalanceSelected) primaryAccent else BentoCardDefaults.borderColor(isDarkSheet)
                         ),
+                        shadowElevation = BentoCardDefaults.DefaultElevation,
                         modifier = Modifier
                             .weight(1f)
                             .clickable {
@@ -1581,11 +1586,12 @@ internal fun CustomizeHomeBottomSheet(
                     val isStackSelected = current.cardStyle == HomeCardStyle.STACK
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
+                        color = BentoCardDefaults.containerColor(isDarkSheet),
                         border = BorderStroke(
                             width = if (isStackSelected) 2.dp else 1.dp,
-                            color = if (isStackSelected) primaryAccent else Color.LightGray.copy(alpha = 0.35f)
+                            color = if (isStackSelected) primaryAccent else BentoCardDefaults.borderColor(isDarkSheet)
                         ),
+                        shadowElevation = BentoCardDefaults.DefaultElevation,
                         modifier = Modifier
                             .weight(1f)
                             .clickable {
@@ -1691,11 +1697,12 @@ internal fun CustomizeHomeBottomSheet(
                     val isCarouselSelected = current.cardStyle == HomeCardStyle.CAROUSEL
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
+                        color = BentoCardDefaults.containerColor(isDarkSheet),
                         border = BorderStroke(
                             width = if (isCarouselSelected) 2.dp else 1.dp,
-                            color = if (isCarouselSelected) primaryAccent else Color.LightGray.copy(alpha = 0.35f)
+                            color = if (isCarouselSelected) primaryAccent else BentoCardDefaults.borderColor(isDarkSheet)
                         ),
+                        shadowElevation = BentoCardDefaults.DefaultElevation,
                         modifier = Modifier
                             .weight(1f)
                             .clickable {
@@ -1990,6 +1997,7 @@ private fun CustomizeSectionItem(
     haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val hapticsEnabled = com.example.ui.util.LocalHapticsEnabled.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2065,7 +2073,9 @@ private fun CustomizeSectionItem(
                         listSize = listSize,
                         state = dragDropState,
                         onLongPressFeedback = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
                         }
                     )
             ) {
@@ -2086,13 +2096,8 @@ private fun QuickActionButton(
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     onClick: () -> Unit
 ) {
-    val buttonBgColor = remember(isDarkTheme) {
-        if (isDarkTheme) Color(0xFF1E293B) else Color.White
-    }
-    val buttonBorder = remember(isDarkTheme) {
-        if (isDarkTheme) BorderStroke(1.dp, Color(0x22FFFFFF))
-        else BorderStroke(1.dp, Color(0x1F6366F1))
-    }
+    val buttonBgColor = BentoCardDefaults.containerColor(isDarkTheme)
+    val buttonBorder = BentoCardDefaults.borderStroke(isDarkTheme)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.clickable { onClick() }
@@ -2102,7 +2107,7 @@ private fun QuickActionButton(
                 shape = RoundedCornerShape(18.dp),
                 color = buttonBgColor,
                 border = buttonBorder,
-                shadowElevation = 0.dp,
+                shadowElevation = BentoCardDefaults.DefaultElevation,
                 modifier = Modifier.size(56.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -2703,6 +2708,7 @@ private fun RecentActivitySection(
     currencySymbol: String,
     isBangla: Boolean = false,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
+    enableSubcategories: Boolean = true,
     onSeeAllClick: () -> Unit,
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
@@ -2777,7 +2783,11 @@ private fun RecentActivitySection(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${tx.category} · ${tx.subcategory.ifBlank { if (isBangla) "অ্যাকাউন্ট" else "Account" }}",
+                                    text = if (enableSubcategories && tx.subcategory.isNotBlank()) {
+                                        "${tx.category} · ${tx.subcategory}"
+                                    } else {
+                                        tx.category
+                                    },
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                         fontSize = 12.sp

@@ -75,6 +75,7 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.BalancedTwoSlotMetaRow
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.ScrollAwareFixedHeader
@@ -120,6 +121,7 @@ fun BudgetDetailsScreen(
     val transactions by viewModel.transactions.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val pinnedKeys by viewModel.pinnedBudgetKeys.collectAsState()
 
     val lastValidArgs = remember { mutableStateOf(args) }
@@ -198,12 +200,22 @@ fun BudgetDetailsScreen(
         categories.firstOrNull { it.name.trim().equals(currentArgs.categoryName.trim(), ignoreCase = true) }
     }
 
-    val displayName = remember(activeBudget, matchedCategory, currentArgs, language) {
+    val enableSubcategories = extendedSettings.enableSubcategories
+    val selectedSubPairs = remember(activeBudget) {
+        activeBudget?.parsedSubcategoryPairs().orEmpty()
+    }
+    val resolvedSingleSubName = remember(activeBudget, currentArgs, selectedSubPairs) {
+        activeBudget?.subcategoryName?.trim()?.ifBlank { null }
+            ?: selectedSubPairs.singleOrNull()?.second?.trim()?.ifBlank { null }
+            ?: currentArgs.subcategoryName.trim().ifBlank { null }
+    }
+
+    val displayName = remember(activeBudget, matchedCategory, currentArgs, language, enableSubcategories, resolvedSingleSubName) {
         val catDisp = matchedCategory?.getDisplayName(language) ?: currentArgs.categoryName
         when {
             activeBudget != null && activeBudget.name.isNotBlank() &&
                 !activeBudget.name.equals(activeBudget.categoryName, ignoreCase = true) -> activeBudget.name
-            currentArgs.subcategoryName.isNotBlank() -> "$catDisp • ${currentArgs.subcategoryName}"
+            enableSubcategories && !resolvedSingleSubName.isNullOrBlank() -> "$catDisp • $resolvedSingleSubName"
             else -> catDisp
         }
     }
@@ -258,23 +270,25 @@ fun BudgetDetailsScreen(
     }
 
     // Filter transactions matching this budget for the currently viewed period
-    val targetSubcategoryName = activeBudget?.subcategoryName?.trim()?.ifBlank { null }
-        ?: currentArgs.subcategoryName.trim().ifBlank { null }
+    val targetSubcategoryName = resolvedSingleSubName
     val targetCategoryName = activeBudget?.categoryName?.trim()?.ifBlank { null }
+        ?: activeBudget?.parsedCategories()?.singleOrNull()?.trim()?.ifBlank { null }
         ?: currentArgs.categoryName.trim().ifBlank { null }
-    val isSpecificSubcategoryBudget = targetSubcategoryName != null
+    val isSpecificSubcategoryBudget = when {
+        activeBudget != null -> !activeBudget.isManual && (
+            activeBudget.subcategoryName.isNotBlank() ||
+                (selectedSubPairs.size == 1 && activeBudget.parsedCategories().size <= 1)
+            )
+        else -> currentArgs.subcategoryName.isNotBlank()
+    }
 
-    val periodTransactions = remember(transactions, viewingYear, viewingMonth, currentArgs, activeBudget, targetSubcategoryName, targetCategoryName) {
+    val periodTransactions = remember(transactions, viewingYear, viewingMonth, currentArgs, activeBudget) {
         transactions.filter { tx ->
             if (!FinancialIntegrityValidator.isInYearMonth(tx.timestamp, viewingYear, viewingMonth)) return@filter false
-            if (!FinancialIntegrityValidator.isEligibleExpense(tx)) return@filter false
-            if (targetSubcategoryName != null && targetCategoryName != null) {
-                // Strictly isolate to the selected subcategory (e.g. "Cha Pani" under "Personal Care")
-                tx.category.trim().equals(targetCategoryName, ignoreCase = true) &&
-                    tx.subcategory.trim().equals(targetSubcategoryName, ignoreCase = true)
-            } else if (activeBudget != null) {
+            if (activeBudget != null) {
                 FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, activeBudget)
             } else {
+                if (!FinancialIntegrityValidator.isEligibleExpense(tx)) return@filter false
                 tx.category.trim().equals(currentArgs.categoryName.trim(), ignoreCase = true) &&
                     (currentArgs.subcategoryName.isBlank() ||
                         tx.subcategory.trim().equals(currentArgs.subcategoryName.trim(), ignoreCase = true))
@@ -306,7 +320,7 @@ fun BudgetDetailsScreen(
     }
 
     // Past 3 billing periods relative to presentMonth (e.g. Oct, Sep, Aug)
-    val pastBillingPeriods = remember(transactions, presentYear, presentMonth, currentArgs, activeBudget, language, targetSubcategoryName, targetCategoryName) {
+    val pastBillingPeriods = remember(transactions, presentYear, presentMonth, currentArgs, activeBudget, language) {
         (1..3).map { offset ->
             val cal = Calendar.getInstance().apply {
                 set(Calendar.YEAR, presentYear)
@@ -319,13 +333,10 @@ fun BudgetDetailsScreen(
             val maxD = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
             val pSpent = transactions.filter { tx ->
                 if (!FinancialIntegrityValidator.isInYearMonth(tx.timestamp, pYear, pMonth)) return@filter false
-                if (!FinancialIntegrityValidator.isEligibleExpense(tx)) return@filter false
-                if (targetSubcategoryName != null && targetCategoryName != null) {
-                    tx.category.trim().equals(targetCategoryName, ignoreCase = true) &&
-                        tx.subcategory.trim().equals(targetSubcategoryName, ignoreCase = true)
-                } else if (activeBudget != null) {
+                if (activeBudget != null) {
                     FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, activeBudget)
                 } else {
+                    if (!FinancialIntegrityValidator.isEligibleExpense(tx)) return@filter false
                     tx.category.trim().equals(currentArgs.categoryName.trim(), ignoreCase = true) &&
                         (currentArgs.subcategoryName.isBlank() ||
                             tx.subcategory.trim().equals(currentArgs.subcategoryName.trim(), ignoreCase = true))
@@ -369,38 +380,63 @@ fun BudgetDetailsScreen(
         uncategorizedLabel,
         isMultiScopeBudget,
         isSpecificSubcategoryBudget,
-        targetSubcategoryName
+        targetSubcategoryName,
+        targetCategoryName,
+        activeBudget,
+        enableSubcategories
     ) {
-        if (isSpecificSubcategoryBudget) {
-            val subName = targetSubcategoryName ?: ""
-            val matchingAmount = periodTransactions
-                .filter { it.subcategory.trim().equals(subName, ignoreCase = true) }
-                .sumOf { it.amount }
-            val genuineUncatAmount = periodTransactions
-                .filter { it.subcategory.isBlank() }
-                .sumOf { it.amount }
-
-            val list = mutableListOf<Pair<String, Double>>()
-            if (matchingAmount > 0.001) {
-                list.add(subName to matchingAmount)
-            }
-            if (genuineUncatAmount > 0.001) {
-                list.add(uncategorizedLabel to genuineUncatAmount)
-            }
-            list
-        } else {
-            periodTransactions
-                .groupBy { tx ->
-                    if (isMultiScopeBudget) {
-                        val cat = tx.category.ifBlank { uncategorizedLabel }
-                        if (tx.subcategory.isNotBlank()) "$cat • ${tx.subcategory}" else cat
-                    } else {
-                        tx.subcategory.ifBlank { uncategorizedLabel }
-                    }
+        when {
+            !enableSubcategories -> {
+                if (isMultiScopeBudget) {
+                    periodTransactions
+                        .groupBy { tx -> tx.category.trim().ifBlank { uncategorizedLabel } }
+                        .mapValues { entry -> entry.value.sumOf { it.amount } }
+                        .toList()
+                        .sortedByDescending { it.second }
+                } else {
+                    emptyList()
                 }
-                .mapValues { entry -> entry.value.sumOf { it.amount } }
-                .toList()
-                .sortedByDescending { it.second }
+            }
+            isSpecificSubcategoryBudget -> {
+                val resolvedSub = targetSubcategoryName ?: targetCategoryName ?: uncategorizedLabel
+                periodTransactions
+                    .groupBy { tx ->
+                        val sub = tx.subcategory.trim()
+                        val cat = tx.category.trim()
+                        when {
+                            sub.equals(resolvedSub, ignoreCase = true) -> resolvedSub
+                            sub.isNotBlank() -> sub
+                            cat.isNotBlank() && !cat.equals(targetCategoryName, ignoreCase = true) -> cat
+                            else -> resolvedSub
+                        }
+                    }
+                    .mapValues { entry -> entry.value.sumOf { it.amount } }
+                    .toList()
+                    .sortedByDescending { it.second }
+            }
+            else -> {
+                periodTransactions
+                    .groupBy { tx ->
+                        val cat = tx.category.trim()
+                        val sub = tx.subcategory.trim()
+                        if (isMultiScopeBudget) {
+                            val catLabel = cat.ifBlank { uncategorizedLabel }
+                            if (sub.isNotBlank()) "$catLabel • $sub" else catLabel
+                        } else {
+                            when {
+                                sub.isNotBlank() -> sub
+                                activeBudget != null &&
+                                    tx.parsedAssignedBudgetIds().contains(activeBudget.id) &&
+                                    cat.isNotBlank() &&
+                                    !cat.equals(targetCategoryName, ignoreCase = true) -> cat
+                                else -> uncategorizedLabel
+                            }
+                        }
+                    }
+                    .mapValues { entry -> entry.value.sumOf { it.amount } }
+                    .toList()
+                    .sortedByDescending { it.second }
+            }
         }
     }
 
@@ -441,9 +477,9 @@ fun BudgetDetailsScreen(
     )
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
-        defaultHeaderHeight = 64.dp,
-        extraTopGap = 8.dp,
-        bottomNavClearance = 28.dp
+        defaultHeaderHeight = 72.dp,
+        extraTopGap = 12.dp,
+        bottomNavClearance = 32.dp
     )
 
     Box(
@@ -706,7 +742,9 @@ fun BudgetDetailsScreen(
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (isDark) Color(0xFF151C2F) else Color(0xFFF6F7FE),
-                            border = BorderStroke(1.dp, cardBorderColor),
+                            border = BentoCardDefaults.borderStroke(isDark),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -942,14 +980,13 @@ fun BudgetDetailsScreen(
                                         } else {
                                             Color(0xFFF8F9FE)
                                         },
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isSelectedPeriod) {
-                                                DetailsRoyalIndigo.copy(alpha = 0.55f)
-                                            } else {
-                                                cardBorderColor
-                                            }
-                                        ),
+                                        border = if (isSelectedPeriod) {
+                                            BorderStroke(1.dp, DetailsRoyalIndigo.copy(alpha = 0.55f))
+                                        } else {
+                                            BentoCardDefaults.borderStroke(isDark)
+                                        },
+                                        shadowElevation = 0.dp,
+                                        tonalElevation = 0.dp,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
@@ -1093,18 +1130,20 @@ fun BudgetDetailsScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        if (subcategoryBreakdown.isEmpty()) {
+                        if (periodTransactions.isEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = AppStrings.t("no_recorded_spending", language),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
-                        } else {
+                        } else if (subcategoryBreakdown.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            Spacer(modifier = Modifier.height(10.dp))
                             val accentColor = remember(colorHex) {
                                 try {
                                     Color(android.graphics.Color.parseColor(colorHex))
@@ -1276,47 +1315,59 @@ fun BudgetDetailsScreen(
 
                                 Spacer(modifier = Modifier.width(12.dp))
 
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = tx.title.ifBlank { tx.category },
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = buildString {
-                                            append(tx.category)
-                                            if (tx.subcategory.isNotBlank()) {
-                                                append(" • ")
-                                                append(tx.subcategory)
-                                            }
-                                        },
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                val categoryMeta = buildString {
+                                    append(tx.category)
+                                    if (extendedSettings.enableSubcategories && tx.subcategory.isNotBlank()) {
+                                        append(" • ")
+                                        append(tx.subcategory)
+                                    }
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = tx.title.ifBlank { tx.category },
+                                            fontSize = 14.5.sp,
+                                            lineHeight = 19.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
 
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "- ${CurrencyFormatter.format(tx.amount, currencySymbol, language = language)}",
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = ExpenseRed
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = accountName,
-                                        fontSize = 11.5.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        Spacer(modifier = Modifier.width(10.dp))
+
+                                        Text(
+                                            text = "- ${CurrencyFormatter.format(tx.amount, currencySymbol, language = language)}",
+                                            fontSize = 14.5.sp,
+                                            lineHeight = 19.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = ExpenseRed,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+
+                                    BalancedTwoSlotMetaRow(
+                                        startText = categoryMeta,
+                                        endText = accountName,
+                                        startStyle = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        endStyle = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 11.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        horizontalGap = 8.dp
                                     )
                                 }
                             }
@@ -1344,16 +1395,9 @@ fun BudgetDetailsScreen(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = if (isDark) {
-                            Color.White.copy(alpha = 0.08f)
-                        } else {
-                            Color.White.copy(alpha = 0.72f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.85f)
-                        ),
-                        shadowElevation = 0.dp,
+                        color = BentoCardDefaults.containerColor(isDark),
+                        border = BentoCardDefaults.borderStroke(isDark),
+                        shadowElevation = BentoCardDefaults.DefaultElevation,
                         tonalElevation = 0.dp,
                         modifier = Modifier
                             .size(40.dp)
@@ -1526,6 +1570,7 @@ fun BudgetDetailsScreen(
             currencySymbol = currencySymbol,
             accounts = accounts,
             language = language,
+            enableSubcategories = extendedSettings.enableSubcategories,
             onDismiss = { selectedTransactionForDetails = null },
             onEditTransaction = { targetTx ->
                 selectedTransactionForDetails = null

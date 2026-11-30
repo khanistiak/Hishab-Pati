@@ -180,6 +180,7 @@ fun CategoriesScreen(
     val subcategories by viewModel.subcategories.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBangla = language == AppLanguage.BANGLA
 
@@ -224,6 +225,7 @@ fun CategoriesScreen(
             language = language,
             isDark = isDark,
             allSubcategories = subcategories,
+            enableSubcategories = extendedSettings.enableSubcategories,
             scrollState = editScrollState,
             onBack = {
                 isEditOrAddMode = false
@@ -291,6 +293,7 @@ fun CategoriesScreen(
         var localList by remember(selectedTab) { mutableStateOf(activeList) }
         var expectedOrderIds by remember(selectedTab) { mutableStateOf<List<String>?>(null) }
         val haptic = LocalHapticFeedback.current
+        val hapticsEnabled = com.example.ui.util.LocalHapticsEnabled.current
 
         val dragDropState = rememberDragDropListState(
             lazyListState = lazyListState,
@@ -301,7 +304,9 @@ fun CategoriesScreen(
                     val item = list.removeAt(fromIndex)
                     list.add(toIndex, item)
                     localList = list
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (hapticsEnabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                 }
             },
             onDragEnd = {
@@ -322,7 +327,8 @@ fun CategoriesScreen(
         LaunchedEffect(activeList) {
             if (!dragDropState.isDragging) {
                 val pendingIds = expectedOrderIds
-                if (pendingIds == null || activeList.map { it.id } == pendingIds) {
+                val activeIds = activeList.map { it.id }
+                if (pendingIds == null || activeIds == pendingIds || activeIds.toSet() != pendingIds.toSet()) {
                     expectedOrderIds = null
                     localList = activeList
                 }
@@ -930,6 +936,7 @@ private fun CategoryListItemRow(
         Spacer(modifier = Modifier.width(8.dp))
 
         // Right-aligned Six-Dot Drag Handle (⠿)
+        val hapticsEnabled = com.example.ui.util.LocalHapticsEnabled.current
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = if (isBeingDragged) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent,
@@ -942,7 +949,9 @@ private fun CategoryListItemRow(
                     listSize = listSize,
                     state = dragDropState,
                     onLongPressFeedback = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (hapticsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
                     }
                 )
         ) {
@@ -995,6 +1004,7 @@ fun AddEditCategoryPanel(
     onAddSubcategory: (categoryId: String, name: String) -> Unit,
     onDeleteSubcategory: (subId: String) -> Unit,
     onDeleteCategory: ((String) -> Unit)? = null,
+    enableSubcategories: Boolean = true,
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState()
 ) {
     BackHandler(onBack = onBack)
@@ -1093,7 +1103,9 @@ fun AddEditCategoryPanel(
                 Button(
                     onClick = {
                         if (name.isNotBlank()) {
-                            val allSubsToSave = if (categoryToEdit == null) {
+                            val allSubsToSave = if (!enableSubcategories) {
+                                emptyList()
+                            } else if (categoryToEdit == null) {
                                 if (newSubcategoryInput.isNotBlank()) {
                                     pendingSubcategories + newSubcategoryInput.trim()
                                 } else {
@@ -1537,7 +1549,9 @@ fun AddEditCategoryPanel(
                 ) {
                     previewColors.forEach { hex ->
                         val isSelected = selectedColor.equals(hex, ignoreCase = true)
-                        val col = Color(android.graphics.Color.parseColor(hex))
+                        val col = runCatching {
+                            Color(android.graphics.Color.parseColor(hex))
+                        }.getOrElse { MaterialTheme.colorScheme.primary }
 
                         Box(
                             modifier = Modifier
@@ -1648,6 +1662,7 @@ fun AddEditCategoryPanel(
             }
 
             // Subcategories Management Section (both New Category and Edit Category)
+            if (enableSubcategories) {
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
@@ -1834,6 +1849,7 @@ fun AddEditCategoryPanel(
                     }
                 }
             }
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
             }
@@ -1970,7 +1986,9 @@ fun AddEditCategoryPanel(
                     ) {
                         items(COLOR_PALETTE_30) { hex ->
                             val isSelected = selectedColor.equals(hex, ignoreCase = true)
-                            val col = Color(android.graphics.Color.parseColor(hex))
+                            val col = runCatching {
+                                Color(android.graphics.Color.parseColor(hex))
+                            }.getOrElse { MaterialTheme.colorScheme.primary }
 
                             Box(
                                 modifier = Modifier

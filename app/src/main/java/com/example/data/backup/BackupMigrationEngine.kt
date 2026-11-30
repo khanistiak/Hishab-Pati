@@ -534,7 +534,7 @@ object BackupMigrationEngine {
                 minPayment = parseSafeDouble(w, listOf("minPayment", "minimumPayment"), 0.0, "account[$id].minPayment"),
                 notes = w.optString("notes", w.optString("description", w.optString("memo", ""))),
                 includeInTotal = w.optBoolean("includeInTotal", true),
-                updatedAt = w.optLong("updatedAt", System.currentTimeMillis())
+                updatedAt = parseOptionalTimestampMillis(w, listOf("updatedAt", "createdAt", "date")) ?: System.currentTimeMillis()
             )
             accounts.add(acc)
             migratedCount++
@@ -784,75 +784,187 @@ object BackupMigrationEngine {
         val catNameToId = mutableMapOf<String, String>()
         val subIdToName = mutableMapOf<String, String>()
         val seenCatIds = mutableSetOf<String>()
-        val seenCatNames = mutableSetOf<String>()
+        val seenCatTypedNames = mutableSetOf<String>()
         val seenSubIds = mutableSetOf<String>()
         val seenSubKeys = mutableSetOf<String>()
+        val tabCounters = mutableMapOf(0 to 0, 1 to 0, 2 to 0)
+        val parentSubCounters = mutableMapOf<String, Int>()
         var skippedDuplicates = 0
 
-        // Seed lookup with default categories
+        // Build default category lookups ONLY for ID/name resolution and missing-field fallbacks
         val (defaultCats, defaultSubs) = InitialData.getDefaultCategories()
+        val defaultCatById = mutableMapOf<String, CategoryEntity>()
+        val defaultCatByTypedName = mutableMapOf<String, CategoryEntity>()
         defaultCats.forEach { dc ->
             catIdToName[dc.id] = dc.name
             catNameToId[dc.name.lowercase(Locale.US)] = dc.id
+            defaultCatById[dc.id] = dc
+            val tag = when {
+                dc.isTransfer -> "T"
+                dc.isIncome -> "I"
+                else -> "E"
+            }
+            defaultCatByTypedName["$tag::${dc.name.lowercase(Locale.US)}"] = dc
         }
         defaultSubs.forEach { ds ->
             subIdToName[ds.id] = ds.name
         }
 
+        // Parse optional explicit per-tab category order lists from settings.categoryOrder or root.categoryOrder
+        val explicitOrderRankById = mutableMapOf<String, Int>()
+        val categoryOrderObj = root.optJSONObject("settings")?.optJSONObject("categoryOrder")
+            ?: root.optJSONObject("categoryOrder")
+        if (categoryOrderObj != null) {
+            fun registerOrderArray(arr: JSONArray?, baseOffset: Int) {
+                if (arr == null) return
+                for (idx in 0 until arr.length()) {
+                    val catId = arr.optString(idx, "").trim()
+                    if (catId.isNotEmpty() && !catId.equals("null", ignoreCase = true) && !explicitOrderRankById.containsKey(catId)) {
+                        explicitOrderRankById[catId] = baseOffset + idx
+                    }
+                }
+            }
+            registerOrderArray(categoryOrderObj.optJSONArray("expense") ?: categoryOrderObj.optJSONArray("0"), 0)
+            registerOrderArray(categoryOrderObj.optJSONArray("income") ?: categoryOrderObj.optJSONArray("1"), 1000)
+            registerOrderArray(categoryOrderObj.optJSONArray("transfer") ?: categoryOrderObj.optJSONArray("2"), 2000)
+        }
+
+        // Parse optional explicit per-category subcategory order lists
+        val explicitSubOrderRank = mutableMapOf<String, Map<String, Int>>()
+        val subOrderObj = root.optJSONObject("settings")?.optJSONObject("subcategoryOrder")
+            ?: root.optJSONObject("subcategoryOrder")
+        if (subOrderObj != null) {
+            val keys = subOrderObj.keys()
+            while (keys.hasNext()) {
+                val parentId = keys.next()
+                val arr = subOrderObj.optJSONArray(parentId) ?: continue
+                val rankMap = mutableMapOf<String, Int>()
+                for (idx in 0 until arr.length()) {
+                    val subId = arr.optString(idx, "").trim()
+                    if (subId.isNotEmpty() && !subId.equals("null", ignoreCase = true)) {
+                        rankMap[subId] = idx
+                    }
+                }
+                if (rankMap.isNotEmpty()) {
+                    explicitSubOrderRank[parentId] = rankMap
+                }
+            }
+        }
+
+        val incomeArrRef = root.optJSONArray("incomeCategories")
+        val transferArrRef = root.optJSONArray("transferCategories")
         val rawCatArrays = listOfNotNull(
             root.optJSONArray("categories"),
             root.optJSONArray("expenseCategories"),
-            root.optJSONArray("incomeCategories"),
+            incomeArrRef,
+            transferArrRef,
             root.optJSONArray("categoryList")
         )
 
         for (arr in rawCatArrays) {
-            val isIncomeArray = arr === root.optJSONArray("incomeCategories")
+            val isIncomeArray = arr === incomeArrRef
+            val isTransferArray = arr === transferArrRef
             for (i in 0 until arr.length()) {
                 val c = arr.optJSONObject(i) ?: continue
-                val rawName = c.optString("name", c.optString("title", c.optString("categoryName", ""))).trim()
-                val rawId = c.optString("id", c.optString("categoryId", "")).trim()
-                if (rawName.isBlank()) continue
+                val rawName = optNonBlankString(c, "name", "title", "categoryName") ?: continue
+                val rawId = optNonBlankString(c, "id", "categoryId") ?: ""
 
-                val id = rawId.ifBlank { "cat_${rawName.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_")}" }
+                val isTransfer = when {
+                    c.has("isTransfer") && !c.isNull("isTransfer") -> c.optBoolean("isTransfer", false)
+                    c.has("type") && !c.isNull("type") -> c.optString("type", "").equals("TRANSFER", ignoreCase = true)
+                    isTransferArray -> true
+                    else -> rawName.equals("Internal Transfer", ignoreCase = true) || rawName.equals("Transfer", ignoreCase = true)
+                }
+                val isIncome = if (isTransfer) {
+                    false
+                } else {
+                    when {
+                        c.has("isIncome") && !c.isNull("isIncome") -> c.optBoolean("isIncome", false)
+                        c.has("type") && !c.isNull("type") -> c.optString("type", "").equals("INCOME", ignoreCase = true)
+                        else -> isIncomeArray
+                    }
+                }
+
+                val tabIndex = when {
+                    isTransfer -> 2
+                    isIncome -> 1
+                    else -> 0
+                }
+                val typeTag = when (tabIndex) {
+                    2 -> "T"
+                    1 -> "I"
+                    else -> "E"
+                }
+
+                val normNameKey = rawName.lowercase(Locale.US)
+                val typedNameKey = "$typeTag::$normNameKey"
+                val id = rawId.ifBlank {
+                    val slug = normNameKey.replace(Regex("[^a-z0-9]+"), "_").trim('_')
+                    val baseId = "cat_${slug.ifBlank { "custom_$i" }}"
+                    if (seenCatIds.contains(baseId)) "${baseId}_${typeTag.lowercase(Locale.US)}" else baseId
+                }
                 catIdToName[id] = rawName
                 if (rawId.isNotBlank()) catIdToName[rawId] = rawName
 
-                val normNameKey = rawName.lowercase(Locale.US)
-                if (!seenCatIds.add(id) || !seenCatNames.add(normNameKey)) {
-                    val existingId = catNameToId[normNameKey] ?: id
+                if (!seenCatIds.add(id) || !seenCatTypedNames.add(typedNameKey)) {
+                    val existingId = categories.firstOrNull {
+                        it.id == id || (it.isIncome == isIncome && it.isTransfer == isTransfer && it.name.equals(rawName, ignoreCase = true))
+                    }?.id ?: catNameToId[normNameKey] ?: id
                     catIdToName[id] = rawName
-                    extractNestedSubcategories(c, existingId, subcategories, subIdToName, seenSubIds, seenSubKeys)
+                    extractNestedSubcategories(c, existingId, subcategories, subIdToName, seenSubIds, seenSubKeys, explicitSubOrderRank, parentSubCounters)
                     skippedDuplicates++
                     continue
                 }
 
                 catNameToId[normNameKey] = id
-                val isIncome = when {
-                    c.has("isIncome") -> c.optBoolean("isIncome", false)
-                    c.has("type") -> c.optString("type", "").equals("INCOME", ignoreCase = true)
-                    else -> isIncomeArray
+
+                val defaultMatch = defaultCatById[id] ?: defaultCatByTypedName[typedNameKey]
+                val explicitNameBn = optNonBlankString(c, "nameBn", "banglaName")
+                val resolvedNameBn = explicitNameBn ?: defaultMatch?.nameBn ?: ""
+
+                // Always preserve user/backup iconName verbatim; fall back to default only if missing/blank
+                val explicitIcon = optNonBlankString(c, "iconName", "icon", "customIcon", "iconKey")
+                val resolvedIcon = explicitIcon ?: defaultMatch?.iconName ?: "category"
+
+                // Always preserve user/backup colorHex verbatim without remapping custom colors
+                val explicitColor = optNonBlankString(c, "colorHex", "color", "customColor", "tintColor")
+                val fallbackColor = defaultMatch?.colorHex ?: "#4F46E5"
+                val resolvedColor = if (explicitColor != null) {
+                    normalizeExactColorHex(explicitColor, fallbackColor)
+                } else {
+                    fallbackColor
                 }
-                val isTransfer = c.optBoolean(
-                    "isTransfer",
-                    rawName.equals("Internal Transfer", ignoreCase = true) || rawName.equals("Transfer", ignoreCase = true)
-                )
+
+                val baseOffset = when (tabIndex) {
+                    1 -> 1000
+                    2 -> 2000
+                    else -> 0
+                }
+                val tabPos = tabCounters[tabIndex] ?: 0
+                tabCounters[tabIndex] = tabPos + 1
+                val explicitSortOrder = optSafeInt(c, "sortOrder", "orderIndex", "displayOrder", "order")
+                val rankOrder = explicitOrderRankById[id]
+                val resolvedSortOrder = when {
+                    explicitSortOrder != null && (explicitSortOrder != 0 || rankOrder == null) -> explicitSortOrder
+                    rankOrder != null -> rankOrder
+                    else -> baseOffset + tabPos
+                }
 
                 categories.add(
                     CategoryEntity(
                         id = id,
                         name = rawName,
-                        nameBn = c.optString("nameBn", ""),
+                        nameBn = resolvedNameBn,
                         isIncome = isIncome,
                         isTransfer = isTransfer,
-                        isActive = c.optBoolean("isActive", true),
-                        iconName = c.optString("iconName", c.optString("icon", "category")).ifBlank { "category" },
-                        colorHex = normalizeColorHex(c.optString("colorHex", c.optString("color", "#4F46E5")), "#4F46E5"),
-                        sortOrder = c.optInt("sortOrder", categories.size)
+                        isActive = if (c.has("isActive") && !c.isNull("isActive")) c.optBoolean("isActive", true) else true,
+                        iconName = resolvedIcon,
+                        colorHex = resolvedColor,
+                        sortOrder = resolvedSortOrder
                     )
                 )
 
-                extractNestedSubcategories(c, id, subcategories, subIdToName, seenSubIds, seenSubKeys)
+                extractNestedSubcategories(c, id, subcategories, subIdToName, seenSubIds, seenSubKeys, explicitSubOrderRank, parentSubCounters)
             }
         }
 
@@ -860,15 +972,20 @@ object BackupMigrationEngine {
         if (subArr != null) {
             for (i in 0 until subArr.length()) {
                 val s = subArr.optJSONObject(i) ?: continue
-                val rawName = s.optString("name", s.optString("subcategoryName", "")).trim()
-                val rawId = s.optString("id", s.optString("subcategoryId", "")).trim()
-                val rawCatId = s.optString("categoryId", s.optString("parentId", "")).trim()
-                if (rawName.isBlank()) continue
+                val rawName = optNonBlankString(s, "name", "subcategoryName", "title") ?: continue
+                val rawId = optNonBlankString(s, "id", "subcategoryId") ?: ""
+                val rawCatId = optNonBlankString(s, "categoryId", "parentId") ?: ""
 
-                val resolvedCatName = catIdToName[rawCatId] ?: rawCatId
-                val resolvedCatId = catNameToId[resolvedCatName.lowercase(Locale.US)]
-                    ?: rawCatId.ifBlank { "cat_misc" }
+                val resolvedCatId = when {
+                    rawCatId.isNotBlank() && seenCatIds.contains(rawCatId) -> rawCatId
+                    else -> {
+                        val resolvedCatName = catIdToName[rawCatId] ?: rawCatId
+                        catNameToId[resolvedCatName.lowercase(Locale.US)]
+                            ?: rawCatId.ifBlank { "cat_misc" }
+                    }
+                }
 
+                val nextSubIdx = parentSubCounters[resolvedCatId] ?: 0
                 val id = rawId.ifBlank { "${resolvedCatId}_sub_${subcategories.size}" }
                 subIdToName[id] = rawName
                 if (rawId.isNotBlank()) subIdToName[rawId] = rawName
@@ -878,14 +995,23 @@ object BackupMigrationEngine {
                     skippedDuplicates++
                     continue
                 }
+                parentSubCounters[resolvedCatId] = nextSubIdx + 1
+
+                val rawExplicitSubSort = optSafeInt(s, "sortOrder", "orderIndex", "displayOrder", "order")
+                val rankSubSort = explicitSubOrderRank[resolvedCatId]?.get(id)
+                val explicitSubSort = when {
+                    rawExplicitSubSort != null && (rawExplicitSubSort != 0 || rankSubSort == null) -> rawExplicitSubSort
+                    rankSubSort != null -> rankSubSort
+                    else -> nextSubIdx
+                }
 
                 subcategories.add(
                     SubcategoryEntity(
                         id = id,
                         categoryId = resolvedCatId,
                         name = rawName,
-                        nameBn = s.optString("nameBn", ""),
-                        sortOrder = s.optInt("sortOrder", i)
+                        nameBn = optNonBlankString(s, "nameBn", "banglaName") ?: "",
+                        sortOrder = explicitSubSort
                     )
                 )
             }
@@ -900,26 +1026,36 @@ object BackupMigrationEngine {
         subcategories: MutableList<SubcategoryEntity>,
         subIdToName: MutableMap<String, String>,
         seenSubIds: MutableSet<String>,
-        seenSubKeys: MutableSet<String>
+        seenSubKeys: MutableSet<String>,
+        explicitSubOrderRank: Map<String, Map<String, Int>> = emptyMap(),
+        parentSubCounters: MutableMap<String, Int> = mutableMapOf()
     ) {
         val nested = catObj.optJSONArray("subcategories") ?: catObj.optJSONArray("children") ?: return
         for (j in 0 until nested.length()) {
             val item = nested.opt(j)
             when (item) {
                 is JSONObject -> {
-                    val sName = item.optString("name", item.optString("title", "")).trim()
-                    if (sName.isBlank()) continue
-                    val sId = item.optString("id", "${parentCategoryId}_sub_$j").trim()
+                    val sName = optNonBlankString(item, "name", "title", "subcategoryName") ?: continue
+                    val sId = optNonBlankString(item, "id", "subcategoryId") ?: "${parentCategoryId}_sub_$j"
                     subIdToName[sId] = sName
                     val subKey = "${parentCategoryId.lowercase(Locale.US)}::${sName.lowercase(Locale.US)}"
                     if (seenSubIds.add(sId) && seenSubKeys.add(subKey)) {
+                        val nextIdx = parentSubCounters[parentCategoryId] ?: 0
+                        parentSubCounters[parentCategoryId] = nextIdx + 1
+                        val rawNestedSubSort = optSafeInt(item, "sortOrder", "orderIndex", "displayOrder", "order")
+                        val rankNestedSubSort = explicitSubOrderRank[parentCategoryId]?.get(sId)
+                        val resolvedSort = when {
+                            rawNestedSubSort != null && (rawNestedSubSort != 0 || rankNestedSubSort == null) -> rawNestedSubSort
+                            rankNestedSubSort != null -> rankNestedSubSort
+                            else -> nextIdx
+                        }
                         subcategories.add(
                             SubcategoryEntity(
                                 id = sId,
                                 categoryId = parentCategoryId,
                                 name = sName,
-                                nameBn = item.optString("nameBn", ""),
-                                sortOrder = item.optInt("sortOrder", j)
+                                nameBn = optNonBlankString(item, "nameBn", "banglaName") ?: "",
+                                sortOrder = resolvedSort
                             )
                         )
                     }
@@ -931,12 +1067,14 @@ object BackupMigrationEngine {
                     subIdToName[sId] = sName
                     val subKey = "${parentCategoryId.lowercase(Locale.US)}::${sName.lowercase(Locale.US)}"
                     if (seenSubIds.add(sId) && seenSubKeys.add(subKey)) {
+                        val nextIdx = parentSubCounters[parentCategoryId] ?: 0
+                        parentSubCounters[parentCategoryId] = nextIdx + 1
                         subcategories.add(
                             SubcategoryEntity(
                                 id = sId,
                                 categoryId = parentCategoryId,
                                 name = sName,
-                                sortOrder = j
+                                sortOrder = nextIdx
                             )
                         )
                     }
@@ -1230,24 +1368,35 @@ object BackupMigrationEngine {
             val debtId = t.optString("debtId", t.optString("loanId", "")).trim().takeIf { it.isNotBlank() }
             val excludeFromBudgets = t.optBoolean("excludeFromBudgets", false)
             val assignedBudgetIds = t.optString("assignedBudgetIds", "").trim()
-            val txCreatedAt = t.optLong("createdAt", item.timestamp).takeIf { it > 0L } ?: item.timestamp
-            val txUpdatedAt = t.optLong("updatedAt", item.timestamp).takeIf { it > 0L } ?: item.timestamp
+            val txCreatedAt = parseOptionalTimestampMillis(t, listOf("createdAt")) ?: item.timestamp
+            val txUpdatedAt = parseOptionalTimestampMillis(t, listOf("updatedAt")) ?: item.timestamp
 
-            // Ensure category and subcategory exist in normalized entities
+            // Ensure category and subcategory exist in normalized entities without disturbing custom sort bands
             val normCatKey = finalCategory.lowercase(Locale.US)
             if (finalCategory.isNotBlank() && !catNameSet.contains(normCatKey)) {
-                val newCatId = "cat_${normCatKey.replace(Regex("[^a-z0-9]+"), "_")}"
+                val isIncCat = txType == TransactionType.INCOME
+                val isTrfCat = txType == TransactionType.TRANSFER || txType == TransactionType.CC_PAYMENT
+                val baseOffset = when {
+                    isTrfCat -> 2000
+                    isIncCat -> 1000
+                    else -> 0
+                }
+                val sameTabMax = categories
+                    .filter { it.isIncome == isIncCat && it.isTransfer == isTrfCat }
+                    .maxOfOrNull { it.sortOrder }
+                val nextSortOrder = if (sameTabMax != null) maxOf(baseOffset, sameTabMax + 1) else baseOffset
+                val newCatId = "cat_${normCatKey.replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "custom_${categories.size}" }}"
                 catNameSet.add(normCatKey)
                 catNameToId[normCatKey] = newCatId
                 categories.add(
                     CategoryEntity(
                         id = newCatId,
                         name = finalCategory,
-                        isIncome = txType == TransactionType.INCOME,
-                        isTransfer = txType == TransactionType.TRANSFER || txType == TransactionType.CC_PAYMENT,
+                        isIncome = isIncCat,
+                        isTransfer = isTrfCat,
                         iconName = "category",
-                        colorHex = if (txType == TransactionType.INCOME) "#10B981" else "#64748B",
-                        sortOrder = categories.size
+                        colorHex = if (isIncCat) "#10B981" else "#64748B",
+                        sortOrder = nextSortOrder
                     )
                 )
             }
@@ -1257,12 +1406,15 @@ object BackupMigrationEngine {
                 val subKey = "${parentCatId.lowercase(Locale.US)}::${item.subcategory.lowercase(Locale.US)}"
                 if (!subKeySet.contains(subKey)) {
                     subKeySet.add(subKey)
+                    val nextParentSubOrder = subcategories
+                        .filter { it.categoryId == parentCatId }
+                        .maxOfOrNull { it.sortOrder + 1 } ?: 0
                     subcategories.add(
                         SubcategoryEntity(
                             id = "${parentCatId}_sub_${subcategories.size}",
                             categoryId = parentCatId,
                             name = item.subcategory,
-                            sortOrder = subcategories.size
+                            sortOrder = nextParentSubOrder
                         )
                     )
                 }
@@ -1372,15 +1524,22 @@ object BackupMigrationEngine {
             val rawType = t.optString("type", "EXPENSE")
             val type = try { mapTransactionType(rawType, cat, "", null) } catch (_: Exception) { TransactionType.EXPENSE }
 
+            val templateTimestamp = parseOptionalTimestampMillis(
+                t,
+                listOf("timestamp", "transactionDate", "date", "dateTime", "createdAt", "time")
+            ) ?: System.currentTimeMillis()
+            val templateId = optNonBlankString(t, "id") ?: "tpl_${templateTimestamp}_$i"
             list.add(
                 TransactionEntity(
-                    id = "tpl_${System.currentTimeMillis()}_$i",
+                    id = templateId,
                     type = type,
                     amount = amount,
                     title = title,
                     category = cat,
                     accountId = accId,
-                    timestamp = System.currentTimeMillis(),
+                    timestamp = templateTimestamp,
+                    createdAt = parseOptionalTimestampMillis(t, listOf("createdAt")) ?: templateTimestamp,
+                    updatedAt = parseOptionalTimestampMillis(t, listOf("updatedAt")) ?: templateTimestamp,
                     isRecurring = true,
                     notes = "[Template]"
                 )
@@ -1423,9 +1582,9 @@ object BackupMigrationEngine {
             val isOverall = b.optBoolean("isOverall", resolvedCatName.equals("Overall", ignoreCase = true))
             val subcategoryName = b.optString("subcategoryName", "")
             val name = b.optString("name", "")
-            val iconName = b.optString("iconName", "")
-            val rawColorHex = b.optString("colorHex", "").trim()
-            val colorHex = if (rawColorHex.isBlank()) "" else normalizeColorHex(rawColorHex, "#4F46E5")
+            val iconName = optNonBlankString(b, "iconName", "icon") ?: ""
+            val rawColorHex = optNonBlankString(b, "colorHex", "color") ?: ""
+            val colorHex = if (rawColorHex.isBlank()) "" else normalizeExactColorHex(rawColorHex, "#4F46E5")
             val alertPercentage = b.optInt("alertPercentage", 80)
             val isManual = b.optBoolean("isManual", false)
             val recurrence = b.optString("recurrence", "MONTHLY").ifBlank { "MONTHLY" }
@@ -1533,11 +1692,11 @@ object BackupMigrationEngine {
                     notes = d.optString("notes", d.optString("description", "")),
                     isSettled = isSettled,
                     accountId = resolvedAcc,
-                    createdAt = d.optLong("createdAt", System.currentTimeMillis()),
+                    createdAt = parseOptionalTimestampMillis(d, listOf("createdAt", "createdDateStr", "date")) ?: System.currentTimeMillis(),
                     createdDateStr = d.optString("createdDateStr", ""),
                     reason = d.optString("reason", d.optString("notes", "")),
                     colorHex = normalizeColorHex(d.optString("colorHex", "#4F46E5"), "#4F46E5"),
-                    tentativeCloseDate = if (d.has("tentativeCloseDate") && !d.isNull("tentativeCloseDate")) d.optLong("tentativeCloseDate") else null,
+                    tentativeCloseDate = parseOptionalTimestampMillis(d, listOf("tentativeCloseDate", "tentativeCloseDateStr")),
                     tentativeCloseDateStr = d.optString("tentativeCloseDateStr", ""),
                     tags = tags,
                     includeInBalance = d.optBoolean("includeInBalance", true),
@@ -1587,9 +1746,9 @@ object BackupMigrationEngine {
                     savedAmount = savedAmount,
                     themeColorHex = normalizeColorHex(g.optString("themeColorHex", "#4F46E5"), "#4F46E5"),
                     iconName = g.optString("iconName", "savings"),
-                    targetDeadline = if (g.has("targetDeadline") && !g.isNull("targetDeadline")) g.optLong("targetDeadline") else null,
+                    targetDeadline = parseOptionalTimestampMillis(g, listOf("targetDeadline", "targetDeadlineStr")),
                     targetDeadlineStr = g.optString("targetDeadlineStr", ""),
-                    createdAt = g.optLong("createdAt", System.currentTimeMillis()),
+                    createdAt = parseOptionalTimestampMillis(g, listOf("createdAt", "date")) ?: System.currentTimeMillis(),
                     isCompleted = g.optBoolean("isCompleted", savedAmount >= targetAmount && targetAmount > 0)
                 )
             )
@@ -1641,17 +1800,28 @@ object BackupMigrationEngine {
     private fun parseSettings(s: JSONObject?, fallbackCurrency: String): AppSettingsEntity? {
         if (s == null) return null
         val defaults = AppSettingsEntity()
+        val rawAvatarColor = optNonBlankString(s, "profileAvatarColorHex")
         return defaults.copy(
-            userName = s.optString("userName", defaults.userName),
-            country = s.optString("country", defaults.country),
-            currencyCode = s.optString("currencyCode", fallbackCurrency.ifBlank { defaults.currencyCode }),
-            currencySymbol = s.optString("currencySymbol", defaults.currencySymbol),
+            userName = optNonBlankString(s, "userName") ?: defaults.userName,
+            country = optNonBlankString(s, "country") ?: defaults.country,
+            currencyCode = optNonBlankString(s, "currencyCode") ?: fallbackCurrency.ifBlank { defaults.currencyCode },
+            currencySymbol = optNonBlankString(s, "currencySymbol") ?: defaults.currencySymbol,
+            secondaryCurrencyCode = optNonBlankString(s, "secondaryCurrencyCode") ?: defaults.secondaryCurrencyCode,
+            secondaryCurrencySymbol = optNonBlankString(s, "secondaryCurrencySymbol") ?: defaults.secondaryCurrencySymbol,
+            profileAvatarType = optNonBlankString(s, "profileAvatarType") ?: defaults.profileAvatarType,
+            profileAvatarColorHex = if (rawAvatarColor != null) normalizeExactColorHex(rawAvatarColor, defaults.profileAvatarColorHex) else defaults.profileAvatarColorHex,
+            profileAvatarSymbol = optNonBlankString(s, "profileAvatarSymbol") ?: defaults.profileAvatarSymbol,
+            profilePhotoUri = if (s.has("profilePhotoUri") && !s.isNull("profilePhotoUri")) s.optString("profilePhotoUri", "").trim() else defaults.profilePhotoUri,
             language = try { AppLanguage.valueOf(s.optString("language")) } catch (_: Exception) { defaults.language },
             // Ignore legacy theme/accent/background fields from backup files so restore preserves the active design system
             themeMode = defaults.themeMode,
             themeColor = defaults.themeColor,
             backgroundTexture = defaults.backgroundTexture,
-            appLockEnabled = s.optBoolean("appLockEnabled", defaults.appLockEnabled),
+            appLockEnabled = if (s.has("appLockEnabled") && !s.isNull("appLockEnabled")) {
+                s.optBoolean("appLockEnabled", defaults.appLockEnabled)
+            } else {
+                s.optBoolean("useScreenLock", defaults.appLockEnabled)
+            },
             screenshotProtectionEnabled = s.optBoolean("screenshotProtectionEnabled", defaults.screenshotProtectionEnabled),
             notificationsEnabled = s.optBoolean("notificationsEnabled", defaults.notificationsEnabled)
         )
@@ -1816,8 +1986,70 @@ object BackupMigrationEngine {
         return default
     }
 
+    private fun parseOptionalTimestampMillis(obj: JSONObject, keys: List<String>): Long? {
+        val formats = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm",
+            "yyyy-MM-dd",
+            "yyyy/MM/dd",
+            "dd/MM/yyyy",
+            "MMM dd, yyyy",
+            "MMMM dd, yyyy"
+        )
+        for (k in keys) {
+            if (!obj.has(k) || obj.isNull(k)) continue
+            val v = obj.opt(k)
+            when (v) {
+                is Number -> {
+                    val num = v.toLong()
+                    if (num > 0L) {
+                        return if (num in 100_000_000L..99_999_999_999L) num * 1000L else num
+                    }
+                }
+                is String -> {
+                    val str = v.trim()
+                    if (str.isEmpty() || str.equals("null", ignoreCase = true)) continue
+                    val parsedNum = str.toLongOrNull() ?: str.toDoubleOrNull()?.takeIf { it.isFinite() }?.toLong()
+                    if (parsedNum != null && parsedNum > 0L) {
+                        return if (parsedNum in 100_000_000L..99_999_999_999L) parsedNum * 1000L else parsedNum
+                    }
+                    for (pattern in formats) {
+                        val parsedDate = runCatching {
+                            val sdf = SimpleDateFormat(pattern, Locale.US)
+                            if (pattern.endsWith("'Z'")) {
+                                sdf.timeZone = TimeZone.getTimeZone("UTC")
+                            }
+                            sdf.parse(str)
+                        }.getOrNull()
+                        if (parsedDate != null && parsedDate.time > 0L) return parsedDate.time
+                    }
+                }
+            }
+        }
+        return null
+    }
+
     private fun parseTimestampMillis(obj: JSONObject, fallbackIndex: Int): Long {
-        val keys = listOf("timestamp", "date", "dateTime", "createdAt", "time")
+        val keys = listOf("timestamp", "transactionDate", "date", "dateTime", "createdAt", "time")
+        var hadUnparseableNonEmptyString: String? = null
+        val formats = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm",
+            "yyyy-MM-dd",
+            "yyyy/MM/dd"
+        )
         for (k in keys) {
             if (!obj.has(k) || obj.isNull(k)) continue
             val v = obj.opt(k)
@@ -1829,20 +2061,11 @@ object BackupMigrationEngine {
                 }
                 is String -> {
                     val str = v.trim()
-                    if (str.isEmpty()) continue
-                    str.toLongOrNull()?.let { num ->
-                        if (num > 0L) {
-                            return if (num in 100_000_000L..99_999_999_999L) num * 1000L else num
-                        }
+                    if (str.isEmpty() || str.equals("null", ignoreCase = true)) continue
+                    val parsedNum = str.toLongOrNull() ?: str.toDoubleOrNull()?.takeIf { it.isFinite() }?.toLong()
+                    if (parsedNum != null && parsedNum > 0L) {
+                        return if (parsedNum in 100_000_000L..99_999_999_999L) parsedNum * 1000L else parsedNum
                     }
-                    val formats = listOf(
-                        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-                        "yyyy-MM-dd'T'HH:mm:ss'Z'",
-                        "yyyy-MM-dd'T'HH:mm:ssXXX",
-                        "yyyy-MM-dd'T'HH:mm:ss",
-                        "yyyy-MM-dd HH:mm:ss",
-                        "yyyy-MM-dd"
-                    )
                     for (pattern in formats) {
                         try {
                             val sdf = SimpleDateFormat(pattern, Locale.US)
@@ -1850,19 +2073,24 @@ object BackupMigrationEngine {
                                 sdf.timeZone = TimeZone.getTimeZone("UTC")
                             }
                             val parsedDate = sdf.parse(str)
-                            if (parsedDate != null) return parsedDate.time
+                            if (parsedDate != null && parsedDate.time > 0L) return parsedDate.time
                         } catch (_: Exception) {
                         }
                     }
-                    throw BackupRestoreException(
-                        BackupDiagnosticError(
-                            errorCode = BackupErrorCode.ERR_INVALID_FINANCIAL_DATA,
-                            failedStage = RestoreStage.PROCESSING_TRANSACTIONS,
-                            technicalDetails = "Unparseable date/timestamp string '$str'"
-                        )
-                    )
+                    if (hadUnparseableNonEmptyString == null) {
+                        hadUnparseableNonEmptyString = str
+                    }
                 }
             }
+        }
+        if (hadUnparseableNonEmptyString != null) {
+            throw BackupRestoreException(
+                BackupDiagnosticError(
+                    errorCode = BackupErrorCode.ERR_INVALID_FINANCIAL_DATA,
+                    failedStage = RestoreStage.PROCESSING_TRANSACTIONS,
+                    technicalDetails = "Unparseable date/timestamp string '$hadUnparseableNonEmptyString'"
+                )
+            )
         }
         return System.currentTimeMillis() - fallbackIndex * 1000L
     }
@@ -1885,6 +2113,39 @@ object BackupMigrationEngine {
         "#3B82F6" to "#6366F1",
         "#1D4ED8" to "#4F46E5"
     )
+
+    private fun optNonBlankString(obj: JSONObject, vararg keys: String): String? {
+        for (k in keys) {
+            if (!obj.has(k) || obj.isNull(k)) continue
+            val raw = obj.opt(k) as? String ?: obj.optString(k, "")
+            val trimmed = raw.trim()
+            if (trimmed.isNotEmpty() && !trimmed.equals("null", ignoreCase = true) && !trimmed.equals("undefined", ignoreCase = true)) {
+                return trimmed
+            }
+        }
+        return null
+    }
+
+    private fun optSafeInt(obj: JSONObject, vararg keys: String): Int? {
+        for (k in keys) {
+            if (!obj.has(k) || obj.isNull(k)) continue
+            val raw = obj.opt(k)
+            when (raw) {
+                is Number -> return raw.toInt()
+                is String -> raw.trim().toIntOrNull()?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun normalizeExactColorHex(raw: String, fallback: String): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.matches(Regex("^#[0-9A-Fa-f]{6,8}$")) -> trimmed.uppercase(Locale.US)
+            trimmed.matches(Regex("^[0-9A-Fa-f]{6,8}$")) -> "#${trimmed.uppercase(Locale.US)}"
+            else -> fallback
+        }
+    }
 
     private fun normalizeColorHex(raw: String, fallback: String): String {
         val trimmed = raw.trim()

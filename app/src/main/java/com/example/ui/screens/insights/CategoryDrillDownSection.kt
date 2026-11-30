@@ -84,6 +84,7 @@ fun CategoryDrillDownSection(
     currencySymbol: String,
     language: AppLanguage,
     isIncomeMode: Boolean = false,
+    enableSubcategories: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     var subcategoryForTransactions by remember { mutableStateOf<String?>(null) }
@@ -110,7 +111,7 @@ fun CategoryDrillDownSection(
                 .padding(16.dp)
         ) {
             AnimatedContent(
-                targetState = selectedCategory,
+                targetState = if (enableSubcategories) selectedCategory else null,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "category_drill_down_transition"
             ) { activeCategory ->
@@ -121,7 +122,13 @@ fun CategoryDrillDownSection(
                         currencySymbol = currencySymbol,
                         language = language,
                         isIncomeMode = isIncomeMode,
-                        onCategoryClick = { catName -> onSelectCategory(catName) }
+                        onCategoryClick = { catName ->
+                            if (enableSubcategories) {
+                                onSelectCategory(catName)
+                            } else {
+                                onViewTransactions(catName, null)
+                            }
+                        }
                     )
                 } else {
                     val subcategoryItems = remember(transactions, dateRange, activeCategory, subcategories, isIncomeMode) {

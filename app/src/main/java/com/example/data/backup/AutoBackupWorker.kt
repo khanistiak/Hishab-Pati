@@ -31,7 +31,7 @@ class AutoBackupWorker(
 
         try {
             val db = AppDatabase.getDatabase(applicationContext)
-            val backupManager = JsonBackupManager(db)
+            val backupManager = JsonBackupManager(db, applicationContext)
             val firestoreRepository = FirestoreWalletRepository(applicationContext)
 
             val categorySortTypes = mapOf(

@@ -156,7 +156,9 @@ data class BackupPreview(
     val formatType: BackupFormatType = BackupFormatType.MY_WALLET_CURRENT,
     val detectedDuplicatesCount: Int = 0,
     val requiresMigration: Boolean = false,
-    val diagnosticError: BackupDiagnosticError? = null
+    val diagnosticError: BackupDiagnosticError? = null,
+    val oldestTransactionDate: String? = null,
+    val latestTransactionDate: String? = null
 ) {
     val totalRecordsCount: Int
         get() = accountsCount + transactionsCount + categoriesCount + subcategoriesCount + budgetsCount + debtsCount + savingsGoalsCount

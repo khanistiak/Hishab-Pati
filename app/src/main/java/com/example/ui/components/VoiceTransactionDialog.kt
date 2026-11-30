@@ -105,6 +105,7 @@ fun VoiceTransactionDialog(
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
@@ -113,6 +114,12 @@ fun VoiceTransactionDialog(
 
     val isBangla = settings?.language == AppLanguage.BANGLA
     val currencySymbol = settings?.currencySymbol ?: "৳"
+    val defaultWalletId = remember(accounts, extendedSettings.defaultWalletId) {
+        com.example.data.local.UserSettingsPreferences.resolveDefaultWallet(
+            accounts,
+            extendedSettings.defaultWalletId
+        )?.id ?: accounts.firstOrNull()?.id ?: ""
+    }
 
     val controller = remember {
         VoiceInputController(
@@ -152,12 +159,16 @@ fun VoiceTransactionDialog(
     }
     var draftSubcategory by remember {
         mutableStateOf(
-            vmParsedResult?.let { if (it.hasConfidentCategory) it.subcategoryName else "" } ?: ""
+            if (extendedSettings.enableSubcategories) {
+                vmParsedResult?.let { if (it.hasConfidentCategory) it.subcategoryName else "" } ?: ""
+            } else {
+                ""
+            }
         )
     }
     var draftAccountId by remember {
         mutableStateOf(
-            vmParsedResult?.matchedAccountId ?: accounts.firstOrNull()?.id ?: ""
+            vmParsedResult?.matchedAccountId ?: defaultWalletId
         )
     }
     var reviewValidationError by remember { mutableStateOf<String?>(null) }
@@ -174,11 +185,15 @@ fun VoiceTransactionDialog(
         }
         draftTitle = if (parsed.hasConfidentDescription) parsed.description else ""
         draftCategory = if (parsed.hasConfidentCategory) parsed.categoryName else ""
-        draftSubcategory = if (parsed.hasConfidentCategory) parsed.subcategoryName else ""
+        draftSubcategory = if (extendedSettings.enableSubcategories && parsed.hasConfidentCategory) {
+            parsed.subcategoryName
+        } else {
+            ""
+        }
         if (parsed.hasConfidentAccount && parsed.matchedAccountId != null) {
             draftAccountId = parsed.matchedAccountId
         } else if (draftAccountId.isBlank()) {
-            draftAccountId = accounts.firstOrNull()?.id ?: ""
+            draftAccountId = defaultWalletId
         }
         reviewValidationError = null
     }
@@ -1350,7 +1365,7 @@ fun VoiceTransactionDialog(
                                     selected = isSelected,
                                     onClick = {
                                         draftCategory = cat.name
-                                        draftSubcategory = "General"
+                                        draftSubcategory = if (extendedSettings.enableSubcategories) "General" else ""
                                     },
                                     label = {
                                         Text(
@@ -1420,8 +1435,8 @@ fun VoiceTransactionDialog(
                         amount = amountDouble,
                         type = draftType,
                         categoryName = draftCategory,
-                        subcategoryName = draftSubcategory,
-                        matchedAccountId = draftAccountId.ifBlank { accounts.firstOrNull()?.id },
+                        subcategoryName = if (extendedSettings.enableSubcategories) draftSubcategory else "",
+                        matchedAccountId = draftAccountId.ifBlank { defaultWalletId.ifBlank { accounts.firstOrNull()?.id } },
                         matchedToAccountId = reviewParsed?.matchedToAccountId,
                         description = draftTitle.trim(),
                         hasConfidentAmount = amountDouble > 0.0,
@@ -1487,7 +1502,11 @@ fun VoiceTransactionDialog(
                                 val finalCat = draftCategory.ifBlank {
                                     matchingCategories.firstOrNull()?.name ?: "Other"
                                 }
-                                val finalSub = draftSubcategory.ifBlank { "General" }
+                                val finalSub = if (extendedSettings.enableSubcategories) {
+                                    draftSubcategory.ifBlank { "General" }
+                                } else {
+                                    ""
+                                }
                                 val finalTitle = draftTitle.trim().ifBlank { finalCat }
                                 val toSave = confirmedDraft.copy(
                                     categoryName = finalCat,

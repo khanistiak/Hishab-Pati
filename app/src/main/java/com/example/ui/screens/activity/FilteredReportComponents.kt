@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.example.ui.components.BalancedTwoSlotMetaRow
 import com.example.ui.components.HishabPatiCustomDateRangePickerDialog
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.recordFrostedBackdrop
@@ -591,6 +592,7 @@ fun FilteredCategoryBreakdownCard(
     currencySymbol: String,
     language: AppLanguage,
     isIncomeMode: Boolean = false,
+    enableSubcategories: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val isBn = language == AppLanguage.BANGLA
@@ -695,8 +697,8 @@ fun FilteredCategoryBreakdownCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // 3. Subcategories breakdown (when a category is inspected)
-            if (activeShare != null && activeShare.subcategories.isNotEmpty()) {
+            // 3. Subcategories breakdown (when a category is inspected and subcategories are enabled)
+            if (enableSubcategories && activeShare != null && activeShare.subcategories.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Column(
                     modifier = Modifier
@@ -1003,6 +1005,7 @@ fun ApplyFiltersBottomSheet(
     language: AppLanguage,
     transactions: List<TransactionEntity> = emptyList(),
     categorySortTypes: Map<Int, com.example.data.local.CategorySortType>? = null,
+    startOfWeek: Int = Calendar.SUNDAY,
     onApply: (type: ActivityFilterType, timeRange: String, customDateRange: Pair<Long, Long>?, category: String?, accountId: String?) -> Unit
 ) {
     val isBn = language == AppLanguage.BANGLA
@@ -1016,7 +1019,8 @@ fun ApplyFiltersBottomSheet(
     var tempAccountId by remember { mutableStateOf(currentAccountId) }
     var showCustomDateRangePicker by remember { mutableStateOf(false) }
 
-    val formattedDateRange = remember(tempTimeRange, tempCustomDateRange, language) {
+    val formattedDateRange = remember(tempTimeRange, tempCustomDateRange, language, startOfWeek) {
+        val safeStartOfWeek = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SUNDAY
         when {
             tempCustomDateRange != null -> {
                 val fmt = SimpleDateFormat("MMMM d, yyyy", Locale.US)
@@ -1044,20 +1048,21 @@ fun ApplyFiltersBottomSheet(
             }
             tempTimeRange == "THIS_WEEK" -> {
                 val cal = Calendar.getInstance().apply {
-                    set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
+                    val daysSinceStart = (get(Calendar.DAY_OF_WEEK) - safeStartOfWeek + 7) % 7
+                    add(Calendar.DAY_OF_YEAR, -daysSinceStart)
                 }
                 val sFmt = SimpleDateFormat("MMMM d - ", Locale.US).format(cal.time)
-                cal.add(Calendar.DAY_OF_WEEK, 6)
+                cal.add(Calendar.DAY_OF_YEAR, 6)
                 val eFmt = SimpleDateFormat("MMMM d, yyyy", Locale.US).format(cal.time)
                 DateFormatter.localizeText("$sFmt$eFmt", language)
             }
             tempTimeRange == "PREVIOUS_WEEK" -> {
                 val cal = Calendar.getInstance().apply {
-                    add(Calendar.WEEK_OF_YEAR, -1)
-                    set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
+                    val daysSinceStart = (get(Calendar.DAY_OF_WEEK) - safeStartOfWeek + 7) % 7
+                    add(Calendar.DAY_OF_YEAR, -daysSinceStart - 7)
                 }
                 val sFmt = SimpleDateFormat("MMMM d - ", Locale.US).format(cal.time)
-                cal.add(Calendar.DAY_OF_WEEK, 6)
+                cal.add(Calendar.DAY_OF_YEAR, 6)
                 val eFmt = SimpleDateFormat("MMMM d, yyyy", Locale.US).format(cal.time)
                 DateFormatter.localizeText("$sFmt$eFmt", language)
             }
@@ -1650,6 +1655,7 @@ fun ApplyFiltersBottomSheet(
             initialStartDateMillis = tempCustomDateRange?.first ?: nowMillis,
             initialEndDateMillis = tempCustomDateRange?.second,
             language = language,
+            firstDayOfWeek = startOfWeek,
             onDateRangeSelected = { range, _ ->
                 tempCustomDateRange = range
                 tempTimeRange = "CUSTOM"
@@ -1728,7 +1734,8 @@ fun TransactionRowItem(
     currencySymbol: String,
     language: AppLanguage,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enableSubcategories: Boolean = true
 ) {
     val isBn = language == AppLanguage.BANGLA
     val isExpense = tx.type == TransactionType.EXPENSE || tx.type == TransactionType.LEND
@@ -1763,7 +1770,7 @@ fun TransactionRowItem(
     }
 
     val categorySubcategory = when {
-        tx.subcategory.isNotBlank() -> "${tx.category} • ${tx.subcategory}"
+        enableSubcategories && tx.subcategory.isNotBlank() -> "${tx.category} • ${tx.subcategory}"
         tx.category.isNotBlank() -> tx.category
         isTransfer -> if (isBn) "স্থানান্তর" else "Transfer"
         else -> ""
@@ -1797,52 +1804,55 @@ fun TransactionRowItem(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = tx.title,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (categorySubcategory.isNotBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Text(
-                    text = categorySubcategory,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        fontSize = 12.sp
+                    text = tx.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp,
+                        lineHeight = 19.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Text(
+                    text = amountPrefix + CurrencyFormatter.format(tx.amount, currencySymbol, false, language),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                        lineHeight = 19.sp,
+                        color = amountColor
                     ),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = amountPrefix + CurrencyFormatter.format(tx.amount, currencySymbol, false, language),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = amountColor
+            BalancedTwoSlotMetaRow(
+                startText = categorySubcategory,
+                endText = accountLabel,
+                startStyle = MaterialTheme.typography.bodySmall.copy(
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    fontSize = 12.sp
                 ),
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = accountLabel,
-                style = MaterialTheme.typography.bodySmall.copy(
+                endStyle = MaterialTheme.typography.bodySmall.copy(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                     fontSize = 12.sp
                 ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                horizontalGap = 8.dp
             )
         }
     }
@@ -1929,6 +1939,8 @@ fun FilteredReportContent(
     listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     searchQuery: String = "",
     selectedSubcategoryFilter: String? = null,
+    enableSubcategories: Boolean = true,
+    startOfWeek: Int = Calendar.SUNDAY,
     onExportComplete: (String) -> Unit = {}
 ) {
     val isBn = language == AppLanguage.BANGLA
@@ -2066,7 +2078,8 @@ fun FilteredReportContent(
                     onSelectCategory = onSelectCategory,
                     currencySymbol = currencySymbol,
                     language = language,
-                    isIncomeMode = selectedFilter == ActivityFilterType.INCOME
+                    isIncomeMode = selectedFilter == ActivityFilterType.INCOME,
+                    enableSubcategories = enableSubcategories
                 )
             }
         }
@@ -2274,7 +2287,8 @@ fun FilteredReportContent(
                                     categories = categories,
                                     currencySymbol = currencySymbol,
                                     language = language,
-                                    onClick = { onTxClick(tx) }
+                                    onClick = { onTxClick(tx) },
+                                    enableSubcategories = enableSubcategories
                                 )
                             }
                         }
@@ -2718,6 +2732,7 @@ fun FilteredReportContent(
                 initialStartDateMillis = initialStart,
                 initialEndDateMillis = initialEnd,
                 language = language,
+                firstDayOfWeek = startOfWeek,
                 onDateRangeSelected = { range, formattedLabel ->
                     onSelectCustomDateRange(range, formattedLabel)
                     showCustomDateRangePicker = false

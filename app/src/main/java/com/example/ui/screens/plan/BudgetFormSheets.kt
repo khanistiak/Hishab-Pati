@@ -502,8 +502,10 @@ fun BudgetMultiCategoryPickerCard(
     onToggleCategory: (String) -> Unit,
     onToggleSubcategory: (String, String) -> Unit,
     language: AppLanguage,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    allowSubcategories: Boolean = true
 ) {
+    val effectiveEnableSubcategories = allowSubcategories && enableSubcategories
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val cardBg = if (isDark) Color(0xFF17192D) else Color.White
     val nestedBg = if (isDark) Color(0xFF1F223B) else Color(0xFFF6F7FC)
@@ -517,10 +519,10 @@ fun BudgetMultiCategoryPickerCard(
     }
     var expandedCatIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val selectedCountSummary = remember(selectedCategoryNames, selectedSubcategoryPairs, language) {
+    val selectedCountSummary = remember(selectedCategoryNames, selectedSubcategoryPairs, language, effectiveEnableSubcategories) {
         val catCount = CurrencyFormatter.formatNumber(selectedCategoryNames.size, language)
         val subCount = CurrencyFormatter.formatNumber(selectedSubcategoryPairs.size, language)
-        if (selectedSubcategoryPairs.isNotEmpty()) {
+        if (effectiveEnableSubcategories && selectedSubcategoryPairs.isNotEmpty()) {
             "$catCount ${AppStrings.t("categories_selected_suffix", language)} • $subCount ${AppStrings.t("subcategories_selected_suffix", language)}"
         } else {
             "$catCount ${AppStrings.t("categories_selected_suffix", language)}"
@@ -532,6 +534,7 @@ fun BudgetMultiCategoryPickerCard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Enable Subcategories Bento Switch Card
+        if (allowSubcategories) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = cardBg,
@@ -577,6 +580,7 @@ fun BudgetMultiCategoryPickerCard(
                 )
             }
         }
+        }
 
         // Multi-Select Category & Subcategory Checklist Bento Card
         Surface(
@@ -601,7 +605,7 @@ fun BudgetMultiCategoryPickerCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (enableSubcategories) {
+                        text = if (effectiveEnableSubcategories) {
                             AppStrings.t("categories_and_subcategories", language)
                         } else {
                             AppStrings.t("select_categories_label", language)
@@ -631,7 +635,7 @@ fun BudgetMultiCategoryPickerCard(
                         it.first.equals(cat.name, ignoreCase = true)
                     }
                     val hasSubs = catSubs.isNotEmpty()
-                    val isExpanded = enableSubcategories && hasSubs && (
+                    val isExpanded = effectiveEnableSubcategories && hasSubs && (
                         expandedCatIds.contains(cat.id) || selectedSubsForCat.isNotEmpty()
                     )
                     val catColor = parseBudgetHexColor(cat.colorHex.ifBlank { "#4F46E5" })
@@ -648,7 +652,7 @@ fun BudgetMultiCategoryPickerCard(
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable {
                                     onToggleCategory(cat.name)
-                                    if (enableSubcategories && hasSubs && !isCatSelected) {
+                                    if (effectiveEnableSubcategories && hasSubs && !isCatSelected) {
                                         expandedCatIds = expandedCatIds + cat.id
                                     }
                                 }
@@ -660,7 +664,7 @@ fun BudgetMultiCategoryPickerCard(
                                 checked = isCatSelected,
                                 onCheckedChange = {
                                     onToggleCategory(cat.name)
-                                    if (enableSubcategories && hasSubs && !isCatSelected) {
+                                    if (effectiveEnableSubcategories && hasSubs && !isCatSelected) {
                                         expandedCatIds = expandedCatIds + cat.id
                                     }
                                 },
@@ -696,7 +700,7 @@ fun BudgetMultiCategoryPickerCard(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (enableSubcategories && hasSubs && isCatSelected) {
+                                if (effectiveEnableSubcategories && hasSubs && isCatSelected) {
                                     val subSummary = if (selectedSubsForCat.isEmpty()) {
                                         AppStrings.t("all_subcategories_included", language)
                                     } else {
@@ -711,7 +715,7 @@ fun BudgetMultiCategoryPickerCard(
                                     )
                                 }
                             }
-                            if (enableSubcategories && hasSubs) {
+                            if (effectiveEnableSubcategories && hasSubs) {
                                 IconButton(
                                     onClick = {
                                         expandedCatIds = if (expandedCatIds.contains(cat.id)) {

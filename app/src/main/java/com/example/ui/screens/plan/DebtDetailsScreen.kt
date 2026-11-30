@@ -101,7 +101,8 @@ data class DebtHistoryItem(
     val amount: Double,
     val isPositive: Boolean,
     val accountName: String,
-    val accountColorHex: String? = null
+    val accountColorHex: String? = null,
+    val assignedBudgetNames: List<String> = emptyList()
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,7 +121,9 @@ fun DebtDetailsScreen(
     val selectedDebtState by viewModel.selectedDebt.collectAsState()
     val allTransactions by viewModel.transactions.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
+    val budgets by viewModel.budgets.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
@@ -206,7 +209,7 @@ fun DebtDetailsScreen(
     }
 
     // Build complete chronological debt history
-    val historyItems = remember(matchingTransactions, debt, accounts, language) {
+    val historyItems = remember(matchingTransactions, debt, accounts, budgets, extendedSettings.enableSubcategories, language) {
         val list = mutableListOf<DebtHistoryItem>()
         val dateFormatter = SimpleDateFormat("MMM dd, yyyy", Locale.US)
 
@@ -281,6 +284,20 @@ fun DebtDetailsScreen(
             // Payments (Repayments or Payments Received) reduce the debt balance (- red down arrow)
             val isPos = isAddition
 
+            val assignedNames = if (isPayment) {
+                tx.parsedAssignedBudgetIds().mapNotNull { bId ->
+                    val b = budgets.firstOrNull { it.id == bId } ?: return@mapNotNull null
+                    when {
+                        b.name.isNotBlank() && !b.name.equals(b.categoryName, ignoreCase = true) -> b.name
+                        extendedSettings.enableSubcategories && b.subcategoryName.isNotBlank() ->
+                            "${b.categoryName} • ${b.subcategoryName}"
+                        else -> b.categoryName.ifBlank { b.name }
+                    }.trim().ifBlank { null }
+                }.distinct()
+            } else {
+                emptyList()
+            }
+
             list.add(
                 DebtHistoryItem(
                     id = tx.id,
@@ -290,7 +307,8 @@ fun DebtDetailsScreen(
                     amount = tx.amount,
                     isPositive = isPos,
                     accountName = accName,
-                    accountColorHex = matchedAcc?.colorHex
+                    accountColorHex = matchedAcc?.colorHex,
+                    assignedBudgetNames = assignedNames
                 )
             )
         }
@@ -956,6 +974,40 @@ fun DebtDetailsScreen(
                             }
                         }
 
+                        // Assigned Budgets Row (when linked to budgets)
+                        if (item.assignedBudgetNames.isNotEmpty()) {
+                            HorizontalDivider(color = dividerColor, thickness = 0.75.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = if (isBn) "নির্ধারিত বাজেট" else "Assigned Budgets",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.5.sp
+                                    ),
+                                    color = secondaryTextColor,
+                                    modifier = Modifier.padding(top = 1.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = item.assignedBudgetNames.joinToString(", "),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.End,
+                                    softWrap = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("debt_history_sheet_assigned_budgets")
+                                )
+                            }
+                        }
+
                         // Note / Details Row (multi-line wrapped, guaranteed spacing)
                         if (hasNote) {
                             HorizontalDivider(color = dividerColor, thickness = 0.75.dp)
@@ -1254,6 +1306,26 @@ private fun CompactDebtHistoryRow(
                     ),
                     maxLines = 1
                 )
+                if (item.assignedBudgetNames.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                        modifier = Modifier.testTag("debt_history_assigned_budget_badge_${item.id}")
+                    ) {
+                        Text(
+                            text = item.assignedBudgetNames.joinToString(", "),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.width(8.dp))

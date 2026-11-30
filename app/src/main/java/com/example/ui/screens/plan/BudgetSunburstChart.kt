@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.backup.FinancialIntegrityValidator
+import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
 import com.example.ui.components.BentoCardDefaults
@@ -107,16 +109,18 @@ fun BudgetSunburstCard(
     cardColor: Color,
     borderColor: Color,
     modifier: Modifier = Modifier,
-    budgetedSpent: Double = totalMonthSpent
+    budgetedSpent: Double = totalMonthSpent,
+    enableSubcategories: Boolean = true
 ) {
     val isBn = language == AppLanguage.BANGLA
 
-    val slices = remember(activeBudgetModels, unbudgetedWithSpend, monthExpenses) {
+    val slices = remember(activeBudgetModels, unbudgetedWithSpend, monthExpenses, enableSubcategories, isBn) {
         buildSunburstSlices(
             activeBudgetModels = activeBudgetModels,
             unbudgetedWithSpend = unbudgetedWithSpend,
             monthExpenses = monthExpenses,
-            isBn = isBn
+            isBn = isBn,
+            enableSubcategories = enableSubcategories
         )
     }
 
@@ -576,7 +580,8 @@ private fun buildSunburstSlices(
     activeBudgetModels: List<CategoryBudgetUiModel>,
     unbudgetedWithSpend: List<CategoryBudgetUiModel>,
     monthExpenses: List<TransactionEntity>,
-    isBn: Boolean
+    isBn: Boolean,
+    enableSubcategories: Boolean = true
 ): List<SunburstCategorySlice> {
     data class RawEntry(
         val key: String,
@@ -589,7 +594,8 @@ private fun buildSunburstSlices(
         val hasLimit: Boolean,
         val percentage: Float,
         val color: Color,
-        val weight: Double
+        val weight: Double,
+        val budget: BudgetEntity? = null
     )
 
     val entries = mutableListOf<RawEntry>()
@@ -613,7 +619,8 @@ private fun buildSunburstSlices(
                 hasLimit = true,
                 percentage = model.percentage,
                 color = baseColor,
-                weight = weight
+                weight = weight,
+                budget = model.budget
             )
         )
     }
@@ -632,7 +639,8 @@ private fun buildSunburstSlices(
                 hasLimit = false,
                 percentage = 0f,
                 color = Color(0xFF64748B),
-                weight = unbudgetedTotal
+                weight = unbudgetedTotal,
+                budget = null
             )
         )
     }
@@ -678,20 +686,49 @@ private fun buildSunburstSlices(
             val overrun = (entry.spent - entry.limit).coerceAtLeast(0.0)
             val headroom = (entry.limit - entry.spent).coerceAtLeast(0.0)
 
-            val matchingTxs = monthExpenses.filter { tx ->
-                tx.category.equals(entry.categoryName, ignoreCase = true) &&
-                    (entry.subcategoryName.isBlank() || tx.subcategory.equals(entry.subcategoryName, ignoreCase = true))
+            val entryBudget = entry.budget
+            val matchingTxs = if (entryBudget != null) {
+                monthExpenses.filter { tx ->
+                    FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, entryBudget)
+                }
+            } else {
+                monthExpenses.filter { tx ->
+                    tx.category.trim().equals(entry.categoryName.trim(), ignoreCase = true) &&
+                        (entry.subcategoryName.isBlank() || tx.subcategory.trim().equals(entry.subcategoryName.trim(), ignoreCase = true))
+                }
             }
+
+            val selectedSubPairs = entryBudget?.parsedSubcategoryPairs().orEmpty()
+            val isSingleSubScoped = entry.subcategoryName.isNotBlank() ||
+                (entryBudget != null && !entryBudget.isManual && selectedSubPairs.size == 1 && entryBudget.parsedCategories().size <= 1)
+            val isMultiScope = entryBudget != null && (entryBudget.isManual || entryBudget.parsedCategories().size > 1)
 
             if (spentWithinLimit > 0.001) {
                 val spentSweep = ((spentWithinLimit / pool) * sweep).toFloat()
-                val subGroups = matchingTxs
-                    .groupBy { it.subcategory.ifBlank { entry.label } }
-                    .mapValues { it.value.sumOf { tx -> tx.amount } }
-                    .toList()
-                    .sortedByDescending { it.second }
+                val subGroups = if (!enableSubcategories || isSingleSubScoped) {
+                    emptyList()
+                } else {
+                    matchingTxs
+                        .groupBy { tx ->
+                            val sub = tx.subcategory.trim()
+                            val cat = tx.category.trim()
+                            when {
+                                isMultiScope && sub.isNotBlank() && cat.isNotBlank() -> "$cat • $sub"
+                                isMultiScope && cat.isNotBlank() -> cat
+                                sub.isNotBlank() -> sub
+                                entryBudget != null &&
+                                    tx.parsedAssignedBudgetIds().contains(entryBudget.id) &&
+                                    cat.isNotBlank() &&
+                                    !cat.equals(entry.categoryName.trim(), ignoreCase = true) -> cat
+                                else -> entry.label
+                            }
+                        }
+                        .mapValues { it.value.sumOf { tx -> tx.amount } }
+                        .toList()
+                        .sortedByDescending { it.second }
+                }
 
-                if (subGroups.size > 1 && entry.subcategoryName.isBlank()) {
+                if (enableSubcategories && !isSingleSubScoped && subGroups.size > 1) {
                     val totalSubSpent = subGroups.sumOf { it.second }.coerceAtLeast(1.0)
                     subGroups.take(4).forEachIndexed { idx, (subName, subAmt) ->
                         val frac = (subAmt / totalSubSpent).toFloat()

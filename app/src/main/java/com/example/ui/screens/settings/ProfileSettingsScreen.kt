@@ -326,18 +326,24 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             coroutineScope.launch {
+                val ext = pendingExportExtension
                 try {
-                    val content = if (pendingExportExtension == "csv") {
+                    val content = if (ext == "csv") {
                         viewModel.backupManager.createBackupCsv()
                     } else {
-                        viewModel.backupManager.createBackupJson()
+                        viewModel.backupManager.createBackupJson(viewModel.categorySortTypes.value)
                     }
-                    context.contentResolver.openOutputStream(uri)?.use { os ->
+                    val outputStream = context.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Unable to open destination file")
+                    outputStream.use { os ->
                         os.write(content.toByteArray(Charsets.UTF_8))
+                    }
+                    if (ext != "csv") {
+                        viewModel.recordLocalBackupTimestamp()
                     }
                     viewModel.userNotificationMessage.value = if (isBangla) "ব্যাকআপ সফলভাবে সংরক্ষণ করা হয়েছে!" else "Backup successfully exported!"
                 } catch (e: Exception) {
-                    viewModel.userNotificationMessage.value = "Export failed: ${e.localizedMessage}"
+                    viewModel.userNotificationMessage.value = "Export failed: ${e.localizedMessage ?: "Unable to write file"}"
                 }
             }
         }
@@ -921,20 +927,25 @@ fun SettingsScreen(
                         onCheckedChange = { requestedEnabled ->
                             AppHaptics.performToggle(view, hapticsEnabled)
                             if (requestedEnabled) {
-                                val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                                val isDeviceSecure = km?.isDeviceSecure == true
+                                val km = runCatching {
+                                    context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                                }.getOrNull()
+                                val isDeviceSecure = runCatching { km?.isDeviceSecure == true }.getOrDefault(false)
                                 if (!isDeviceSecure) {
                                     showNoDeviceLockDialog = true
                                 } else {
                                     @Suppress("DEPRECATION")
-                                    val confirmIntent = km?.createConfirmDeviceCredentialIntent(
-                                        if (isBangla) "হিসাব পাতি স্ক্রিন লক" else "Enable Screen Lock",
-                                        if (isBangla) "স্ক্রিন লক সক্রিয় করতে আপনার ডিভাইসের পিন, প্যাটার্ন বা বায়োমেট্রিক যাচাই করুন" else "Verify your device screen lock to enable app protection"
-                                    )
+                                    val confirmIntent = runCatching {
+                                        km?.createConfirmDeviceCredentialIntent(
+                                            if (isBangla) "হিসাব পাতি স্ক্রিন লক" else "Enable Screen Lock",
+                                            if (isBangla) "স্ক্রিন লক সক্রিয় করতে আপনার ডিভাইসের পিন, প্যাটার্ন বা বায়োমেট্রিক যাচাই করুন" else "Verify your device screen lock to enable app protection"
+                                        )
+                                    }.getOrNull()
                                     if (confirmIntent != null) {
-                                        try {
+                                        val launched = runCatching {
                                             confirmScreenLockEnableLauncher.launch(confirmIntent)
-                                        } catch (_: Exception) {
+                                        }.isSuccess
+                                        if (!launched) {
                                             viewModel.setUseScreenLock(true)
                                         }
                                     } else {

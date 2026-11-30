@@ -579,15 +579,196 @@ object UserSettingsPreferences {
     }
 
     private const val KEY_PINNED_BUDGET_KEYS = "pinned_budget_keys"
+    private const val KEY_LAST_LOCAL_BACKUP_TS = "last_local_json_backup_timestamp"
 
     fun loadPinnedBudgetKeys(context: Context): Set<String> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getStringSet(KEY_PINNED_BUDGET_KEYS, emptySet())?.toSet() ?: emptySet()
+        return runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.getStringSet(KEY_PINNED_BUDGET_KEYS, emptySet())?.toSet() ?: emptySet()
+        }.getOrDefault(emptySet())
     }
 
     fun savePinnedBudgetKeys(context: Context, keys: Set<String>) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putStringSet(KEY_PINNED_BUDGET_KEYS, keys).apply()
+        runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putStringSet(KEY_PINNED_BUDGET_KEYS, keys).apply()
+        }
+    }
+
+    fun loadLastLocalBackupTimestamp(context: Context): Long {
+        return runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.getLong(KEY_LAST_LOCAL_BACKUP_TS, 0L)
+        }.getOrDefault(0L)
+    }
+
+    fun saveLastLocalBackupTimestamp(context: Context, timestamp: Long) {
+        runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putLong(KEY_LAST_LOCAL_BACKUP_TS, timestamp.coerceAtLeast(0L)).apply()
+        }
+    }
+
+    fun extendedSettingsToJson(state: ExtendedSettingsState): org.json.JSONObject {
+        return org.json.JSONObject().apply {
+            put("notificationsEnabled", state.notificationsEnabled)
+            put("dailyLoggingReminderEnabled", state.dailyLoggingReminderEnabled)
+            put("dailyLoggingReminderHour", state.dailyLoggingReminderHour.coerceIn(0, 23))
+            put("dailyLoggingReminderMinute", state.dailyLoggingReminderMinute.coerceIn(0, 59))
+            put("creditPaymentDueReminderEnabled", state.creditPaymentDueReminderEnabled)
+            put("creditPaymentRemindMeOption", state.creditPaymentRemindMeOption)
+            put("billReminderHour", state.billReminderHour.coerceIn(0, 23))
+            put("billReminderMinute", state.billReminderMinute.coerceIn(0, 59))
+            put("overdueAlertsEnabled", state.overdueAlertsEnabled)
+            put("goalMilestoneAlertsEnabled", state.goalMilestoneAlertsEnabled)
+            put("borrowLendingAlertsEnabled", state.borrowLendingAlertsEnabled)
+            put("creditStatementClosingReminderEnabled", state.creditStatementClosingReminderEnabled)
+            put("plannedPaymentsSummaryEnabled", state.plannedPaymentsSummaryEnabled)
+            put("plannedPaymentsReminderHour", state.plannedPaymentsReminderHour.coerceIn(0, 23))
+            put("plannedPaymentsReminderMinute", state.plannedPaymentsReminderMinute.coerceIn(0, 59))
+            put("savedDailyLoggingReminderEnabled", state.savedDailyLoggingReminderEnabled)
+            put("savedCreditPaymentDueReminderEnabled", state.savedCreditPaymentDueReminderEnabled)
+            put("savedOverdueAlertsEnabled", state.savedOverdueAlertsEnabled)
+            put("savedGoalMilestoneAlertsEnabled", state.savedGoalMilestoneAlertsEnabled)
+            put("savedBorrowLendingAlertsEnabled", state.savedBorrowLendingAlertsEnabled)
+            put("savedCreditStatementClosingReminderEnabled", state.savedCreditStatementClosingReminderEnabled)
+            put("savedPlannedPaymentsSummaryEnabled", state.savedPlannedPaymentsSummaryEnabled)
+            put("enableSubcategories", state.enableSubcategories)
+            put("autoOpenAmountKeypad", state.autoOpenAmountKeypad)
+            put("defaultWalletId", state.defaultWalletId)
+            put("startOfWeek", state.startOfWeek)
+            put("useScreenLock", state.useScreenLock)
+            put("hapticFeedbackEnabled", state.hapticFeedbackEnabled)
+        }
+    }
+
+    fun extendedSettingsFromJson(
+        obj: org.json.JSONObject?,
+        fallback: ExtendedSettingsState = ExtendedSettingsState()
+    ): ExtendedSettingsState {
+        if (obj == null) return fallback
+        return runCatching {
+            val rawStartOfWeek = obj.optInt("startOfWeek", fallback.startOfWeek)
+            val validStartOfWeek = if (rawStartOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) rawStartOfWeek else fallback.startOfWeek
+            val notificationsEnabled = obj.optBoolean("notificationsEnabled", fallback.notificationsEnabled)
+            val rawDaily = obj.optBoolean("dailyLoggingReminderEnabled", fallback.dailyLoggingReminderEnabled)
+            val rawCreditDue = obj.optBoolean("creditPaymentDueReminderEnabled", fallback.creditPaymentDueReminderEnabled)
+            val rawOverdue = obj.optBoolean("overdueAlertsEnabled", fallback.overdueAlertsEnabled)
+            val rawGoals = obj.optBoolean("goalMilestoneAlertsEnabled", fallback.goalMilestoneAlertsEnabled)
+            val rawBorrow = obj.optBoolean("borrowLendingAlertsEnabled", fallback.borrowLendingAlertsEnabled)
+            val rawStatement = obj.optBoolean("creditStatementClosingReminderEnabled", fallback.creditStatementClosingReminderEnabled)
+            val rawPlanned = obj.optBoolean("plannedPaymentsSummaryEnabled", fallback.plannedPaymentsSummaryEnabled)
+
+            val savedDaily = obj.optBoolean("savedDailyLoggingReminderEnabled", rawDaily)
+            val savedCreditDue = obj.optBoolean("savedCreditPaymentDueReminderEnabled", rawCreditDue)
+            val savedOverdue = obj.optBoolean("savedOverdueAlertsEnabled", rawOverdue)
+            val savedGoals = obj.optBoolean("savedGoalMilestoneAlertsEnabled", rawGoals)
+            val savedBorrow = obj.optBoolean("savedBorrowLendingAlertsEnabled", rawBorrow)
+            val savedStatement = obj.optBoolean("savedCreditStatementClosingReminderEnabled", rawStatement)
+            val savedPlanned = obj.optBoolean("savedPlannedPaymentsSummaryEnabled", rawPlanned)
+
+            ExtendedSettingsState(
+                notificationsEnabled = notificationsEnabled,
+                dailyLoggingReminderEnabled = if (notificationsEnabled) rawDaily else false,
+                dailyLoggingReminderHour = obj.optInt("dailyLoggingReminderHour", fallback.dailyLoggingReminderHour).coerceIn(0, 23),
+                dailyLoggingReminderMinute = obj.optInt("dailyLoggingReminderMinute", fallback.dailyLoggingReminderMinute).coerceIn(0, 59),
+                creditPaymentDueReminderEnabled = if (notificationsEnabled) rawCreditDue else false,
+                creditPaymentRemindMeOption = CreditPaymentRemindMeOption.fromKey(
+                    if (obj.has("creditPaymentRemindMeOption") && !obj.isNull("creditPaymentRemindMeOption")) {
+                        obj.optString("creditPaymentRemindMeOption", fallback.creditPaymentRemindMeOption)
+                    } else {
+                        fallback.creditPaymentRemindMeOption
+                    }
+                ).storageKey,
+                billReminderHour = obj.optInt("billReminderHour", fallback.billReminderHour).coerceIn(0, 23),
+                billReminderMinute = obj.optInt("billReminderMinute", fallback.billReminderMinute).coerceIn(0, 59),
+                overdueAlertsEnabled = if (notificationsEnabled) rawOverdue else false,
+                goalMilestoneAlertsEnabled = if (notificationsEnabled) rawGoals else false,
+                borrowLendingAlertsEnabled = if (notificationsEnabled) rawBorrow else false,
+                creditStatementClosingReminderEnabled = if (notificationsEnabled) rawStatement else false,
+                plannedPaymentsSummaryEnabled = if (notificationsEnabled) rawPlanned else false,
+                plannedPaymentsReminderHour = obj.optInt("plannedPaymentsReminderHour", fallback.plannedPaymentsReminderHour).coerceIn(0, 23),
+                plannedPaymentsReminderMinute = obj.optInt("plannedPaymentsReminderMinute", fallback.plannedPaymentsReminderMinute).coerceIn(0, 59),
+                savedDailyLoggingReminderEnabled = savedDaily,
+                savedCreditPaymentDueReminderEnabled = savedCreditDue,
+                savedOverdueAlertsEnabled = savedOverdue,
+                savedGoalMilestoneAlertsEnabled = savedGoals,
+                savedBorrowLendingAlertsEnabled = savedBorrow,
+                savedCreditStatementClosingReminderEnabled = savedStatement,
+                savedPlannedPaymentsSummaryEnabled = savedPlanned,
+                enableSubcategories = obj.optBoolean("enableSubcategories", fallback.enableSubcategories),
+                autoOpenAmountKeypad = obj.optBoolean("autoOpenAmountKeypad", fallback.autoOpenAmountKeypad),
+                defaultWalletId = if (obj.has("defaultWalletId") && !obj.isNull("defaultWalletId")) {
+                    obj.optString("defaultWalletId", fallback.defaultWalletId).trim()
+                } else {
+                    fallback.defaultWalletId
+                },
+                startOfWeek = validStartOfWeek,
+                useScreenLock = obj.optBoolean("useScreenLock", fallback.useScreenLock),
+                hapticFeedbackEnabled = obj.optBoolean("hapticFeedbackEnabled", fallback.hapticFeedbackEnabled)
+            )
+        }.getOrDefault(fallback)
+    }
+
+    fun homeCustomizationToJson(customization: HomeCustomization): org.json.JSONObject {
+        val normalizedOrder = normalizeHomeSectionOrder(customization.sectionOrder)
+        return org.json.JSONObject().apply {
+            put("cardStyle", customization.cardStyle.name)
+            put("balanceCardStyle", customization.balanceCardStyle.name)
+            put("showBudgetProgress", customization.showBudgetProgress)
+            put("showUpcomingBills", customization.showUpcomingBills)
+            put("showRecentActivity", customization.showRecentActivity)
+            put("showSavingsGoals", customization.showSavingsGoals)
+            put("showFinancialHealth", customization.showFinancialHealth)
+            put("showSmartInsights", customization.showSmartInsights)
+            put("showTopSpending", customization.showTopSpending)
+            put("showSpendingByDay", customization.showSpendingByDay)
+            put("showSpendingStreak", customization.showSpendingStreak)
+            put("showQuickShortcuts", customization.showQuickShortcuts)
+            put("sectionOrder", org.json.JSONArray(normalizedOrder))
+        }
+    }
+
+    fun homeCustomizationFromJson(
+        obj: org.json.JSONObject?,
+        fallback: HomeCustomization = HomeCustomization()
+    ): HomeCustomization {
+        if (obj == null) return fallback
+        return runCatching {
+            val cardStyle = obj.optString("cardStyle", fallback.cardStyle.name)
+                .let { raw -> HomeCardStyle.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } }
+                ?: fallback.cardStyle
+            val balanceCardStyle = obj.optString("balanceCardStyle", fallback.balanceCardStyle.name)
+                .let { raw -> BalanceCardStyle.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } }
+                ?: fallback.balanceCardStyle
+            val orderArr = obj.optJSONArray("sectionOrder")
+            val parsedOrder = if (orderArr != null && orderArr.length() > 0) {
+                buildList {
+                    for (i in 0 until orderArr.length()) {
+                        val entry = orderArr.optString(i, "").trim()
+                        if (entry.isNotEmpty()) add(entry)
+                    }
+                }
+            } else {
+                val csv = obj.optString("sectionOrder", "").trim()
+                if (csv.isNotEmpty()) csv.split(",").map { it.trim() }.filter { it.isNotEmpty() } else fallback.sectionOrder
+            }
+            HomeCustomization(
+                cardStyle = cardStyle,
+                balanceCardStyle = balanceCardStyle,
+                showBudgetProgress = obj.optBoolean("showBudgetProgress", fallback.showBudgetProgress),
+                showUpcomingBills = obj.optBoolean("showUpcomingBills", fallback.showUpcomingBills),
+                showRecentActivity = obj.optBoolean("showRecentActivity", fallback.showRecentActivity),
+                showSavingsGoals = obj.optBoolean("showSavingsGoals", fallback.showSavingsGoals),
+                showFinancialHealth = obj.optBoolean("showFinancialHealth", fallback.showFinancialHealth),
+                showSmartInsights = obj.optBoolean("showSmartInsights", fallback.showSmartInsights),
+                showTopSpending = obj.optBoolean("showTopSpending", fallback.showTopSpending),
+                showSpendingByDay = obj.optBoolean("showSpendingByDay", fallback.showSpendingByDay),
+                showSpendingStreak = obj.optBoolean("showSpendingStreak", fallback.showSpendingStreak),
+                showQuickShortcuts = obj.optBoolean("showQuickShortcuts", fallback.showQuickShortcuts),
+                sectionOrder = normalizeHomeSectionOrder(parsedOrder)
+            )
+        }.getOrDefault(fallback)
     }
 
     private const val KEY_SAVINGS_GOAL_CONTRIBUTIONS = "savings_goal_contributions_json"

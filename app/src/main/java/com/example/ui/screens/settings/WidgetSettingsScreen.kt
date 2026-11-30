@@ -743,22 +743,26 @@ private fun WidgetLivePreviewCard(
         if (isBangla) "মোট ব্যালেন্স" else "TOTAL BALANCE"
     }
 
+    val wholeBalance = kotlin.math.round(if (balance.isFinite()) balance else 0.0).let { if (it == 0.0) 0.0 else it }
+    val wholeIncome = kotlin.math.round(if (monthIncome.isFinite() && monthIncome >= 0.0) monthIncome else 0.0).let { if (it == 0.0) 0.0 else it }
+    val wholeExpense = kotlin.math.round(if (monthExpense.isFinite() && monthExpense >= 0.0) monthExpense else 0.0).let { if (it == 0.0) 0.0 else it }
+
     val balanceDisplay = if (hideBalance) {
         "${currencySymbol}••••••"
     } else {
-        CurrencyFormatter.format(balance, currencySymbol, showSign = false, language = language)
+        CurrencyFormatter.format(wholeBalance, currencySymbol, showSign = false, language = language)
     }
 
     val inText = if (hideBalance) {
         "${currencySymbol}••••"
     } else {
-        "+${CurrencyFormatter.format(monthIncome, currencySymbol, showSign = false, language = language)}"
+        "+${CurrencyFormatter.format(wholeIncome, currencySymbol, showSign = false, language = language)}"
     }
 
     val outText = if (hideBalance) {
         "${currencySymbol}••••"
     } else {
-        "-${CurrencyFormatter.format(monthExpense, currencySymbol, showSign = false, language = language)}"
+        "-${CurrencyFormatter.format(wholeExpense, currencySymbol, showSign = false, language = language)}"
     }
 
     val sectionHeading = when (expandedSection) {
@@ -888,10 +892,10 @@ private fun WidgetLivePreviewCard(
                             Text(
                                 text = headerLabel,
                                 color = Color(0xFFF1F0FF),
-                                fontSize = 10.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.7.sp,
-                                maxLines = 1,
+                                letterSpacing = 0.5.sp,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
@@ -955,24 +959,31 @@ private fun WidgetLivePreviewCard(
                     Text(
                         text = balanceDisplay,
                         color = Color.White,
-                        fontSize = 23.sp,
+                        fontSize = 27.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("widget_preview_balance_text")
                     )
 
-                    Spacer(modifier = Modifier.height(5.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
                         text = if (isBangla) "এই মাস" else "THIS MONTH",
                         color = Color(0xFFE9E7FF),
-                        fontSize = 9.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.6.sp
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
+
+                    val maxAmountLen = maxOf(inText.length, outText.length)
+                    val previewPillLabelSp = when {
+                        maxAmountLen >= 13 -> 9.5.sp
+                        maxAmountLen >= 10 -> 10.5.sp
+                        else -> 11.5.sp
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1010,7 +1021,7 @@ private fun WidgetLivePreviewCard(
                                 Text(
                                     text = if (isBangla) "আয়" else "Income",
                                     color = Color(0xFFF1F0FF),
-                                    fontSize = 10.sp,
+                                    fontSize = previewPillLabelSp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1
                                 )
@@ -1018,7 +1029,7 @@ private fun WidgetLivePreviewCard(
                                 Text(
                                     text = inText,
                                     color = Color.White,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1060,7 +1071,7 @@ private fun WidgetLivePreviewCard(
                                 Text(
                                     text = if (isBangla) "ব্যয়" else "Expense",
                                     color = Color(0xFFF1F0FF),
-                                    fontSize = 10.sp,
+                                    fontSize = previewPillLabelSp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1
                                 )
@@ -1068,7 +1079,7 @@ private fun WidgetLivePreviewCard(
                                 Text(
                                     text = outText,
                                     color = Color.White,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.ocr.ParsedReceiptData
@@ -230,7 +231,7 @@ fun AddTransactionScreen(
     var isCalculatorVisible by remember(txToEdit, extendedSettings.autoOpenAmountKeypad) {
         mutableStateOf(
             activeDraft?.isCalculatorVisible
-                ?: (txToEdit == null || extendedSettings.autoOpenAmountKeypad)
+                ?: (txToEdit == null && extendedSettings.autoOpenAmountKeypad)
         )
     }
 
@@ -289,7 +290,19 @@ fun AddTransactionScreen(
     }
 
     var selectedSubcategoryName by remember(txToEdit) {
-        mutableStateOf(activeDraft?.selectedSubcategoryName ?: txToEdit?.subcategory ?: "")
+        mutableStateOf(
+            if (extendedSettings.enableSubcategories) {
+                activeDraft?.selectedSubcategoryName ?: txToEdit?.subcategory ?: ""
+            } else {
+                ""
+            }
+        )
+    }
+
+    LaunchedEffect(extendedSettings.enableSubcategories) {
+        if (!extendedSettings.enableSubcategories) {
+            selectedSubcategoryName = ""
+        }
     }
 
     LaunchedEffect(orderedCurrentTypeCategories, selectedType) {
@@ -373,11 +386,18 @@ fun AddTransactionScreen(
     }
 
     var assignedBudgetIds by remember(txToEdit) {
-        mutableStateOf(
-            activeDraft?.assignedBudgetIds
-                ?: txToEdit?.parsedAssignedBudgetIds()
-                ?: emptySet()
-        )
+        val raw = activeDraft?.assignedBudgetIds
+            ?: run {
+                val tx = txToEdit
+                if (tx == null) {
+                    emptySet()
+                } else {
+                    val validExisting = tx.parsedAssignedBudgetIds()
+                        .firstOrNull { id -> budgets.any { it.id == id } }
+                    if (validExisting != null) setOf(validExisting) else tx.rawAssignedBudgetStateSet()
+                }
+            }
+        mutableStateOf(raw)
     }
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -770,6 +790,7 @@ fun AddTransactionScreen(
             language = language,
             isDark = isDark,
             allSubcategories = effectiveSubcategories,
+            enableSubcategories = extendedSettings.enableSubcategories,
             onBack = {
                 showAddCategoryPage = false
                 showCategorySheet = true
@@ -1168,7 +1189,7 @@ fun AddTransactionScreen(
                             budgets = budgets,
                             transactions = transactions,
                             selectedCategoryName = selectedCategoryName,
-                            selectedSubcategoryName = selectedSubcategoryName,
+                            selectedSubcategoryName = if (extendedSettings.enableSubcategories) selectedSubcategoryName else "",
                             selectedDateTimestamp = selectedDateTimestamp,
                             pendingAmount = liveEvaluatedAmount,
                             excludeFromBudgets = excludeFromBudgets,
@@ -1293,6 +1314,17 @@ fun AddTransactionScreen(
                                                      color = MaterialTheme.colorScheme.onSurface
                                                  )
                                              )
+                                             if (extendedSettings.enableSubcategories && selectedSubcategoryName.isNotBlank()) {
+                                                 Text(
+                                                     text = currentSubEntity?.getDisplayName(language) ?: selectedSubcategoryName,
+                                                     style = MaterialTheme.typography.bodySmall.copy(
+                                                         fontSize = 12.sp,
+                                                         color = MaterialTheme.colorScheme.primary
+                                                     ),
+                                                     maxLines = 1,
+                                                     overflow = TextOverflow.Ellipsis
+                                                 )
+                                             }
                                          }
 
                                         Surface(
@@ -1483,9 +1515,16 @@ fun AddTransactionScreen(
                         isCalculatorVisible = false
                         focusManager.clearFocus()
                         keyboardController?.hide()
+                        val effectiveSubcategoryToSave = if (
+                            selectedType == TransactionType.TRANSFER || !extendedSettings.enableSubcategories
+                        ) {
+                            ""
+                        } else {
+                            selectedSubcategoryName
+                        }
                         val cleanTitle = title.ifBlank {
                             if (selectedType == TransactionType.TRANSFER) "Transfer to ${selectedToAccount?.name ?: "Account"}"
-                            else "$selectedCategoryName ${if (selectedSubcategoryName.isNotBlank()) "($selectedSubcategoryName)" else ""}".trim()
+                            else "$selectedCategoryName ${if (effectiveSubcategoryToSave.isNotBlank()) "($effectiveSubcategoryToSave)" else ""}".trim()
                         }
                         viewModel.saveTransaction(
                             id = txToEdit?.id,
@@ -1493,7 +1532,7 @@ fun AddTransactionScreen(
                             amount = finalAmountToSave,
                             title = cleanTitle,
                             category = if (selectedType == TransactionType.TRANSFER) "Transfer" else selectedCategoryName,
-                            subcategory = if (selectedType == TransactionType.TRANSFER) "" else selectedSubcategoryName,
+                            subcategory = effectiveSubcategoryToSave,
                             accountId = selectedAccountId,
                             toAccountId = if (selectedType == TransactionType.TRANSFER) selectedToAccountId else null,
                             timestamp = selectedDateTimestamp,
@@ -1770,15 +1809,16 @@ fun AddTransactionScreen(
     if (showCategorySheet && !showAddCategoryPage && !isShowingAddAccountPage) {
         CategorySelectionBottomSheet(
             selectedCategoryName = selectedCategoryName,
-            selectedSubcategoryName = selectedSubcategoryName,
+            selectedSubcategoryName = if (extendedSettings.enableSubcategories) selectedSubcategoryName else "",
             selectedType = selectedType,
             categories = effectiveCategories,
             subcategories = effectiveSubcategories,
             language = language,
+            enableSubcategories = extendedSettings.enableSubcategories,
             onTypeChanged = { selectedType = it },
             onCategorySelected = { catName, subName ->
                 selectedCategoryName = catName
-                selectedSubcategoryName = subName
+                selectedSubcategoryName = if (extendedSettings.enableSubcategories) subName else ""
                 showCategorySheet = false
             },
             onAddNewCategory = {
@@ -1915,6 +1955,7 @@ fun AddTransactionScreen(
                 activeOnly = true
             ),
             defaultAccountId = selectedAccountId,
+            enableSubcategories = extendedSettings.enableSubcategories,
             onRotateReceipt = {
                 val bmp = capturedReceiptBitmap ?: return@ReceiptReviewDialog
                 if (isScanningReceipt) return@ReceiptReviewDialog
@@ -2001,8 +2042,10 @@ fun AddTransactionScreen(
                         selectedSubcategoryName = ""
                     }
                     selectedCategoryName = confirmedDraft.categoryName
-                    if (confirmedDraft.subcategoryName.isNotBlank()) {
+                    if (extendedSettings.enableSubcategories && confirmedDraft.subcategoryName.isNotBlank()) {
                         selectedSubcategoryName = confirmedDraft.subcategoryName
+                    } else if (!extendedSettings.enableSubcategories) {
+                        selectedSubcategoryName = ""
                     }
                     filledFields.add(if (isBn) "ক্যাটাগরি: $selectedCategoryName" else "Category: $selectedCategoryName")
                 }
@@ -2031,7 +2074,7 @@ fun AddTransactionScreen(
                     amount = confirmedDraft.amount,
                     title = confirmedDraft.title,
                     category = confirmedDraft.categoryName,
-                    subcategory = confirmedDraft.subcategoryName,
+                    subcategory = if (extendedSettings.enableSubcategories) confirmedDraft.subcategoryName else "",
                     accountId = confirmedDraft.accountId.ifBlank { selectedAccountId },
                     toAccountId = null,
                     timestamp = confirmedDraft.dateMillis ?: selectedDateTimestamp,
@@ -2063,19 +2106,13 @@ fun AddTransactionScreen(
             budgets = budgets,
             transactions = transactions,
             selectedCategoryName = selectedCategoryName,
-            selectedSubcategoryName = selectedSubcategoryName,
+            selectedSubcategoryName = if (extendedSettings.enableSubcategories) selectedSubcategoryName else "",
             selectedDateTimestamp = selectedDateTimestamp,
             editingTransactionId = txToEdit?.id,
             assignedBudgetIds = assignedBudgetIds,
             currencySymbol = currencySymbol,
             language = language,
-            onToggleBudgetId = { budgetId ->
-                assignedBudgetIds = if (assignedBudgetIds.contains(budgetId)) {
-                    assignedBudgetIds - budgetId
-                } else {
-                    assignedBudgetIds + budgetId
-                }
-            },
+            onAssignedBudgetIdsChange = { assignedBudgetIds = it },
             onDismiss = { showAssignedBudgetsSheet = false }
         )
     }
@@ -2100,8 +2137,10 @@ fun AddTransactionScreen(
                 }
                 if (parsed.hasConfidentCategory && parsed.categoryName.isNotBlank()) {
                     selectedCategoryName = parsed.categoryName
-                    if (parsed.subcategoryName.isNotBlank()) {
+                    if (extendedSettings.enableSubcategories && parsed.subcategoryName.isNotBlank()) {
                         selectedSubcategoryName = parsed.subcategoryName
+                    } else if (!extendedSettings.enableSubcategories) {
+                        selectedSubcategoryName = ""
                     }
                     populated.add(if (isBn) "ক্যাটাগরি: $selectedCategoryName" else "Category: $selectedCategoryName")
                 }

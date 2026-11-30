@@ -120,7 +120,8 @@ fun ReceiptReviewDialog(
     onConfirmAndSave: (ConfirmedReceiptDraft) -> Unit,
     onDismiss: () -> Unit,
     onRetakeReceipt: (() -> Unit)? = null,
-    onCopyExtractedText: (() -> Unit)? = null
+    onCopyExtractedText: (() -> Unit)? = null,
+    enableSubcategories: Boolean = true
 ) {
     val context = LocalContext.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -143,8 +144,8 @@ fun ReceiptReviewDialog(
     var selectedCategory by remember(parsedReceipt) {
         mutableStateOf(parsedReceipt.suggestedCategory.orEmpty())
     }
-    var selectedSubcategory by remember(parsedReceipt) {
-        mutableStateOf(parsedReceipt.suggestedSubcategory.orEmpty())
+    var selectedSubcategory by remember(parsedReceipt, enableSubcategories) {
+        mutableStateOf(if (enableSubcategories) parsedReceipt.suggestedSubcategory.orEmpty() else "")
     }
     var selectedAccountId by remember(parsedReceipt, defaultAccountId) {
         mutableStateOf(
@@ -188,7 +189,7 @@ fun ReceiptReviewDialog(
         val resolvedCat = selectedCategory.ifBlank {
             expenseCategories.firstOrNull()?.name ?: "Food & Dining"
         }
-        val resolvedSub = selectedSubcategory.ifBlank { "General" }
+        val resolvedSub = if (enableSubcategories) selectedSubcategory.ifBlank { "General" } else ""
         val resolvedTitle = titleText.trim().ifBlank { resolvedCat }
         val resolvedAcc = selectedAccountId.ifBlank { accounts.firstOrNull()?.id.orEmpty() }
         return ConfirmedReceiptDraft(
@@ -857,7 +858,7 @@ fun ReceiptReviewDialog(
                                                 selected = isSelected,
                                                 onClick = {
                                                     selectedCategory = cat.name
-                                                    selectedSubcategory = "General"
+                                                    selectedSubcategory = if (enableSubcategories) "General" else ""
                                                 },
                                                 label = {
                                                     Text(

@@ -42,19 +42,28 @@ object FinancialIntegrityValidator {
         return false
     }
 
+    private fun isStandardExpenseEligible(tx: TransactionEntity): Boolean {
+        if (tx.type != TransactionType.EXPENSE) return false
+        if (isInternalTransfer(tx)) return false
+        if (isCreditCardPayment(tx)) return false
+        if (tx.category.trim().equals("Debt Repayment", ignoreCase = true)) return false
+        if (tx.category.trim().equals("Lend Money", ignoreCase = true)) return false
+        if (tx.category.trim().equals("Personal", ignoreCase = true) && tx.subcategory.trim().equals("Lend Money", ignoreCase = true)) return false
+        if (tx.category.trim().equals("Adjustment", ignoreCase = true)) return false
+        if (tx.subcategory.trim().equals("Adjustment", ignoreCase = true)) return false
+        if (tx.subcategory.trim().equals("Reconciliation", ignoreCase = true)) return false
+        if (tx.excludeFromBudgets) return false
+        if (tx.notes.contains("[EXCLUDE_BUDGET]", ignoreCase = true)) return false
+        return true
+    }
+
     fun isExcludedFromBudgetAndExpense(tx: TransactionEntity): Boolean {
-        if (tx.type != TransactionType.EXPENSE) return true
-        if (isInternalTransfer(tx)) return true
-        if (isCreditCardPayment(tx)) return true
-        if (tx.category.equals("Debt Repayment", ignoreCase = true)) return true
-        if (tx.category.equals("Lend Money", ignoreCase = true)) return true
-        if (tx.category.equals("Personal", ignoreCase = true) && tx.subcategory.equals("Lend Money", ignoreCase = true)) return true
-        if (tx.category.equals("Adjustment", ignoreCase = true)) return true
-        if (tx.subcategory.equals("Adjustment", ignoreCase = true)) return true
-        if (tx.subcategory.equals("Reconciliation", ignoreCase = true)) return true
         if (tx.excludeFromBudgets) return true
         if (tx.notes.contains("[EXCLUDE_BUDGET]", ignoreCase = true)) return true
-        return false
+        if (isInternalTransfer(tx)) return true
+        if (isCreditCardPayment(tx)) return true
+        if (tx.parsedAssignedBudgetIds().isNotEmpty()) return false
+        return !isStandardExpenseEligible(tx)
     }
 
     fun isEligibleExpense(tx: TransactionEntity): Boolean {
@@ -62,13 +71,23 @@ object FinancialIntegrityValidator {
     }
 
     fun isMatchingBudgetTransaction(tx: TransactionEntity, budget: BudgetEntity): Boolean {
-        if (!isEligibleExpense(tx)) return false
+        if (tx.excludeFromBudgets || tx.notes.contains("[EXCLUDE_BUDGET]", ignoreCase = true)) return false
+        if (isInternalTransfer(tx) || isCreditCardPayment(tx)) return false
+
+        val isOverallBudget = budget.isOverall || budget.categoryName.equals("Overall", ignoreCase = true)
         val assignedIds = tx.parsedAssignedBudgetIds()
-        if (budget.isManual) {
-            return assignedIds.contains(budget.id)
+        val hasManualOverride = tx.hasManualBudgetOverride()
+
+        // Explicit user selection (single budget or explicit untick "__NONE__") takes precedence
+        // over automatic category matching for non-overall budgets.
+        if (hasManualOverride) {
+            if (assignedIds.contains(budget.id)) return true
+            if (!isOverallBudget) return false
         }
-        if (assignedIds.contains(budget.id)) return true
-        if (budget.isOverall || budget.categoryName.equals("Overall", ignoreCase = true)) return true
+
+        if (budget.isManual) return false
+        if (!isStandardExpenseEligible(tx)) return false
+        if (isOverallBudget) return true
 
         val txCat = tx.category.trim()
         val txSub = tx.subcategory.trim()
@@ -176,7 +195,11 @@ object FinancialIntegrityValidator {
             !it.isManual && it.parsedCategories().size <= 1 && it.parsedSubcategoryPairs().size <= 1
         }
 
-        val budgetsByCategory = standardSingleCatBudgets.groupBy { it.categoryName }
+        val budgetsByCategory = standardSingleCatBudgets.groupBy { b ->
+            (b.parsedCategories().firstOrNull() ?: b.categoryName)
+                .trim()
+                .lowercase(Locale.US)
+        }
         val applicableStandardSum = budgetsByCategory.values.sumOf { catBudgets ->
             val subBudgets = catBudgets.filter { it.subcategoryName.isNotBlank() || it.parsedSubcategoryPairs().isNotEmpty() }
             if (subBudgets.isNotEmpty()) {

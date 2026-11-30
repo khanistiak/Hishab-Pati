@@ -260,9 +260,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val settings by mainViewModel.settings.collectAsState()
+            val themeMode = settings?.themeMode ?: ThemeMode.AUTO
+            val themeColor = settings?.themeColor ?: ThemeColorOption.ROYAL_INDIGO
+            val backgroundTexture = settings?.backgroundTexture ?: BackgroundTextureOption.AURORA
+
             val user = currentUser
             if (user == null && !hasSkippedAuth) {
-                MyWalletTheme {
+                MyWalletTheme(
+                    themeMode = themeMode,
+                    themeColor = themeColor
+                ) {
                     AuthScreen(
                         onAuthSuccess = {
                             currentUser = Firebase.auth.currentUser
@@ -275,12 +283,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             } else {
-                val settings by mainViewModel.settings.collectAsState()
-
-                val themeMode = settings?.themeMode ?: ThemeMode.AUTO
-                val themeColor = settings?.themeColor ?: ThemeColorOption.ROYAL_INDIGO
-                val backgroundTexture = settings?.backgroundTexture ?: BackgroundTextureOption.AURORA
-
                 val isDark = when (themeMode) {
                     ThemeMode.AUTO -> isSystemInDarkTheme()
                     ThemeMode.LIGHT -> false
@@ -384,22 +386,24 @@ fun MyWalletApp(viewModel: MainViewModel) {
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            val notifs = generateRealNotifications(
-                budgets = budgets,
-                debts = debts,
-                accounts = accounts,
-                transactions = transactions,
-                currencySymbol = settings?.currencySymbol ?: "৳",
-                language = settings?.language ?: AppLanguage.ENGLISH,
-                notificationStore = viewModel.notificationStore,
-                extendedSettings = extendedSettings
-            )
-            NotificationHelper.syncSystemNotifications(
-                context = context,
-                notifications = notifs,
-                isBn = settings?.language == AppLanguage.BANGLA,
-                enabled = extendedSettings.notificationsEnabled && (settings?.notificationsEnabled ?: true)
-            )
+            runCatching {
+                val notifs = generateRealNotifications(
+                    budgets = budgets,
+                    debts = debts,
+                    accounts = accounts,
+                    transactions = transactions,
+                    currencySymbol = settings?.currencySymbol ?: "৳",
+                    language = settings?.language ?: AppLanguage.ENGLISH,
+                    notificationStore = viewModel.notificationStore,
+                    extendedSettings = extendedSettings
+                )
+                NotificationHelper.syncSystemNotifications(
+                    context = context,
+                    notifications = notifs,
+                    isBn = settings?.language == AppLanguage.BANGLA,
+                    enabled = extendedSettings.notificationsEnabled && (settings?.notificationsEnabled ?: true)
+                )
+            }
         }
     }
 
@@ -420,22 +424,24 @@ fun MyWalletApp(viewModel: MainViewModel) {
 
     // Sync Android system notifications whenever relevant financial data or settings change
     LaunchedEffect(budgets, debts, accounts, transactions, settings?.notificationsEnabled, settings?.language, storeUpdates, extendedSettings) {
-        val notifs = generateRealNotifications(
-            budgets = budgets,
-            debts = debts,
-            accounts = accounts,
-            transactions = transactions,
-            currencySymbol = settings?.currencySymbol ?: "৳",
-            language = settings?.language ?: AppLanguage.ENGLISH,
-            notificationStore = viewModel.notificationStore,
-            extendedSettings = extendedSettings
-        )
-        NotificationHelper.syncSystemNotifications(
-            context = context,
-            notifications = notifs,
-            isBn = settings?.language == AppLanguage.BANGLA,
-            enabled = extendedSettings.notificationsEnabled && (settings?.notificationsEnabled ?: true)
-        )
+        runCatching {
+            val notifs = generateRealNotifications(
+                budgets = budgets,
+                debts = debts,
+                accounts = accounts,
+                transactions = transactions,
+                currencySymbol = settings?.currencySymbol ?: "৳",
+                language = settings?.language ?: AppLanguage.ENGLISH,
+                notificationStore = viewModel.notificationStore,
+                extendedSettings = extendedSettings
+            )
+            NotificationHelper.syncSystemNotifications(
+                context = context,
+                notifications = notifs,
+                isBn = settings?.language == AppLanguage.BANGLA,
+                enabled = extendedSettings.notificationsEnabled && (settings?.notificationsEnabled ?: true)
+            )
+        }
     }
 
     // Keep resizable home-screen finance widgets in sync whenever balances, transactions, or preferences change
@@ -451,15 +457,17 @@ fun MyWalletApp(viewModel: MainViewModel) {
         settings?.themeColor,
         settings?.themeMode
     ) {
-        com.example.widget.FinanceWidgetUpdater.refreshAll(context)
+        runCatching {
+            com.example.widget.FinanceWidgetUpdater.refreshAll(context)
+        }
     }
 
     // Screen Lock enforcement via Android KeyguardManager
     val keyguardManager = remember(context) {
-        context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        runCatching { context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager }.getOrNull()
     }
-    val isDeviceSecure = remember(keyguardManager, extendedSettings.useScreenLock) {
-        keyguardManager?.isDeviceSecure == true
+    var isDeviceSecure by remember(keyguardManager) {
+        mutableStateOf(runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false))
     }
     var isUnlockedForSession by rememberSaveable { mutableStateOf(!extendedSettings.useScreenLock) }
     var lastStoppedAtMillis by rememberSaveable { mutableStateOf(0L) }
@@ -475,10 +483,12 @@ fun MyWalletApp(viewModel: MainViewModel) {
 
     val promptDeviceUnlock = {
         @Suppress("DEPRECATION")
-        val confirmIntent = keyguardManager?.createConfirmDeviceCredentialIntent(
-            "Hishab Pati Locked",
-            "Unlock with your device screen lock to continue"
-        )
+        val confirmIntent = runCatching {
+            keyguardManager?.createConfirmDeviceCredentialIntent(
+                "Hishab Pati Locked",
+                "Unlock with your device screen lock to continue"
+            )
+        }.getOrNull()
         if (confirmIntent != null) {
             try {
                 screenLockLauncher.launch(confirmIntent)
@@ -491,24 +501,33 @@ fun MyWalletApp(viewModel: MainViewModel) {
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, extendedSettings.useScreenLock, isDeviceSecure) {
+    DisposableEffect(lifecycleOwner, extendedSettings.useScreenLock, keyguardManager) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
                     lastStoppedAtMillis = System.currentTimeMillis()
                 }
                 Lifecycle.Event.ON_START -> {
+                    val secureNow = runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false)
+                    isDeviceSecure = secureNow
                     val now = System.currentTimeMillis()
                     if (extendedSettings.useScreenLock &&
-                        isDeviceSecure &&
+                        secureNow &&
                         lastStoppedAtMillis > 0L &&
                         (now - lastStoppedAtMillis) > 3000L
                     ) {
                         isUnlockedForSession = false
                         hasAutoPromptedLock = false
+                    } else if (!secureNow) {
+                        isUnlockedForSession = true
                     }
                 }
                 Lifecycle.Event.ON_RESUME -> {
+                    val secureNow = runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false)
+                    isDeviceSecure = secureNow
+                    if (!secureNow) {
+                        isUnlockedForSession = true
+                    }
                     viewModel.clearUpdatePermissionNoticeIfGranted(context)
                     viewModel.refreshWidgetSettingsFromStore()
                     viewModel.checkAndSyncOnAppResume()
@@ -524,7 +543,8 @@ fun MyWalletApp(viewModel: MainViewModel) {
 
     // When the user toggles Use Screen Lock on during an active session, keep the current session unlocked
     LaunchedEffect(extendedSettings.useScreenLock) {
-        if (!extendedSettings.useScreenLock) {
+        isDeviceSecure = runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false)
+        if (!extendedSettings.useScreenLock || !isDeviceSecure) {
             isUnlockedForSession = true
             hasAutoPromptedLock = false
         }

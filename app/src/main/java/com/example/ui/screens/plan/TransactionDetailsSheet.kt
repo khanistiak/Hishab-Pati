@@ -71,6 +71,7 @@ fun TransactionDetailsSheet(
     currencySymbol: String,
     accounts: List<AccountEntity>,
     language: AppLanguage = AppLanguage.ENGLISH,
+    enableSubcategories: Boolean = true,
     onDismiss: () -> Unit,
     onEditTransaction: (TransactionEntity) -> Unit
 ) {
@@ -204,7 +205,7 @@ fun TransactionDetailsSheet(
                     Spacer(modifier = Modifier.height(2.dp))
                     val subTitleText = buildString {
                         append(transaction.category)
-                        if (transaction.subcategory.isNotBlank()) {
+                        if (enableSubcategories && transaction.subcategory.isNotBlank()) {
                             append(" • ")
                             append(transaction.subcategory)
                         }

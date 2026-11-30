@@ -106,6 +106,8 @@ import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
+import com.example.ui.screens.transaction.AssignedBudgetPreviewCard
+import com.example.ui.screens.transaction.AssignedBudgetsPickerSheet
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -176,6 +178,8 @@ fun AddDebtTransactionScreen(
     val fallbackSelectedDebt by viewModel.selectedDebt.collectAsState()
     val txType by viewModel.debtTransactionType.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
+    val budgets by viewModel.budgets.collectAsState()
+    val transactions by viewModel.transactions.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
     val language = settings?.language ?: AppLanguage.ENGLISH
@@ -200,6 +204,8 @@ fun AddDebtTransactionScreen(
     }
 
     val isPayable = debt.type == DebtType.BORROWED
+    var assignedBudgetIds by remember(debt.id, txType) { mutableStateOf(emptySet<String>()) }
+    var showAssignedBudgetsSheet by remember(debt.id) { mutableStateOf(false) }
     val initial = debt.personName.trim().take(1).uppercase(Locale.US).ifEmpty { "?" }
     val displayTotal = if (debt.totalAmount > 0.0) debt.totalAmount else (debt.amount + debt.paidAmount)
     val remainingAmount = calculateDebtRemaining(debt)
@@ -211,6 +217,8 @@ fun AddDebtTransactionScreen(
 
     val normalizedTxKey = selectedTxType.trim().uppercase(Locale.ENGLISH).replace(" ", "_")
     val isInterestTx = normalizedTxKey == "ADD_INTEREST" || normalizedTxKey == "INTEREST"
+    val isIncreasePrincipalTx = normalizedTxKey in setOf("BORROW_MORE", "BORROWED_MORE", "LEND_MORE", "LENT_MORE", "INCREASE")
+    val isRepaymentOrCollection = !isInterestTx && !isIncreasePrincipalTx
 
     // Emerald (#059669) for inflow / Lent / Received; Coral-Rose (#DC2626) for outflow / Repay Debt / Borrow More
     val isInflowAction = when (normalizedTxKey) {
@@ -374,7 +382,8 @@ fun AddDebtTransactionScreen(
                     notes = notesInput,
                     tags = tagsInput,
                     customTitle = transactionName.ifBlank { defaultTxName },
-                    timestamp = selectedDateMillis
+                    timestamp = selectedDateMillis,
+                    assignedBudgetIds = if (isRepaymentOrCollection) assignedBudgetIds else emptySet()
                 )
             } else {
                 amountError = AppStrings.t("invalid_amount_error", language)
@@ -800,6 +809,11 @@ fun AddDebtTransactionScreen(
                                 } else null,
                                 onClick = {
                                     selectedTxType = optionKey
+                                    val nextNorm = optionKey.trim().uppercase(Locale.ENGLISH).replace(" ", "_")
+                                    if (nextNorm in setOf("BORROW_MORE", "BORROWED_MORE", "LEND_MORE", "LENT_MORE", "INCREASE", "ADD_INTEREST", "INTEREST")) {
+                                        assignedBudgetIds = emptySet()
+                                        showAssignedBudgetsSheet = false
+                                    }
                                     if (!hasCustomName) {
                                         transactionName = resolveDefaultTxName(optionKey)
                                     }
@@ -1058,6 +1072,30 @@ fun AddDebtTransactionScreen(
                 }
             }
 
+            // Assigned Budget Preview Card (only for repayment / collection transactions, not Borrow/Lend More or Interest)
+            if (isRepaymentOrCollection) {
+                item {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    AssignedBudgetPreviewCard(
+                        budgets = budgets,
+                        transactions = transactions,
+                        selectedCategoryName = if (isPayable) "Debt Repayment" else "Debt Collection",
+                        selectedSubcategoryName = "",
+                        selectedDateTimestamp = selectedDateMillis,
+                        pendingAmount = parsedAmount,
+                        excludeFromBudgets = false,
+                        editingTransactionId = null,
+                        currencySymbol = currencySymbol,
+                        language = language,
+                        assignedBudgetIds = assignedBudgetIds,
+                        onClick = {
+                            keyboardController?.hide()
+                            showAssignedBudgetsSheet = true
+                        }
+                    )
+                }
+            }
+
             // 5. Elevated Other Notes Bento Card
             item {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1144,7 +1182,24 @@ fun AddDebtTransactionScreen(
                 showDatePicker = false
             },
             onDismissRequest = { showDatePicker = false },
-            language = language
+            language = language,
+            firstDayOfWeek = extendedSettings.startOfWeek
+        )
+    }
+
+    if (showAssignedBudgetsSheet && isRepaymentOrCollection) {
+        AssignedBudgetsPickerSheet(
+            budgets = budgets,
+            transactions = transactions,
+            selectedCategoryName = if (isPayable) "Debt Repayment" else "Debt Collection",
+            selectedSubcategoryName = "",
+            selectedDateTimestamp = selectedDateMillis,
+            editingTransactionId = null,
+            assignedBudgetIds = assignedBudgetIds,
+            currencySymbol = currencySymbol,
+            language = language,
+            onAssignedBudgetIdsChange = { assignedBudgetIds = it },
+            onDismiss = { showAssignedBudgetsSheet = false }
         )
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.SouthWest
 import androidx.compose.material.icons.filled.SubdirectoryArrowRight
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.stripInternalDebtTags
@@ -69,7 +72,9 @@ import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
 import com.example.data.model.getDisplayName
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
+import com.example.ui.components.TranslucentCard
 import com.example.ui.screens.transaction.CategorySelectionSheetStyle
 import com.example.ui.screens.transaction.DisableSheetForceDark
 import com.example.ui.screens.transaction.SheetHeaderCircleActionButton
@@ -91,16 +96,30 @@ fun resolveTransactionCategoryVisuals(
     val isTransfer = tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT
     val isIncome = tx.type == TransactionType.INCOME || tx.type == TransactionType.BORROW
 
-    if (isTransfer) {
-        return "swap_horiz" to "#3B82F6"
-    }
-
-    val matchedCategory = categories.firstOrNull {
+    val nameMatches = categories.filter {
         it.name.equals(tx.category, ignoreCase = true) ||
             (it.nameBn.isNotBlank() && it.nameBn == tx.category)
     }
+    val matchedCategory = nameMatches.firstOrNull { cat ->
+        when {
+            isTransfer -> cat.isTransfer
+            isIncome -> cat.isIncome && !cat.isTransfer
+            else -> !cat.isIncome && !cat.isTransfer
+        }
+    } ?: nameMatches.firstOrNull()
+
     if (matchedCategory != null) {
-        return matchedCategory.iconName to matchedCategory.colorHex
+        val resolvedIcon = matchedCategory.iconName.ifBlank {
+            if (isTransfer) "swap_horiz" else if (isIncome) "payments" else "category"
+        }
+        val resolvedColor = matchedCategory.colorHex.ifBlank {
+            if (isTransfer) "#3B82F6" else if (isIncome) "#10B981" else "#EF4444"
+        }
+        return resolvedIcon to resolvedColor
+    }
+
+    if (isTransfer) {
+        return "swap_horiz" to "#3B82F6"
     }
 
     val fallbackIcon = when (tx.category.lowercase().trim()) {
@@ -140,10 +159,12 @@ fun TransactionDetailsBottomSheet(
     onDismiss: () -> Unit,
     onDuplicate: (TransactionEntity) -> Unit,
     onEdit: (TransactionEntity) -> Unit,
-    onDelete: (TransactionEntity) -> Unit
+    onDelete: (TransactionEntity) -> Unit,
+    enableSubcategories: Boolean = true,
+    budgets: List<BudgetEntity> = emptyList()
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val sheetContainerColor = if (isDark) Color(0xFF141824) else Color(0xFFF8FAFC)
+    val sheetContainerColor = if (isDark) Color(0xFF141522) else Color(0xFFF6F7FB)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -175,7 +196,9 @@ fun TransactionDetailsBottomSheet(
             onDismiss = onDismiss,
             onDuplicate = onDuplicate,
             onEdit = onEdit,
-            onDelete = onDelete
+            onDelete = onDelete,
+            enableSubcategories = enableSubcategories,
+            budgets = budgets
         )
     }
 }
@@ -197,7 +220,9 @@ fun TransactionDetailsSheetContent(
     onDuplicate: (TransactionEntity) -> Unit,
     onEdit: (TransactionEntity) -> Unit,
     onDelete: (TransactionEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enableSubcategories: Boolean = true,
+    budgets: List<BudgetEntity> = emptyList()
 ) {
     val isBn = language == AppLanguage.BANGLA
     val isExpense = transaction.type == TransactionType.EXPENSE || transaction.type == TransactionType.LEND
@@ -267,15 +292,13 @@ fun TransactionDetailsSheetContent(
             !(isTransfer && transaction.category.equals("Transfer", ignoreCase = true))
     }
 
-    val showSubcategoryRow = remember(transaction.subcategory) {
-        transaction.subcategory.isNotBlank()
+    val showSubcategoryRow = remember(transaction.subcategory, enableSubcategories) {
+        enableSubcategories && transaction.subcategory.isNotBlank()
     }
 
-    val cardSurfaceColor = if (isDark) Color(0xFF1E2436) else Color.White
-    val cardBorderColor = if (isDark) Color(0xFF2E364F) else Color(0xFFE2E8F0)
     val textPrimary = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
     val textSecondary = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
-    val dividerColor = if (isDark) Color(0xFF2A324B) else Color(0xFFF1F5F9)
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.35f)
 
     Column(
         modifier = modifier
@@ -314,12 +337,11 @@ fun TransactionDetailsSheetContent(
             )
         }
 
-        // 2. Premium Compact Hero Summary Card (Horizontal-or-compact Bento header card)
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = cardSurfaceColor,
-            border = BorderStroke(1.dp, cardBorderColor),
-            shadowElevation = if (isDark) 0.dp else 1.dp,
+        // 2. Premium Compact Hero Summary Card (Matching All Transactions Bento Style)
+        TranslucentCard(
+            cornerRadius = BentoCardDefaults.CornerRadius,
+            elevation = BentoCardDefaults.DefaultElevation,
+            isDarkTheme = isDark,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("tx_details_hero_card")
@@ -327,7 +349,7 @@ fun TransactionDetailsSheetContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CategoryIcon(
@@ -351,10 +373,11 @@ fun TransactionDetailsSheetContent(
                             text = displayTitle,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
+                                fontSize = 15.5.sp,
+                                lineHeight = 20.sp,
                                 color = textPrimary
                             ),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .weight(1f, fill = false)
@@ -367,7 +390,10 @@ fun TransactionDetailsSheetContent(
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = typeBadgeBgColor,
-                            border = BorderStroke(1.dp, typeAccentColor.copy(alpha = 0.3f)),
+                            border = BorderStroke(
+                                0.8.dp,
+                                typeAccentColor.copy(alpha = if (isDark) 0.24f else 0.16f)
+                            ),
                             modifier = Modifier.testTag("tx_details_type_badge")
                         ) {
                             Row(
@@ -384,10 +410,12 @@ fun TransactionDetailsSheetContent(
                                 Text(
                                     text = typeDisplayLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 11.5.sp,
                                         color = typeAccentColor
-                                    )
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -408,12 +436,11 @@ fun TransactionDetailsSheetContent(
             }
         }
 
-        // 3. Streamlined Wallet / Account Section Card (Remove Double-Nested Box)
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = cardSurfaceColor,
-            border = BorderStroke(1.dp, cardBorderColor),
-            shadowElevation = if (isDark) 0.dp else 1.dp,
+        // 3. Streamlined Wallet / Account Section Card
+        TranslucentCard(
+            cornerRadius = BentoCardDefaults.CornerRadius,
+            elevation = BentoCardDefaults.DefaultElevation,
+            isDarkTheme = isDark,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("tx_details_wallet_section")
@@ -442,11 +469,10 @@ fun TransactionDetailsSheetContent(
         }
 
         // 4. Structured Transaction Details Card (Category, Subcategory when present, Date & Time, Payee when present)
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = cardSurfaceColor,
-            border = BorderStroke(1.dp, cardBorderColor),
-            shadowElevation = if (isDark) 0.dp else 1.dp,
+        TranslucentCard(
+            cornerRadius = BentoCardDefaults.CornerRadius,
+            elevation = BentoCardDefaults.DefaultElevation,
+            isDarkTheme = isDark,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("tx_details_info_card")
@@ -454,7 +480,7 @@ fun TransactionDetailsSheetContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
             ) {
                 if (showCategoryRow) {
                     DetailInfoRow(
@@ -466,7 +492,7 @@ fun TransactionDetailsSheetContent(
                         textSecondary = textSecondary,
                         testTag = "tx_details_category_row"
                     )
-                    HorizontalDivider(color = dividerColor, thickness = 1.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                 }
 
                 if (showSubcategoryRow) {
@@ -479,7 +505,7 @@ fun TransactionDetailsSheetContent(
                         textSecondary = textSecondary,
                         testTag = "tx_details_subcategory_row"
                     )
-                    HorizontalDivider(color = dividerColor, thickness = 1.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                 }
 
                 DetailInfoRow(
@@ -493,7 +519,7 @@ fun TransactionDetailsSheetContent(
                 )
 
                 if (transaction.payeeOrPayer.isNotBlank()) {
-                    HorizontalDivider(color = dividerColor, thickness = 1.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                     DetailInfoRow(
                         icon = Icons.Default.Person,
                         iconTint = MaterialTheme.colorScheme.secondary,
@@ -508,17 +534,45 @@ fun TransactionDetailsSheetContent(
                         testTag = "tx_details_payee_row"
                     )
                 }
+
+                val assignedBudgetLabels = remember(transaction.assignedBudgetIds, budgets, enableSubcategories) {
+                    val assignedIds = transaction.parsedAssignedBudgetIds()
+                    if (assignedIds.isEmpty()) {
+                        emptyList()
+                    } else {
+                        assignedIds.mapNotNull { bId ->
+                            val b = budgets.firstOrNull { it.id == bId } ?: return@mapNotNull null
+                            when {
+                                b.name.isNotBlank() && !b.name.equals(b.categoryName, ignoreCase = true) -> b.name
+                                enableSubcategories && b.subcategoryName.isNotBlank() ->
+                                    "${b.categoryName} • ${b.subcategoryName}"
+                                else -> b.categoryName.ifBlank { b.name }
+                            }.trim().ifBlank { null }
+                        }.distinct()
+                    }
+                }
+                if (assignedBudgetLabels.isNotEmpty()) {
+                    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                    DetailInfoRow(
+                        icon = Icons.Default.PieChart,
+                        iconTint = Color(0xFF4F46E5),
+                        label = if (isBn) "নির্ধারিত বাজেট" else "Assigned Budgets",
+                        value = assignedBudgetLabels.joinToString(", "),
+                        textPrimary = textPrimary,
+                        textSecondary = textSecondary,
+                        testTag = "tx_details_assigned_budgets_row"
+                    )
+                }
             }
         }
 
         // 5. Smart Note Card — ONLY rendered when a note actually exists, with minHeight removed
         val displayNotes = remember(transaction.notes) { stripInternalDebtTags(transaction.notes) }
         if (displayNotes.isNotBlank()) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = cardSurfaceColor,
-                border = BorderStroke(1.dp, cardBorderColor),
-                shadowElevation = if (isDark) 0.dp else 1.dp,
+            TranslucentCard(
+                cornerRadius = BentoCardDefaults.CornerRadius,
+                elevation = BentoCardDefaults.DefaultElevation,
+                isDarkTheme = isDark,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("tx_details_notes_section")
@@ -526,7 +580,7 @@ fun TransactionDetailsSheetContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -569,7 +623,7 @@ fun TransactionDetailsSheetContent(
             }
         }
 
-        // 6. Sticky / Grounded Action Bar (Duplicate, Edit, Delete)
+        // 6. Sticky / Grounded Action Bar (Duplicate, Edit, Delete — Soft Bento Style)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -579,16 +633,15 @@ fun TransactionDetailsSheetContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Duplicate Button
-            val duplicateBg = if (isDark) Color(0xFF262E45) else Color(0xFFF1F5F9)
-            val duplicateBorder = if (isDark) Color(0xFF3B4666) else Color(0xFFCBD5E1)
             Surface(
                 onClick = { onDuplicate(transaction) },
-                shape = RoundedCornerShape(14.dp),
-                color = duplicateBg,
-                border = BorderStroke(1.dp, duplicateBorder),
+                shape = RoundedCornerShape(16.dp),
+                color = BentoCardDefaults.containerColor(isDark),
+                border = BentoCardDefaults.borderStroke(isDark, width = 0.8.dp),
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 46.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("tx_details_duplicate_button")
             ) {
                 Row(
@@ -616,22 +669,23 @@ fun TransactionDetailsSheetContent(
                 }
             }
 
-            // Edit Button (Primary tinted accent)
+            // Edit Button (Soft primary bento accent)
             val primaryColor = MaterialTheme.colorScheme.primary
-            val editBg = primaryColor.copy(alpha = if (isDark) 0.22f else 0.12f)
-            val editBorder = primaryColor.copy(alpha = if (isDark) 0.48f else 0.32f)
-            val editTint = if (isDark) Color(0xFF93C5FD).let {
+            val editBg = primaryColor.copy(alpha = if (isDark) 0.16f else 0.09f)
+            val editBorder = primaryColor.copy(alpha = if (isDark) 0.28f else 0.18f)
+            val editTint = if (isDark) {
                 if (primaryColor.luminance() > 0.35f) primaryColor else Color(0xFF60A5FA)
             } else primaryColor
 
             Surface(
                 onClick = { onEdit(transaction) },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = editBg,
-                border = BorderStroke(1.dp, editBorder),
+                border = BorderStroke(0.8.dp, editBorder),
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 46.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("tx_details_edit_button")
             ) {
                 Row(
@@ -649,7 +703,7 @@ fun TransactionDetailsSheetContent(
                     Text(
                         text = if (isBn) "সম্পাদনা" else "Edit",
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             color = editTint
                         ),
@@ -659,19 +713,20 @@ fun TransactionDetailsSheetContent(
                 }
             }
 
-            // Delete Button (Soft crimson accent)
+            // Delete Button (Soft crimson bento accent)
             val deleteTint = if (isDark) Color(0xFFF87171) else ExpenseRed
-            val deleteBg = ExpenseRed.copy(alpha = if (isDark) 0.18f else 0.10f)
-            val deleteBorder = ExpenseRed.copy(alpha = if (isDark) 0.42f else 0.28f)
+            val deleteBg = ExpenseRed.copy(alpha = if (isDark) 0.14f else 0.08f)
+            val deleteBorder = ExpenseRed.copy(alpha = if (isDark) 0.26f else 0.16f)
 
             Surface(
                 onClick = { onDelete(transaction) },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = deleteBg,
-                border = BorderStroke(1.dp, deleteBorder),
+                border = BorderStroke(0.8.dp, deleteBorder),
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 46.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("tx_details_delete_button")
             ) {
                 Row(
@@ -683,13 +738,13 @@ fun TransactionDetailsSheetContent(
                         imageVector = Icons.Default.DeleteOutline,
                         contentDescription = null,
                         tint = deleteTint,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = if (isBn) "মুছুন" else "Delete",
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             color = deleteTint
                         ),
@@ -719,7 +774,7 @@ private fun SingleWalletCardContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Text(
             text = if (isBn) "ওয়ালেট / অ্যাকাউন্ট" else "Wallet / Account",
@@ -766,7 +821,7 @@ private fun TransferWalletsCardContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag("tx_details_transfer_wallets_section")
     ) {
         // Source Wallet
@@ -795,18 +850,18 @@ private fun TransferWalletsCardContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp),
+                .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             HorizontalDivider(
                 modifier = Modifier.weight(1f),
                 color = dividerColor,
-                thickness = 1.dp
+                thickness = 0.8.dp
             )
             Surface(
                 shape = CircleShape,
-                color = TransferBlue.copy(alpha = if (isDark) 0.22f else 0.12f),
-                border = BorderStroke(1.dp, TransferBlue.copy(alpha = 0.30f)),
+                color = TransferBlue.copy(alpha = if (isDark) 0.18f else 0.10f),
+                border = BorderStroke(0.8.dp, TransferBlue.copy(alpha = if (isDark) 0.24f else 0.18f)),
                 modifier = Modifier
                     .padding(horizontal = 8.dp)
                     .size(26.dp)
@@ -823,7 +878,7 @@ private fun TransferWalletsCardContent(
             HorizontalDivider(
                 modifier = Modifier.weight(1f),
                 color = dividerColor,
-                thickness = 1.dp
+                thickness = 0.8.dp
             )
         }
 
@@ -864,15 +919,15 @@ private fun WalletEndpointRow(
     testTag: String
 ) {
     val isBn = language == AppLanguage.BANGLA
-    val rowBg = if (isDark) Color(0xFF161B29) else Color(0xFFF8FAFC)
-    val rowBorder = if (isDark) Color(0xFF2A324B) else Color(0xFFE2E8F0)
+    val rowBg = if (isDark) Color(0xFF171826) else Color(0xFFF8FAFC)
+    val rowBorder = BentoCardDefaults.borderColor(isDark).copy(alpha = if (isDark) 0.10f else 0.08f)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(rowBg)
-            .border(BorderStroke(1.dp, rowBorder), RoundedCornerShape(12.dp))
+            .border(BorderStroke(0.8.dp, rowBorder), RoundedCornerShape(16.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
@@ -910,18 +965,19 @@ private fun WalletEndpointRow(
                 Text(
                     text = account?.name?.takeIf { it.isNotBlank() } ?: fallbackName,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 14.5.sp,
                         color = textPrimary
                     ),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
 
                 if (!typeBadgeLabel.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (isDark) Color(0xFF283149) else Color(0xFFE2E8F0)
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isDark) Color(0xFF26273B) else Color(0xFFEEF2FF)
                     ) {
                         Text(
                             text = typeBadgeLabel,
@@ -930,7 +986,9 @@ private fun WalletEndpointRow(
                                 fontSize = 10.5.sp,
                                 color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569)
                             ),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -981,7 +1039,7 @@ private fun DetailInfoRow(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(0.42f)
+            modifier = Modifier.widthIn(max = 156.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -1004,11 +1062,13 @@ private fun DetailInfoRow(
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                     color = textSecondary
-                )
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Text(
             text = value,
@@ -1018,7 +1078,7 @@ private fun DetailInfoRow(
                 color = textPrimary
             ),
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(0.58f)
+            modifier = Modifier.weight(1f)
         )
     }
 }

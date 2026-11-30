@@ -338,6 +338,41 @@ private fun Step1BackupPreviewContent(
                         )
                     }
                 }
+
+                val oldestDate = preview.oldestTransactionDate?.trim()?.takeIf { it.isNotEmpty() }
+                val latestDate = preview.latestTransactionDate?.trim()?.takeIf { it.isNotEmpty() }
+                if (oldestDate != null || latestDate != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val oldestShort = oldestDate?.take(10)
+                    val latestShort = latestDate?.take(10)
+                    val isRange = oldestShort != null && latestShort != null && oldestShort != latestShort
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isRange) {
+                                if (isBangla) "লেনদেনের সময়কাল" else "Transaction Range"
+                            } else {
+                                if (isBangla) "সর্বশেষ লেনদেন" else "Latest Transaction"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (isRange) {
+                                "$oldestShort → $latestShort"
+                            } else {
+                                latestShort ?: oldestShort.orEmpty()
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
         }
 

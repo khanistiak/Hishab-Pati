@@ -251,6 +251,7 @@ internal fun StackedAccountCards(
 
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val hapticsEnabled = com.example.ui.util.LocalHapticsEnabled.current
     val density = LocalDensity.current
     val reducedMotion = rememberReducedMotionEnabled()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -457,7 +458,9 @@ internal fun StackedAccountCards(
                 snapBackJob = null
 
                 val baseIdx = commitActiveTransitionImmediately()
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (hapticsEnabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
 
                 if (reducedMotion) {
                     rawActiveIndex = nextIndexForDirection(baseIdx, direction, n)
@@ -931,7 +934,9 @@ internal fun StackedAccountCards(
                                                     startAtomicTransition(StackSwipeDirection.BACKWARD_LEFT, 0f)
                                                 } else {
                                                     val base = commitActiveTransitionImmediately()
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    if (hapticsEnabled) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
                                                     rawActiveIndex = (base + card.tapSlotOffset) % n
                                                 }
                                             }
