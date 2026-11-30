@@ -23,9 +23,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class FinanceCompactWidgetProvider : AppWidgetProvider() {
 
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == FinanceWidgetContracts.ACTION_TOGGLE_HIDE_BALANCE) {
-            val appContext = context.applicationContext ?: context
+    override fun onReceive(context: Context?, intent: Intent?) {
+        val safeContext = context ?: return
+        val safeIntent = intent ?: return
+        if (safeIntent.action == FinanceWidgetContracts.ACTION_TOGGLE_HIDE_BALANCE) {
+            val appContext = safeContext.applicationContext ?: safeContext
             val pendingResult = goAsync()
             widgetScope.launch {
                 try {
@@ -41,31 +43,33 @@ class FinanceCompactWidgetProvider : AppWidgetProvider() {
             }
             return
         }
-        super.onReceive(context, intent)
+        super.onReceive(safeContext, safeIntent)
     }
 
     override fun onUpdate(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
+        context: Context?,
+        appWidgetManager: AppWidgetManager?,
+        appWidgetIds: IntArray?
     ) {
-        if (appWidgetIds.isEmpty()) return
-        val appContext = context.applicationContext ?: context
+        val safeContext = context ?: return
+        val safeManager = appWidgetManager ?: return
+        val ids = appWidgetIds?.takeIf { it.isNotEmpty() } ?: return
+        val appContext = safeContext.applicationContext ?: safeContext
         val pendingResult = goAsync()
         widgetScope.launch {
             try {
                 withTimeoutOrNull(8_000L) {
                     val snapshot = FinanceWidgetDataLoader.loadSnapshot(appContext)
-                    for (appWidgetId in appWidgetIds) {
+                    for (appWidgetId in ids) {
                         runCatching {
-                            val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+                            val options = runCatching { safeManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
                             val views = FinanceCompactWidgetRenderer.buildRemoteViews(
                                 context = appContext,
                                 appWidgetId = appWidgetId,
                                 options = options,
                                 snapshot = snapshot
                             )
-                            appWidgetManager.updateAppWidget(appWidgetId, views)
+                            safeManager.updateAppWidget(appWidgetId, views)
                         }
                     }
                 }
@@ -78,25 +82,49 @@ class FinanceCompactWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onAppWidgetOptionsChanged(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
+        context: Context?,
+        appWidgetManager: AppWidgetManager?,
         appWidgetId: Int,
-        newOptions: Bundle
+        newOptions: Bundle?
     ) {
-        val appContext = context.applicationContext ?: context
+        val safeContext = context ?: return
+        val safeManager = appWidgetManager ?: return
+        val appContext = safeContext.applicationContext ?: safeContext
+        val resolvedOptions = if (newOptions != null && !newOptions.isEmpty) {
+            newOptions
+        } else {
+            runCatching { safeManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
+        }
+        val cached = FinanceWidgetDataLoader.getFreshCachedSnapshot(maxAgeMs = 10_000L)
+        if (cached != null) {
+            runCatching {
+                val views = FinanceCompactWidgetRenderer.buildRemoteViews(
+                    context = appContext,
+                    appWidgetId = appWidgetId,
+                    options = resolvedOptions,
+                    snapshot = cached
+                )
+                safeManager.updateAppWidget(appWidgetId, views)
+            }
+            if (FinanceWidgetDataLoader.isCacheFresh(maxAgeMs = 2_000L)) return
+        }
         val pendingResult = goAsync()
         widgetScope.launch {
             try {
                 withTimeoutOrNull(8_000L) {
                     val snapshot = FinanceWidgetDataLoader.loadSnapshot(appContext)
                     runCatching {
+                        val latestOptions = runCatching { safeManager.getAppWidgetOptions(appWidgetId) }
+                            .getOrNull()
+                            ?.takeIf { !it.isEmpty }
+                            ?: resolvedOptions
                         val views = FinanceCompactWidgetRenderer.buildRemoteViews(
                             context = appContext,
                             appWidgetId = appWidgetId,
-                            options = newOptions,
+                            options = latestOptions,
                             snapshot = snapshot
                         )
-                        appWidgetManager.updateAppWidget(appWidgetId, views)
+                        safeManager.updateAppWidget(appWidgetId, views)
                     }
                 }
             } catch (_: Throwable) {
@@ -123,7 +151,9 @@ internal object FinanceCompactWidgetRenderer {
         context: Context,
         appWidgetId: Int,
         options: Bundle?,
-        snapshot: FinanceWidgetSnapshot
+        snapshot: FinanceWidgetSnapshot,
+        providerClass: Class<*> = FinanceCompactWidgetProvider::class.java,
+        defaultBalanceTitle: String? = null
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_compact_finance)
         val isBn = snapshot.language == AppLanguage.BANGLA
@@ -145,9 +175,9 @@ internal object FinanceCompactWidgetRenderer {
 
         val layoutHeightDp = effectiveHeightDp / fontScale
         val layoutWidthDp = effectiveWidthDp / fontScale
-        val isTightHeight = layoutHeightDp < 138f
+        val isTightHeight = layoutHeightDp < 142f
         val isTallHeight = layoutHeightDp >= 162f
-        val isTightWidth = layoutWidthDp < 134f
+        val isTightWidth = layoutWidthDp < 148f
 
         // 1. Dynamic Settings Theme Color Sync
         val themeVisual = FinanceWidgetRenderer.resolveThemeVisual(snapshot.themeColor)
@@ -197,17 +227,17 @@ internal object FinanceCompactWidgetRenderer {
             val clean = snapshot.selectedWalletName.trim()
             if (isBn) clean else clean.uppercase(Locale.US)
         } else {
-            if (isBn) "ব্যালেন্স" else "BALANCE"
+            defaultBalanceTitle ?: if (isBn) "ব্যালেন্স" else "BALANCE"
         }
         val maxLabelWidthDp = (effectiveWidthDp - padHorizDp * 2 - 28 - 10 - 27)
-            .coerceAtLeast(52)
+            .coerceAtLeast(48)
             .toFloat()
         val headerLabelSp = FinanceWidgetRenderer.fitHeaderTitleForEye(
             titleText = balanceLabelText,
             maxLabelWidthDp = maxLabelWidthDp,
             fontScale = fontScale,
             preferredSp = if (isTightHeight || isTightWidth) 10f else 11.5f,
-            minSp = 9.5f
+            minSp = 8.5f
         )
 
         views.setTextViewText(R.id.widget_compact_balance_label, balanceLabelText)
@@ -229,11 +259,12 @@ internal object FinanceCompactWidgetRenderer {
         }
 
         val preferredBalanceSp = when {
-            isTightHeight || isTightWidth -> 22f
-            effectiveWidthDp >= 168 -> 27.5f
-            else -> 25f
+            isTightHeight || isTightWidth -> 23f
+            isTallHeight && effectiveWidthDp >= 168 -> 28f
+            effectiveWidthDp >= 168 -> 27f
+            else -> 26f
         }
-        val balanceAvailWidthDp = (effectiveWidthDp - padHorizDp * 2 - 2).coerceAtLeast(82).toFloat()
+        val balanceAvailWidthDp = (effectiveWidthDp - padHorizDp * 2 - 4).coerceAtLeast(82).toFloat()
         val (balanceText, balanceSp) = if (snapshot.hideBalance) {
             "${symbol}••••••" to preferredBalanceSp
         } else {
@@ -266,7 +297,7 @@ internal object FinanceCompactWidgetRenderer {
         val expenseLabelText = if (isBn) "ব্যয়" else "Expense"
 
         val innerRowWidthDp = (effectiveWidthDp - padHorizDp * 2 - pillPadHorizDp * 2 - 21)
-            .coerceAtLeast(62)
+            .coerceAtLeast(40)
             .toFloat()
         val preferredLabelSp = if (isTightHeight || isTightWidth) 10.5f else 11.5f
         val preferredValueSp = if (isTightHeight) 11.5f else 12.5f
@@ -275,7 +306,7 @@ internal object FinanceCompactWidgetRenderer {
             FinanceWidgetRenderer.CashflowPillSpec(incomeLabelText, preferredLabelSp, "${symbol}••••", preferredValueSp)
         } else {
             FinanceWidgetRenderer.fitCashflowRow(
-                prefixSign = "+",
+                prefixSign = "",
                 amount = snapshot.monthIncome,
                 symbol = symbol,
                 language = snapshot.language,
@@ -285,14 +316,14 @@ internal object FinanceCompactWidgetRenderer {
                 preferredLabelSp = preferredLabelSp,
                 minLabelSp = 8.0f,
                 preferredValueSp = preferredValueSp,
-                minFullValueSp = 9.5f
+                minFullValueSp = 8.5f
             )
         }
         val outSpec = if (snapshot.hideBalance) {
             FinanceWidgetRenderer.CashflowPillSpec(expenseLabelText, preferredLabelSp, "${symbol}••••", preferredValueSp)
         } else {
             FinanceWidgetRenderer.fitCashflowRow(
-                prefixSign = "-",
+                prefixSign = "",
                 amount = snapshot.monthExpense,
                 symbol = symbol,
                 language = snapshot.language,
@@ -302,7 +333,7 @@ internal object FinanceCompactWidgetRenderer {
                 preferredLabelSp = preferredLabelSp,
                 minLabelSp = 8.0f,
                 preferredValueSp = preferredValueSp,
-                minFullValueSp = 9.5f
+                minFullValueSp = 8.5f
             )
         }
 
@@ -328,7 +359,7 @@ internal object FinanceCompactWidgetRenderer {
 
         FinanceWidgetContracts.createBroadcastPendingIntent(
             context = context,
-            providerClass = FinanceCompactWidgetProvider::class.java,
+            providerClass = providerClass,
             appWidgetId = appWidgetId,
             slot = FinanceWidgetContracts.SLOT_COMPACT_EYE_TOGGLE,
             widgetAction = FinanceWidgetContracts.ACTION_TOGGLE_HIDE_BALANCE

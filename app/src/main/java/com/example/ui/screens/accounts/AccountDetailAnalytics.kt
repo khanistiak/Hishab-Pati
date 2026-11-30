@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -59,6 +60,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.TranslucentCard
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -163,16 +165,17 @@ fun AccountQuickActionBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (isCreditCard) 8.dp else 10.dp)
     ) {
         AccountQuickActionPill(
             icon = Icons.Rounded.Add,
             label = AppStrings.t("quick_add", language),
             onClick = onAddClick,
             modifier = Modifier
-                .weight(1f)
+                .weight(if (isCreditCard) 0.88f else 1f)
                 .testTag("account_quick_add_pill"),
-            accentColor = MaterialTheme.colorScheme.primary
+            accentColor = MaterialTheme.colorScheme.primary,
+            isCompact = isCreditCard
         )
 
         if (isCreditCard) {
@@ -181,18 +184,20 @@ fun AccountQuickActionBar(
                 label = AppStrings.t("pay_bill", language),
                 onClick = onPayBillClick,
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.96f)
                     .testTag("account_pay_bill_pill"),
-                accentColor = MaterialTheme.colorScheme.primary
+                accentColor = MaterialTheme.colorScheme.primary,
+                isCompact = true
             )
             AccountQuickActionPill(
                 icon = Icons.Rounded.ReceiptLong,
                 label = AppStrings.t("statement_label", language),
                 onClick = onStatementClick,
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1.16f)
                     .testTag("account_statement_pill"),
-                accentColor = MaterialTheme.colorScheme.onSurface
+                accentColor = MaterialTheme.colorScheme.onSurface,
+                isCompact = true
             )
         } else {
             AccountQuickActionPill(
@@ -202,7 +207,8 @@ fun AccountQuickActionBar(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("account_quick_transfer_pill"),
-                accentColor = MaterialTheme.colorScheme.onSurface
+                accentColor = MaterialTheme.colorScheme.onSurface,
+                isCompact = false
             )
         }
     }
@@ -214,24 +220,41 @@ private fun AccountQuickActionPill(
     label: String,
     accentColor: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val pillBg = if (isDark) Color(0xFF192234) else Color.White
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    val pillShape = RoundedCornerShape(16.dp)
+    val pillBg = BentoCardDefaults.containerColor(isDark)
+    val pillModifier = if (!isDark) {
+        modifier
+            .height(48.dp)
+            .shadow(
+                elevation = BentoCardDefaults.DefaultElevation,
+                shape = pillShape,
+                ambientColor = BentoCardDefaults.shadowAmbientColor(false),
+                spotColor = BentoCardDefaults.shadowSpotColor(false)
+            )
+            .clip(pillShape)
+            .clickable(onClick = onClick)
+    } else {
+        modifier
+            .height(48.dp)
+            .clip(pillShape)
+            .clickable(onClick = onClick)
+    }
 
     Surface(
-        modifier = modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        modifier = pillModifier,
+        shape = pillShape,
         color = pillBg,
-        shadowElevation = if (isDark) 0.dp else 1.5.dp
+        border = BentoCardDefaults.borderStroke(isDark),
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = if (isCompact) 8.dp else 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -239,17 +262,18 @@ private fun AccountQuickActionPill(
                 imageVector = icon,
                 contentDescription = label,
                 tint = accentColor,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.5.sp,
+                    fontSize = if (isCompact) 12.5.sp else 13.5.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -514,7 +538,7 @@ fun AccountEntriesSummaryRow(
     language: AppLanguage,
     modifier: Modifier = Modifier
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val emerald = if (isDark) Color(0xFF34D399) else Color(0xFF059669)
     val coral = if (isDark) Color(0xFFFB7185) else Color(0xFFDC2626)
 
@@ -522,10 +546,11 @@ fun AccountEntriesSummaryRow(
         var inflow = 0.0
         var outflow = 0.0
         filteredTxs.forEach { tx ->
+            val safeAmt = if (tx.amount.isFinite()) tx.amount else 0.0
             val isIncoming = tx.type == TransactionType.INCOME ||
                 (tx.type == TransactionType.TRANSFER && tx.toAccountId == accountId) ||
                 (tx.type == TransactionType.CC_PAYMENT && tx.toAccountId == accountId)
-            if (isIncoming) inflow += tx.amount else outflow += tx.amount
+            if (isIncoming) inflow += safeAmt else outflow += safeAmt
         }
         inflow to outflow
     }
@@ -533,7 +558,7 @@ fun AccountEntriesSummaryRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 6.dp)
+            .padding(horizontal = 24.dp, vertical = 4.dp)
             .testTag("account_entries_summary_row"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically

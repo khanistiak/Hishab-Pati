@@ -96,9 +96,11 @@ data class FinanceWidgetSnapshot(
  */
 class FinanceHomeWidgetProvider : AppWidgetProvider() {
 
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == FinanceWidgetContracts.ACTION_TOGGLE_HIDE_BALANCE) {
-            val appContext = context.applicationContext ?: context
+    override fun onReceive(context: Context?, intent: Intent?) {
+        val safeContext = context ?: return
+        val safeIntent = intent ?: return
+        if (safeIntent.action == FinanceWidgetContracts.ACTION_TOGGLE_HIDE_BALANCE) {
+            val appContext = safeContext.applicationContext ?: safeContext
             val pendingResult = goAsync()
             widgetScope.launch {
                 try {
@@ -114,31 +116,33 @@ class FinanceHomeWidgetProvider : AppWidgetProvider() {
             }
             return
         }
-        super.onReceive(context, intent)
+        super.onReceive(safeContext, safeIntent)
     }
 
     override fun onUpdate(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
+        context: Context?,
+        appWidgetManager: AppWidgetManager?,
+        appWidgetIds: IntArray?
     ) {
-        if (appWidgetIds.isEmpty()) return
-        val appContext = context.applicationContext ?: context
+        val safeContext = context ?: return
+        val safeManager = appWidgetManager ?: return
+        val ids = appWidgetIds?.takeIf { it.isNotEmpty() } ?: return
+        val appContext = safeContext.applicationContext ?: safeContext
         val pendingResult = goAsync()
         widgetScope.launch {
             try {
                 withTimeoutOrNull(8_000L) {
                     val snapshot = FinanceWidgetDataLoader.loadSnapshot(appContext)
-                    for (appWidgetId in appWidgetIds) {
+                    for (appWidgetId in ids) {
                         runCatching {
-                            val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+                            val options = runCatching { safeManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
                             val views = FinanceWidgetRenderer.buildRemoteViews(
                                 context = appContext,
                                 appWidgetId = appWidgetId,
                                 options = options,
                                 snapshot = snapshot
                             )
-                            appWidgetManager.updateAppWidget(appWidgetId, views)
+                            safeManager.updateAppWidget(appWidgetId, views)
                         }
                     }
                 }
@@ -151,25 +155,49 @@ class FinanceHomeWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onAppWidgetOptionsChanged(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
+        context: Context?,
+        appWidgetManager: AppWidgetManager?,
         appWidgetId: Int,
-        newOptions: Bundle
+        newOptions: Bundle?
     ) {
-        val appContext = context.applicationContext ?: context
+        val safeContext = context ?: return
+        val safeManager = appWidgetManager ?: return
+        val appContext = safeContext.applicationContext ?: safeContext
+        val resolvedOptions = if (newOptions != null && !newOptions.isEmpty) {
+            newOptions
+        } else {
+            runCatching { safeManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
+        }
+        val cached = FinanceWidgetDataLoader.getFreshCachedSnapshot(maxAgeMs = 10_000L)
+        if (cached != null) {
+            runCatching {
+                val views = FinanceWidgetRenderer.buildRemoteViews(
+                    context = appContext,
+                    appWidgetId = appWidgetId,
+                    options = resolvedOptions,
+                    snapshot = cached
+                )
+                safeManager.updateAppWidget(appWidgetId, views)
+            }
+            if (FinanceWidgetDataLoader.isCacheFresh(maxAgeMs = 2_000L)) return
+        }
         val pendingResult = goAsync()
         widgetScope.launch {
             try {
                 withTimeoutOrNull(8_000L) {
                     val snapshot = FinanceWidgetDataLoader.loadSnapshot(appContext)
                     runCatching {
+                        val latestOptions = runCatching { safeManager.getAppWidgetOptions(appWidgetId) }
+                            .getOrNull()
+                            ?.takeIf { !it.isEmpty }
+                            ?: resolvedOptions
                         val views = FinanceWidgetRenderer.buildRemoteViews(
                             context = appContext,
                             appWidgetId = appWidgetId,
-                            options = newOptions,
+                            options = latestOptions,
                             snapshot = snapshot
                         )
-                        appWidgetManager.updateAppWidget(appWidgetId, views)
+                        safeManager.updateAppWidget(appWidgetId, views)
                     }
                 }
             } catch (_: Throwable) {
@@ -256,6 +284,21 @@ object FinanceWidgetUpdater {
 
 internal object FinanceWidgetDataLoader {
 
+    @Volatile
+    private var cachedSnapshot: FinanceWidgetSnapshot? = null
+
+    @Volatile
+    private var cachedSnapshotAtMs: Long = 0L
+
+    fun getFreshCachedSnapshot(maxAgeMs: Long): FinanceWidgetSnapshot? {
+        val snap = cachedSnapshot ?: return null
+        return if ((System.currentTimeMillis() - cachedSnapshotAtMs) <= maxAgeMs) snap else null
+    }
+
+    fun isCacheFresh(maxAgeMs: Long): Boolean {
+        return cachedSnapshot != null && (System.currentTimeMillis() - cachedSnapshotAtMs) <= maxAgeMs
+    }
+
     suspend fun loadSnapshot(context: Context): FinanceWidgetSnapshot {
         return try {
             val appCtx = context.applicationContext ?: context
@@ -327,7 +370,7 @@ internal object FinanceWidgetDataLoader {
                     }
                 }
                 .sortedByDescending { it.timestamp }
-                .take(5)
+                .take(FinanceWidgetRenderer.MAX_EXPANDED_ROWS)
 
             // Budgets summary
             val refMonthKey = String.format(Locale.US, "%04d-%02d", refYear, refMonth + 1)
@@ -366,7 +409,7 @@ internal object FinanceWidgetDataLoader {
                 )
             }.sortedByDescending { item ->
                 if (item.limit > 0.0) item.spent / item.limit else 0.0
-            }.take(5)
+            }.take(FinanceWidgetRenderer.MAX_EXPANDED_ROWS)
 
             // Active Loans (Borrowed & Lent)
             val loanItems = debts
@@ -383,7 +426,7 @@ internal object FinanceWidgetDataLoader {
                         dueLabel = dueStr
                     )
                 }
-                .take(5)
+                .take(FinanceWidgetRenderer.MAX_EXPANDED_ROWS)
 
             // Upcoming Bills (Credit cards due + payable borrowed loans)
             val ccBills = accounts
@@ -429,12 +472,12 @@ internal object FinanceWidgetDataLoader {
                         isCreditCard = false
                     )
                 }
-            val billItems = (ccBills + borrowedBills).take(5)
+            val billItems = (ccBills + borrowedBills).take(FinanceWidgetRenderer.MAX_EXPANDED_ROWS)
 
             // Savings Goals
             val goalItems = savingsGoals
                 .sortedWith(compareBy<SavingsGoalEntity> { it.isCompleted }.thenByDescending { it.createdAt })
-                .take(5)
+                .take(FinanceWidgetRenderer.MAX_EXPANDED_ROWS)
                 .map { goal ->
                     WidgetGoalItem(
                         id = goal.id,
@@ -445,7 +488,7 @@ internal object FinanceWidgetDataLoader {
                     )
                 }
 
-            FinanceWidgetSnapshot(
+            val snapshot = FinanceWidgetSnapshot(
                 totalBalance = displayBalance,
                 selectedWalletName = selectedWalletName,
                 hideBalance = widgetSettings.hideBalance,
@@ -461,8 +504,11 @@ internal object FinanceWidgetDataLoader {
                 billItems = billItems,
                 goalItems = goalItems
             )
+            cachedSnapshot = snapshot
+            cachedSnapshotAtMs = System.currentTimeMillis()
+            snapshot
         } catch (_: Throwable) {
-            FinanceWidgetSnapshot()
+            cachedSnapshot ?: FinanceWidgetSnapshot()
         }
     }
 }
@@ -484,6 +530,8 @@ internal object FinanceWidgetRenderer {
         val heroExpandedTopBgRes: Int,
         val accentColor: Int
     )
+
+    internal const val MAX_EXPANDED_ROWS = 12
 
     private val txRowSlots = listOf(
         TxRowIds(
@@ -529,6 +577,69 @@ internal object FinanceWidgetRenderer {
             titleId = R.id.widget_tx_title_5,
             subtitleId = R.id.widget_tx_subtitle_5,
             amountId = R.id.widget_tx_amount_5,
+            dividerId = R.id.widget_tx_div_5
+        ),
+        TxRowIds(
+            rowId = R.id.widget_tx_row_6,
+            badgeId = R.id.widget_tx_badge_6,
+            iconId = R.id.widget_tx_icon_6,
+            titleId = R.id.widget_tx_title_6,
+            subtitleId = R.id.widget_tx_subtitle_6,
+            amountId = R.id.widget_tx_amount_6,
+            dividerId = R.id.widget_tx_div_6
+        ),
+        TxRowIds(
+            rowId = R.id.widget_tx_row_7,
+            badgeId = R.id.widget_tx_badge_7,
+            iconId = R.id.widget_tx_icon_7,
+            titleId = R.id.widget_tx_title_7,
+            subtitleId = R.id.widget_tx_subtitle_7,
+            amountId = R.id.widget_tx_amount_7,
+            dividerId = R.id.widget_tx_div_7
+        ),
+        TxRowIds(
+            rowId = R.id.widget_tx_row_8,
+            badgeId = R.id.widget_tx_badge_8,
+            iconId = R.id.widget_tx_icon_8,
+            titleId = R.id.widget_tx_title_8,
+            subtitleId = R.id.widget_tx_subtitle_8,
+            amountId = R.id.widget_tx_amount_8,
+            dividerId = R.id.widget_tx_div_8
+        ),
+        TxRowIds(
+            rowId = R.id.widget_tx_row_9,
+            badgeId = R.id.widget_tx_badge_9,
+            iconId = R.id.widget_tx_icon_9,
+            titleId = R.id.widget_tx_title_9,
+            subtitleId = R.id.widget_tx_subtitle_9,
+            amountId = R.id.widget_tx_amount_9,
+            dividerId = R.id.widget_tx_div_9
+        ),
+        TxRowIds(
+            rowId = R.id.widget_tx_row_10,
+            badgeId = R.id.widget_tx_badge_10,
+            iconId = R.id.widget_tx_icon_10,
+            titleId = R.id.widget_tx_title_10,
+            subtitleId = R.id.widget_tx_subtitle_10,
+            amountId = R.id.widget_tx_amount_10,
+            dividerId = R.id.widget_tx_div_10
+        ),
+        TxRowIds(
+            rowId = R.id.widget_tx_row_11,
+            badgeId = R.id.widget_tx_badge_11,
+            iconId = R.id.widget_tx_icon_11,
+            titleId = R.id.widget_tx_title_11,
+            subtitleId = R.id.widget_tx_subtitle_11,
+            amountId = R.id.widget_tx_amount_11,
+            dividerId = R.id.widget_tx_div_11
+        ),
+        TxRowIds(
+            rowId = R.id.widget_tx_row_12,
+            badgeId = R.id.widget_tx_badge_12,
+            iconId = R.id.widget_tx_icon_12,
+            titleId = R.id.widget_tx_title_12,
+            subtitleId = R.id.widget_tx_subtitle_12,
+            amountId = R.id.widget_tx_amount_12,
             dividerId = null
         )
     )
@@ -563,29 +674,47 @@ internal object FinanceWidgetRenderer {
             context.resources.displayMetrics.density
         }.getOrDefault(1f).coerceAtLeast(1f)
 
-        val isNarrow = effectiveWidthDp < 235
+        val isNarrow = effectiveWidthDp < 245
         val isUltraNarrow = effectiveWidthDp < 185
+        val useStackedPills = isNarrow
 
-        // Compute conservative row capacity accounting for system fontScale so rows are never sliced mid-line
-        val estimatedHeroDp = 86f + 62f * fontScale
-        val txHeaderChromeDp = 26f + 20f * fontScale
-        val rowHeightDp = 12f + maxOf(30f, 26f * fontScale)
-        val remainingForRowsDp = effectiveHeightDp - estimatedHeroDp - txHeaderChromeDp - 10f
-        val maxRows = if (remainingForRowsDp < rowHeightDp) {
+        // Compute dynamic row capacity from current widget height & fontScale so rows fill tall widgets cleanly without clipping
+        val estimatedHeroDp = (if (useStackedPills) 129f else 95f) + 64f * fontScale
+        val baseSectionPadVertDp = 11f
+        val txHeaderChromeDp = (baseSectionPadVertDp * 2f) + maxOf(22f, 18f * fontScale) + 3f
+        val baseRowPadVertDp = 4f
+        val rowContentHeightDp = maxOf(29f, 26.5f * fontScale + 2f)
+        val baseRowStepDp = (baseRowPadVertDp * 2f) + rowContentHeightDp + 1f
+        val availableForListDp = effectiveHeightDp - estimatedHeroDp - txHeaderChromeDp - 4f
+        val maxRows = if (availableForListDp < (baseRowStepDp - 1f)) {
             0
         } else {
-            (remainingForRowsDp / rowHeightDp).toInt().coerceIn(0, 5)
+            ((availableForListDp + 1f) / baseRowStepDp).toInt().coerceIn(0, MAX_EXPANDED_ROWS)
+        }
+
+        val isExpanded = maxRows > 0
+
+        // When resized down to 2x2 / compact dimensions, delegate directly to the native 2x2 layout
+        // so TOTAL BALANCE + eye icon, +, balance, and stacked Income/Expense pills stay crisp & unclipped.
+        if (useStackedPills && !isExpanded) {
+            return FinanceCompactWidgetRenderer.buildRemoteViews(
+                context = context,
+                appWidgetId = appWidgetId,
+                options = options,
+                snapshot = snapshot,
+                providerClass = FinanceHomeWidgetProvider::class.java,
+                defaultBalanceTitle = if (isBn) "মোট ব্যালেন্স" else "TOTAL BALANCE"
+            )
         }
 
         // 1. Unified Bento Box Container & Theme Sync
         val themeVisual = resolveThemeVisual(snapshot.themeColor)
-        val isExpanded = maxRows > 0
         runCatching {
+            views.setInt(R.id.widget_root_container, "setBackgroundResource", android.R.color.transparent)
             if (isExpanded) {
-                views.setInt(R.id.widget_root_container, "setBackgroundResource", R.drawable.bg_widget_bento_shell)
                 views.setInt(R.id.widget_hero_card, "setBackgroundResource", themeVisual.heroExpandedTopBgRes)
+                views.setInt(R.id.widget_transactions_section, "setBackgroundResource", R.drawable.bg_widget_bento_bottom)
             } else {
-                views.setInt(R.id.widget_root_container, "setBackgroundResource", android.R.color.transparent)
                 views.setInt(R.id.widget_hero_card, "setBackgroundResource", themeVisual.heroCompactBgRes)
             }
             views.setTextColor(R.id.widget_see_all_button, themeVisual.accentColor)
@@ -596,7 +725,7 @@ internal object FinanceWidgetRenderer {
         val padEndDp = if (isUltraNarrow) 14 else if (isNarrow) 16 else 18
         val padVertDp = when {
             isUltraNarrow -> 11
-            !isExpanded -> ((effectiveHeightDp - 134) / 2).coerceIn(13, 22)
+            !isExpanded -> ((effectiveHeightDp - 138) / 2).coerceIn(12, 20)
             else -> 13
         }
         runCatching {
@@ -616,14 +745,14 @@ internal object FinanceWidgetRenderer {
             if (isBn) "মোট ব্যালেন্স" else "TOTAL BALANCE"
         }
         val maxLabelWidthDp = (effectiveWidthDp - padStartDp - padEndDp - 34 - 12 - 30)
-            .coerceAtLeast(80)
+            .coerceAtLeast(56)
             .toFloat()
         val labelSp = fitHeaderTitleForEye(
             titleText = balanceLabelText,
             maxLabelWidthDp = maxLabelWidthDp,
             fontScale = fontScale,
             preferredSp = if (isUltraNarrow) 10.5f else 11.5f,
-            minSp = 9.5f
+            minSp = 8.5f
         )
 
         views.setTextViewText(R.id.widget_total_balance_label, balanceLabelText)
@@ -645,11 +774,17 @@ internal object FinanceWidgetRenderer {
         }
 
         val preferredBalanceSp = when {
-            isUltraNarrow -> 22f
-            isNarrow -> 25f
-            else -> 28f
+            isUltraNarrow -> 23f
+            isNarrow -> 26f
+            !isExpanded -> when {
+                effectiveWidthDp >= 300 -> 30.5f
+                effectiveHeightDp < 145 -> 28.5f
+                else -> 29.5f
+            }
+            effectiveWidthDp >= 300 && effectiveHeightDp >= 380 -> 31.5f
+            else -> 30f
         }
-        val availableBalanceWidthDp = (effectiveWidthDp - padStartDp - padEndDp - 4).coerceAtLeast(88)
+        val availableBalanceWidthDp = (effectiveWidthDp - padStartDp - padEndDp - 6).coerceAtLeast(88)
         val (balanceText, balanceSp) = if (snapshot.hideBalance) {
             "${symbol}••••••" to preferredBalanceSp
         } else {
@@ -678,18 +813,25 @@ internal object FinanceWidgetRenderer {
         )
         views.setViewVisibility(R.id.widget_this_month_label, View.VISIBLE)
 
-        val pillRowWidthDp = (effectiveWidthDp - padStartDp - padEndDp).coerceAtLeast(96)
-        val singlePillInnerWidthDp = ((pillRowWidthDp - 8f) / 2f - 41f).coerceAtLeast(48f)
+        val pillRowWidthDp = (effectiveWidthDp - padStartDp - padEndDp).coerceAtLeast(88)
+        val isMediumSideBySide = !useStackedPills && effectiveWidthDp < 285
+        val sidePillPadHorizDp = if (isMediumSideBySide) 7f else 10f
+        val stackedPillPadHorizDp = if (isUltraNarrow) 7f else 9f
+        val singlePillInnerWidthDp = if (useStackedPills) {
+            (pillRowWidthDp - stackedPillPadHorizDp * 2f - 21f).coerceAtLeast(40f)
+        } else {
+            ((pillRowWidthDp - 8f) / 2f - (sidePillPadHorizDp * 2f + 21f)).coerceAtLeast(32f)
+        }
         val incomeLabelText = if (isBn) "আয়" else "Income"
         val expenseLabelText = if (isBn) "ব্যয়" else "Expense"
         val preferredPillLabelSp = if (isUltraNarrow) 10.5f else if (isNarrow) 11f else 11.5f
-        val preferredPillValueSp = if (isUltraNarrow) 11f else if (isNarrow) 12f else 12.5f
+        val preferredPillValueSp = if (isUltraNarrow) 11.5f else if (isNarrow) 12f else 12.5f
 
         val inSpec = if (snapshot.hideBalance) {
             CashflowPillSpec(incomeLabelText, preferredPillLabelSp, "${symbol}••••", preferredPillValueSp)
         } else {
             fitCashflowRow(
-                prefixSign = "+",
+                prefixSign = "",
                 amount = snapshot.monthIncome,
                 symbol = symbol,
                 language = snapshot.language,
@@ -699,14 +841,14 @@ internal object FinanceWidgetRenderer {
                 preferredLabelSp = preferredPillLabelSp,
                 minLabelSp = 8.0f,
                 preferredValueSp = preferredPillValueSp,
-                minFullValueSp = 9.5f
+                minFullValueSp = 8.5f
             )
         }
         val outSpec = if (snapshot.hideBalance) {
             CashflowPillSpec(expenseLabelText, preferredPillLabelSp, "${symbol}••••", preferredPillValueSp)
         } else {
             fitCashflowRow(
-                prefixSign = "-",
+                prefixSign = "",
                 amount = snapshot.monthExpense,
                 symbol = symbol,
                 language = snapshot.language,
@@ -716,20 +858,49 @@ internal object FinanceWidgetRenderer {
                 preferredLabelSp = preferredPillLabelSp,
                 minLabelSp = 8.0f,
                 preferredValueSp = preferredPillValueSp,
-                minFullValueSp = 9.5f
+                minFullValueSp = 8.5f
             )
         }
         val uniformPillLabelSp = minOf(inSpec.labelSp, outSpec.labelSp)
         val uniformPillValueSp = minOf(inSpec.valueSp, outSpec.valueSp)
-        views.setTextViewText(R.id.widget_month_in_label, inSpec.labelText)
-        views.setTextViewTextSize(R.id.widget_month_in_label, TypedValue.COMPLEX_UNIT_SP, uniformPillLabelSp)
-        views.setTextViewText(R.id.widget_month_in_value, inSpec.valueText)
-        views.setTextViewTextSize(R.id.widget_month_in_value, TypedValue.COMPLEX_UNIT_SP, uniformPillValueSp)
 
-        views.setTextViewText(R.id.widget_month_out_label, outSpec.labelText)
-        views.setTextViewTextSize(R.id.widget_month_out_label, TypedValue.COMPLEX_UNIT_SP, uniformPillLabelSp)
-        views.setTextViewText(R.id.widget_month_out_value, outSpec.valueText)
-        views.setTextViewTextSize(R.id.widget_month_out_value, TypedValue.COMPLEX_UNIT_SP, uniformPillValueSp)
+        if (useStackedPills) {
+            views.setViewVisibility(R.id.widget_month_summary_row, View.GONE)
+            views.setViewVisibility(R.id.widget_month_summary_stacked, View.VISIBLE)
+            runCatching {
+                val hPadPx = (stackedPillPadHorizDp * density).roundToInt()
+                val vPadPx = (5f * density).roundToInt()
+                views.setViewPadding(R.id.widget_month_in_pill_stacked, hPadPx, vPadPx, hPadPx, vPadPx)
+                views.setViewPadding(R.id.widget_month_out_pill_stacked, hPadPx, vPadPx, hPadPx, vPadPx)
+            }
+            views.setTextViewText(R.id.widget_month_in_label_stacked, inSpec.labelText)
+            views.setTextViewTextSize(R.id.widget_month_in_label_stacked, TypedValue.COMPLEX_UNIT_SP, uniformPillLabelSp)
+            views.setTextViewText(R.id.widget_month_in_value_stacked, inSpec.valueText)
+            views.setTextViewTextSize(R.id.widget_month_in_value_stacked, TypedValue.COMPLEX_UNIT_SP, uniformPillValueSp)
+
+            views.setTextViewText(R.id.widget_month_out_label_stacked, outSpec.labelText)
+            views.setTextViewTextSize(R.id.widget_month_out_label_stacked, TypedValue.COMPLEX_UNIT_SP, uniformPillLabelSp)
+            views.setTextViewText(R.id.widget_month_out_value_stacked, outSpec.valueText)
+            views.setTextViewTextSize(R.id.widget_month_out_value_stacked, TypedValue.COMPLEX_UNIT_SP, uniformPillValueSp)
+        } else {
+            views.setViewVisibility(R.id.widget_month_summary_row, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_month_summary_stacked, View.GONE)
+            runCatching {
+                val hPadPx = (sidePillPadHorizDp * density).roundToInt()
+                val vPadPx = (7f * density).roundToInt()
+                views.setViewPadding(R.id.widget_month_in_pill, hPadPx, vPadPx, hPadPx, vPadPx)
+                views.setViewPadding(R.id.widget_month_out_pill, hPadPx, vPadPx, hPadPx, vPadPx)
+            }
+            views.setTextViewText(R.id.widget_month_in_label, inSpec.labelText)
+            views.setTextViewTextSize(R.id.widget_month_in_label, TypedValue.COMPLEX_UNIT_SP, uniformPillLabelSp)
+            views.setTextViewText(R.id.widget_month_in_value, inSpec.valueText)
+            views.setTextViewTextSize(R.id.widget_month_in_value, TypedValue.COMPLEX_UNIT_SP, uniformPillValueSp)
+
+            views.setTextViewText(R.id.widget_month_out_label, outSpec.labelText)
+            views.setTextViewTextSize(R.id.widget_month_out_label, TypedValue.COMPLEX_UNIT_SP, uniformPillLabelSp)
+            views.setTextViewText(R.id.widget_month_out_value, outSpec.valueText)
+            views.setTextViewTextSize(R.id.widget_month_out_value, TypedValue.COMPLEX_UNIT_SP, uniformPillValueSp)
+        }
 
         // 3. Selectable Lower Section Inside Unified Bento Box
         val (sectionTitle, emptyStateText, seeAllAction) = when (snapshot.expandedSection) {
@@ -768,10 +939,45 @@ internal object FinanceWidgetRenderer {
             views.setViewVisibility(R.id.widget_transactions_section, View.GONE)
         } else {
             views.setViewVisibility(R.id.widget_transactions_section, View.VISIBLE)
+            val availableSectionItemCount = when (snapshot.expandedSection) {
+                WidgetExpandedSection.LATEST_TRANSACTIONS -> snapshot.latestTransactions.size
+                WidgetExpandedSection.BUDGET -> snapshot.budgetItems.size
+                WidgetExpandedSection.LOAN -> snapshot.loanItems.size
+                WidgetExpandedSection.BILLS -> snapshot.billItems.size
+                WidgetExpandedSection.SAVINGS_GOALS -> snapshot.goalItems.size
+            }
+            val shownCount = availableSectionItemCount.coerceIn(0, maxRows)
+            val usedByRowsDp = if (shownCount > 0) (shownCount * baseRowStepDp) - 1f else 0f
+            val leftoverDp = (availableForListDp - usedByRowsDp).coerceAtLeast(0f)
+            val extraRowPadEachSideDp = if (shownCount > 0 && shownCount == maxRows) {
+                (leftoverDp / (shownCount * 2f + 2f)).coerceIn(0f, 3.5f)
+            } else {
+                0f
+            }
+            val extraSectionPadDp = if (shownCount > 0 && shownCount == maxRows) {
+                ((leftoverDp - extraRowPadEachSideDp * shownCount * 2f) / 2f).coerceIn(0f, 4f)
+            } else {
+                0f
+            }
+            val sectionPadHorizPx = (16f * density).roundToInt()
+            val sectionPadVertPx = ((baseSectionPadVertDp + extraSectionPadDp) * density).roundToInt()
+            val rowPadHorizPx = (2f * density).roundToInt()
+            val rowPadVertPx = ((baseRowPadVertDp + extraRowPadEachSideDp) * density).roundToInt()
+
+            runCatching {
+                views.setViewPadding(
+                    R.id.widget_transactions_section,
+                    sectionPadHorizPx,
+                    sectionPadVertPx,
+                    sectionPadHorizPx,
+                    sectionPadVertPx
+                )
+            }
+
             when (snapshot.expandedSection) {
                 WidgetExpandedSection.LATEST_TRANSACTIONS -> {
                     val items = snapshot.latestTransactions.take(maxRows)
-                    renderRows(views, items.size) { index, slot ->
+                    renderRows(views, items.size, rowPadHorizPx, rowPadVertPx) { index, slot ->
                         bindTransactionRow(
                             context = context,
                             views = views,
@@ -789,7 +995,7 @@ internal object FinanceWidgetRenderer {
                 }
                 WidgetExpandedSection.BUDGET -> {
                     val items = snapshot.budgetItems.take(maxRows)
-                    renderRows(views, items.size) { index, slot ->
+                    renderRows(views, items.size, rowPadHorizPx, rowPadVertPx) { index, slot ->
                         bindBudgetRow(
                             context = context,
                             views = views,
@@ -807,7 +1013,7 @@ internal object FinanceWidgetRenderer {
                 }
                 WidgetExpandedSection.LOAN -> {
                     val items = snapshot.loanItems.take(maxRows)
-                    renderRows(views, items.size) { index, slot ->
+                    renderRows(views, items.size, rowPadHorizPx, rowPadVertPx) { index, slot ->
                         bindLoanRow(
                             context = context,
                             views = views,
@@ -825,7 +1031,7 @@ internal object FinanceWidgetRenderer {
                 }
                 WidgetExpandedSection.BILLS -> {
                     val items = snapshot.billItems.take(maxRows)
-                    renderRows(views, items.size) { index, slot ->
+                    renderRows(views, items.size, rowPadHorizPx, rowPadVertPx) { index, slot ->
                         bindBillRow(
                             context = context,
                             views = views,
@@ -843,7 +1049,7 @@ internal object FinanceWidgetRenderer {
                 }
                 WidgetExpandedSection.SAVINGS_GOALS -> {
                     val items = snapshot.goalItems.take(maxRows)
-                    renderRows(views, items.size) { index, slot ->
+                    renderRows(views, items.size, rowPadHorizPx, rowPadVertPx) { index, slot ->
                         bindGoalRow(
                             context = context,
                             views = views,
@@ -898,6 +1104,8 @@ internal object FinanceWidgetRenderer {
     private inline fun renderRows(
         views: RemoteViews,
         itemCount: Int,
+        rowPadHorizPx: Int,
+        rowPadVertPx: Int,
         bindAt: (index: Int, slot: TxRowIds) -> Unit
     ) {
         if (itemCount <= 0) {
@@ -914,6 +1122,9 @@ internal object FinanceWidgetRenderer {
                     slot.dividerId?.let { views.setViewVisibility(it, View.GONE) }
                 } else {
                     views.setViewVisibility(slot.rowId, View.VISIBLE)
+                    runCatching {
+                        views.setViewPadding(slot.rowId, rowPadHorizPx, rowPadVertPx, rowPadHorizPx, rowPadVertPx)
+                    }
                     val showDivider = index < itemCount - 1
                     slot.dividerId?.let {
                         views.setViewVisibility(it, if (showDivider) View.VISIBLE else View.GONE)
@@ -1001,6 +1212,38 @@ internal object FinanceWidgetRenderer {
         defaultWidthDp: Int,
         defaultHeightDp: Int
     ): Pair<Int, Int> {
+        val isLandscape = runCatching {
+            context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        }.getOrDefault(false)
+
+        val sizeList: List<android.util.SizeF>? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                options?.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, android.util.SizeF::class.java)
+            }.getOrNull()
+        } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            @Suppress("DEPRECATION")
+            runCatching {
+                options?.getParcelableArrayList<android.util.SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+            }.getOrNull()
+        } else {
+            null
+        }
+        val validSizes = sizeList
+            ?.filter { it != null && it.width.isFinite() && it.height.isFinite() && it.width > 0f && it.height > 0f }
+            .orEmpty()
+        if (validSizes.isNotEmpty()) {
+            val picked = if (validSizes.size == 1) {
+                validSizes[0]
+            } else if (isLandscape) {
+                validSizes.maxWithOrNull(compareBy<android.util.SizeF> { it.width }.thenBy { -it.height })
+            } else {
+                validSizes.minWithOrNull(compareBy<android.util.SizeF> { it.width }.thenBy { -it.height })
+            }
+            if (picked != null) {
+                return picked.width.roundToInt().coerceAtLeast(1) to picked.height.roundToInt().coerceAtLeast(1)
+            }
+        }
+
         val minW = runCatching {
             options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
         }.getOrDefault(0)
@@ -1013,10 +1256,6 @@ internal object FinanceWidgetRenderer {
         val maxH = runCatching {
             options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
         }.getOrDefault(0)
-
-        val isLandscape = runCatching {
-            context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        }.getOrDefault(false)
 
         val widthDp = if (isLandscape) {
             when {
@@ -1126,7 +1365,7 @@ internal object FinanceWidgetRenderer {
         }
 
         val compactText = safeFormatAmount(wholeAmount, symbol, language, compact = true, wholeNumber = true) + suffix
-        var sp = preferredSp.coerceAtMost(22f)
+        var sp = preferredSp.coerceAtMost(25f)
         val absoluteFloorSp = (minFullSp - 1.0f).coerceAtLeast(10.0f)
         while (sp > absoluteFloorSp && measureTextWidthDp(compactText, sp, isBold = true, fontScale = fontScale) > availableWidthDp) {
             sp -= 0.5f

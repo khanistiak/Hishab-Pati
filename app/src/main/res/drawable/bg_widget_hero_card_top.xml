@@ -1,36 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Base: True Royal Indigo with a light, subtle diagonal gradient (seamless Bento top band) -->
-    <item>
-        <shape android:shape="rectangle">
-            <gradient
-                android:angle="315"
-                android:startColor="#4F46E5"
-                android:centerColor="#5B4EEB"
-                android:endColor="#6E60F3"
-                android:type="linear" />
-            <corners
-                android:topLeftRadius="24dp"
-                android:topRightRadius="24dp"
-                android:bottomLeftRadius="0dp"
-                android:bottomRightRadius="0dp" />
-        </shape>
-    </item>
-
-    <!-- Soft top-left luminous catch-light wash -->
-    <item>
-        <shape android:shape="rectangle">
-            <gradient
-                android:angle="315"
-                android:startColor="#24FFFFFF"
-                android:centerColor="#08FFFFFF"
-                android:endColor="#00FFFFFF"
-                android:type="linear" />
-            <corners
-                android:topLeftRadius="24dp"
-                android:topRightRadius="24dp"
-                android:bottomLeftRadius="0dp"
-                android:bottomRightRadius="0dp" />
-        </shape>
-    </item>
-</layer-list>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:startColor="#4F46E5"
+        android:centerColor="#5B4EEB"
+        android:endColor="#6E60F3"
+        android:type="linear" />
+    <corners
+        android:topLeftRadius="24dp"
+        android:topRightRadius="24dp"
+        android:bottomLeftRadius="0dp"
+        android:bottomRightRadius="0dp" />
+</shape>

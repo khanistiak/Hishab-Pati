@@ -20,51 +20,51 @@
         </aapt:attr>
     </path>
 
-    <!-- Extra subtle luminous glow (upper-left) for gentle left-to-right balance -->
-    <path android:pathData="M48,18 m-68,0 a68,68 0 1,0 136,0 a68,68 0 1,0 -136,0">
+    <!-- Extra subtle luminous glow (upper-left) inset safely from corner curve -->
+    <path android:pathData="M70,46 m-50,0 a50,50 0 1,0 100,0 a50,50 0 1,0 -100,0">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="48"
-                android:centerY="18"
+                android:centerX="70"
+                android:centerY="46"
                 android:endColor="#00FFFFFF"
-                android:gradientRadius="68"
-                android:startColor="#16FFFFFF"
+                android:gradientRadius="50"
+                android:startColor="#12FFFFFF"
                 android:type="radial" />
         </aapt:attr>
     </path>
 
-    <!-- Soft luminous curved glow anchored top-right -->
-    <path android:pathData="M286,18 m-82,0 a82,82 0 1,0 164,0 a82,82 0 1,0 -164,0">
+    <!-- Soft luminous curved glow (upper-right) inset safely from corner curve -->
+    <path android:pathData="M248,50 m-56,0 a56,56 0 1,0 112,0 a56,56 0 1,0 -112,0">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="286"
-                android:centerY="18"
+                android:centerX="248"
+                android:centerY="50"
                 android:endColor="#00FFFFFF"
-                android:gradientRadius="82"
-                android:startColor="#2CFFFFFF"
+                android:gradientRadius="56"
+                android:startColor="#1CFFFFFF"
                 android:type="radial" />
         </aapt:attr>
     </path>
 
     <!-- Sparse, refined translucent circular discs -->
     <path
-        android:fillAlpha="0.085"
+        android:fillAlpha="0.075"
         android:fillColor="#FFFFFF"
-        android:pathData="M280,22 m-58,0 a58,58 0 1,0 116,0 a58,58 0 1,0 -116,0" />
+        android:pathData="M246,52 m-42,0 a42,42 0 1,0 84,0 a42,42 0 1,0 -84,0" />
     <path
         android:fillAlpha="0.065"
         android:fillColor="#E0E7FF"
-        android:pathData="M254,114 m-66,0 a66,66 0 1,0 132,0 a66,66 0 1,0 -132,0" />
+        android:pathData="M254,104 m-56,0 a56,56 0 1,0 112,0 a56,56 0 1,0 -112,0" />
     <path
         android:fillAlpha="0.055"
         android:fillColor="#FFFFFF"
-        android:pathData="M208,74 m-42,0 a42,42 0 1,0 84,0 a42,42 0 1,0 -84,0" />
+        android:pathData="M204,74 m-40,0 a40,40 0 1,0 80,0 a40,40 0 1,0 -80,0" />
     <path
         android:fillAlpha="0.045"
         android:fillColor="#E0E7FF"
-        android:pathData="M128,94 m-44,0 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0" />
+        android:pathData="M128,90 m-42,0 a42,42 0 1,0 84,0 a42,42 0 1,0 -84,0" />
     <path
         android:fillAlpha="0.05"
         android:fillColor="#E0E7FF"
-        android:pathData="M34,118 m-48,0 a48,48 0 1,0 96,0 a48,48 0 1,0 -96,0" />
+        android:pathData="M48,104 m-40,0 a40,40 0 1,0 80,0 a40,40 0 1,0 -80,0" />
 </vector>

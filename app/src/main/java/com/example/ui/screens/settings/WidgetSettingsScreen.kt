@@ -756,13 +756,13 @@ private fun WidgetLivePreviewCard(
     val inText = if (hideBalance) {
         "${currencySymbol}••••"
     } else {
-        "+${CurrencyFormatter.format(wholeIncome, currencySymbol, showSign = false, language = language)}"
+        CurrencyFormatter.format(wholeIncome, currencySymbol, showSign = false, language = language)
     }
 
     val outText = if (hideBalance) {
         "${currencySymbol}••••"
     } else {
-        "-${CurrencyFormatter.format(wholeExpense, currencySymbol, showSign = false, language = language)}"
+        CurrencyFormatter.format(wholeExpense, currencySymbol, showSign = false, language = language)
     }
 
     val sectionHeading = when (expandedSection) {
@@ -959,7 +959,7 @@ private fun WidgetLivePreviewCard(
                     Text(
                         text = balanceDisplay,
                         color = Color.White,
-                        fontSize = 27.sp,
+                        fontSize = 29.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
