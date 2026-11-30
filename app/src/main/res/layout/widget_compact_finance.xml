@@ -178,8 +178,11 @@
                     android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
                     android:maxLines="1"
+                    android:shadowColor="#330B1026"
+                    android:shadowDy="0.8"
+                    android:shadowRadius="1.5"
                     android:text="@string/income"
-                    android:textColor="#F1F0FF"
+                    android:textColor="#F8FAFC"
                     android:textSize="11.5sp" />
 
                 <TextView
@@ -192,6 +195,9 @@
                     android:gravity="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
+                    android:shadowColor="#330B1026"
+                    android:shadowDy="0.8"
+                    android:shadowRadius="1.5"
                     android:text="৳0"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
@@ -228,8 +234,11 @@
                     android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
                     android:maxLines="1"
+                    android:shadowColor="#330B1026"
+                    android:shadowDy="0.8"
+                    android:shadowRadius="1.5"
                     android:text="@string/expense"
-                    android:textColor="#F1F0FF"
+                    android:textColor="#F8FAFC"
                     android:textSize="11.5sp" />
 
                 <TextView
@@ -242,6 +251,9 @@
                     android:gravity="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
+                    android:shadowColor="#330B1026"
+                    android:shadowDy="0.8"
+                    android:shadowRadius="1.5"
                     android:text="৳0"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"

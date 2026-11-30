@@ -101,8 +101,6 @@ import com.example.ui.theme.TransferBlue
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
-import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Locale
 
 enum class AccountTxFilter(val label: String) {
@@ -115,10 +113,14 @@ enum class AccountTxFilter(val label: String) {
 data class BillingCycleOption(
     val id: String,
     val label: String,
+    val dateRange: String = "",
     val billAmount: Double,
+    val remainingDue: Double = billAmount,
+    val paidAmount: Double = 0.0,
     val isPaid: Boolean,
     val isOverdue: Boolean,
     val dueDate: String,
+    val dueEndMillis: Long = 0L,
     val cycleSpend: Double,
     val minPayment: Double,
     val apr: String
@@ -223,83 +225,31 @@ fun AccountDetailScreen(
     val utilizationRatio = if (creditLimit > 0) (outstandingAmount / creditLimit).coerceIn(0.0, 1.0) else 0.0
     val utilizationPercent = (utilizationRatio * 100).toInt().coerceIn(0, 100)
 
-    // Mock/Dynamic billing cycles matching video (Oct 2026, Sep 2026, Aug 2026, Jul 2026)
     val billDay = remember(account) {
-        val digits = account.billingDate.filter { it.isDigit() }
-        digits.toIntOrNull()?.coerceIn(1, 28) ?: 20
+        extractBillingDayOfMonth(account.billingDate, defaultDay = 20)
     }
 
-    // Dynamic bill-date-to-bill-date billing cycles
-    val billingCycles = remember(account, accountTxs, billDay) {
-        val dueStr = account.paymentDueDate.ifBlank { "10 Nov 2026" }
-        val cycles = mutableListOf<BillingCycleOption>()
-        val cal = Calendar.getInstance()
-
-        for (i in 0..3) {
-            val endCal = (cal.clone() as Calendar).apply {
-                add(Calendar.MONTH, -i)
-                set(Calendar.DAY_OF_MONTH, billDay)
-                set(Calendar.HOUR_OF_DAY, 23)
-                set(Calendar.MINUTE, 59)
-                set(Calendar.SECOND, 59)
-                set(Calendar.MILLISECOND, 999)
-            }
-            val endMillis = endCal.timeInMillis
-
-            val startCal = (endCal.clone() as Calendar).apply {
-                add(Calendar.MONTH, -1)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            val startMillis = startCal.timeInMillis
-
-            val cycleTxs = accountTxs.filter { tx ->
-                val isExp = tx.type == TransactionType.EXPENSE || (tx.type == TransactionType.TRANSFER && tx.accountId == account.id)
-                isExp && tx.timestamp in startMillis..endMillis
-            }
-            val spend = cycleTxs.sumOf { it.amount }
-
-            val monthFormat = SimpleDateFormat("MMM yyyy", Locale.US)
-            val dayFormat = SimpleDateFormat("d MMM", Locale.US)
-            val label = monthFormat.format(endCal.time)
-            val dateRangeStr = "${dayFormat.format(startCal.time)} - ${dayFormat.format(endCal.time)}"
-
-            cycles.add(
-                BillingCycleOption(
-                    id = "cycle_$i",
-                    label = "$label ($dateRangeStr)",
-                    billAmount = spend,
-                    isPaid = i > 0,
-                    isOverdue = i == 0,
-                    dueDate = dueStr,
-                    cycleSpend = spend,
-                    minPayment = 0.0,
-                    apr = "—"
-                )
-            )
-        }
-        cycles
+    // Dynamic bill-date-to-bill-date billing cycles with aligned due dates & FIFO payment reconciliation
+    val billingCycles = remember(account, accountTxs) {
+        computeCreditCardBillingCycles(
+            account = account,
+            accountTxs = accountTxs
+        )
     }
 
-    // Transactions after bill date count towards upcoming bill (unbilled)
+    // Transactions after latest closed bill date count towards upcoming bill (unbilled)
     val upcomingBillAmount = remember(account, accountTxs, billDay) {
-        val currentEndCal = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, billDay)
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }
-        val latestBillMillis = currentEndCal.timeInMillis
-        accountTxs.filter { tx ->
-            val isExp = tx.type == TransactionType.EXPENSE || (tx.type == TransactionType.TRANSFER && tx.accountId == account.id)
-            isExp && tx.timestamp > latestBillMillis
-        }.sumOf { it.amount }
+        computeUnbilledCreditCardSpend(
+            accountId = account.id,
+            accountTxs = accountTxs,
+            billDay = billDay
+        )
     }
 
     val selectedCycle = billingCycles.getOrNull(selectedCycleIndex) ?: billingCycles.first()
+    val overdueCycle = remember(billingCycles) {
+        billingCycles.firstOrNull { it.isOverdue }
+    }
 
     // Find last payment transaction for CC
     val lastPaymentTx = remember(accountTxs) {
@@ -384,9 +334,15 @@ fun AccountDetailScreen(
         // 3. CREDIT CARD SPECIFIC RICH DASHBOARD
         // ==========================================
         if (isCreditCard) {
-            // A. Payment Overdue Banner (if overdue)
-            if (selectedCycle.isOverdue) {
+            // A. Payment Overdue Banner (only when a cycle has unpaid remaining balance past its due date)
+            if (overdueCycle != null) {
                 item(key = "cc_overdue_banner") {
+                    val activeOverdue = if (selectedCycle.isOverdue) selectedCycle else overdueCycle
+                    val overdueAmountText = CurrencyFormatter.format(
+                        safeAmount(activeOverdue.remainingDue),
+                        currencySymbol,
+                        language = language
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -396,7 +352,17 @@ fun AccountDetailScreen(
                             shape = RoundedCornerShape(16.dp),
                             color = ExpenseRed.copy(alpha = if (isDark) 0.14f else 0.08f),
                             border = BorderStroke(1.dp, ExpenseRed.copy(alpha = 0.24f)),
-                            modifier = Modifier.fillMaxWidth()
+                            onClick = {
+                                val targetIndex = billingCycles.indexOfFirst { it.id == activeOverdue.id }
+                                if (targetIndex >= 0 && targetIndex != selectedCycleIndex) {
+                                    selectedCycleIndex = targetIndex
+                                } else {
+                                    showPayBillDialog = true
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("cc_payment_overdue_banner")
                         ) {
                             Row(
                                 modifier = Modifier
@@ -432,7 +398,7 @@ fun AccountDetailScreen(
                                     )
                                     Spacer(modifier = Modifier.height(1.dp))
                                     Text(
-                                        text = "Bill past due. Pay now to avoid interest & late fees.",
+                                        text = "${activeOverdue.label} bill ($overdueAmountText) past due. Pay now to avoid interest & late fees.",
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                                             fontSize = 11.5.sp,
@@ -638,42 +604,23 @@ fun AccountDetailScreen(
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else BentoCardDefaults.containerColor(isDark),
                                 shadowElevation = 0.dp,
                                 border = if (isSelected) null else BentoCardDefaults.borderStroke(isDark),
-                                onClick = { selectedCycleIndex = index }
+                                onClick = { selectedCycleIndex = index },
+                                modifier = Modifier.testTag("billing_cycle_chip_${cycle.id}")
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = cycle.label,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.sp,
+                                            fontSize = 12.5.sp,
                                             color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
                                         ),
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
-                                    if (cycle.isPaid) {
-                                        Text(
-                                            text = "Paid",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) Color(0xFFA7F3D0) else IncomeGreen
-                                            ),
-                                            maxLines = 1
-                                        )
-                                    } else {
-                                        Text(
-                                            text = CurrencyFormatter.format(safeAmount(cycle.billAmount), currencySymbol, language = language),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontFeatureSettings = "tnum",
-                                                color = if (isSelected) Color(0xFFFECDD3) else ExpenseRed
-                                            ),
-                                            maxLines = 1
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -684,8 +631,15 @@ fun AccountDetailScreen(
             // D. Selected Billing Cycle Card
             item(key = "cc_selected_billing_cycle") {
                 val safeBillAmount = safeAmount(selectedCycle.billAmount)
+                val safeRemainingDue = safeAmount(selectedCycle.remainingDue)
+                val safePaidAmount = safeAmount(selectedCycle.paidAmount)
                 val safeCycleSpend = safeAmount(selectedCycle.cycleSpend)
                 val safeUpcomingBill = safeAmount(upcomingBillAmount)
+                val headlineAmount = if (!selectedCycle.isPaid && safePaidAmount > CREDIT_CARD_DUE_THRESHOLD) {
+                    safeRemainingDue
+                } else {
+                    safeBillAmount
+                }
                 val cycleStatusColor = when {
                     selectedCycle.isPaid -> IncomeGreen
                     selectedCycle.isOverdue -> ExpenseRed
@@ -719,14 +673,26 @@ fun AccountDetailScreen(
                                     text = "${selectedCycle.label} Bill",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (selectedCycle.dateRange.isNotBlank()) {
+                                    Text(
+                                        text = "Cycle: ${selectedCycle.dateRange}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                            fontSize = 11.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = CurrencyFormatter.format(safeBillAmount, currencySymbol, language = language),
+                                    text = CurrencyFormatter.format(headlineAmount, currencySymbol, language = language),
                                     style = MaterialTheme.typography.titleLarge.copy(
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 22.sp,
@@ -736,14 +702,14 @@ fun AccountDetailScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val dueSubtitle = when {
+                                    selectedCycle.isPaid && safeBillAmount > CREDIT_CARD_DUE_THRESHOLD -> "Paid in full · Due was ${selectedCycle.dueDate}"
+                                    selectedCycle.isPaid -> "No bill due · Due date ${selectedCycle.dueDate}"
+                                    selectedCycle.isOverdue -> "Was due: ${selectedCycle.dueDate}"
+                                    else -> "Due: ${selectedCycle.dueDate}"
+                                }
                                 Text(
-                                    text = if (selectedCycle.isPaid) {
-                                        "Paid on time"
-                                    } else if (selectedCycle.isOverdue) {
-                                        "Was due: ${selectedCycle.dueDate}"
-                                    } else {
-                                        "Due: ${selectedCycle.dueDate}"
-                                    },
+                                    text = dueSubtitle,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = if (selectedCycle.isOverdue) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.5.sp
@@ -756,7 +722,8 @@ fun AccountDetailScreen(
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = cycleStatusColor.copy(alpha = if (isDark) 0.18f else 0.12f),
-                                border = BorderStroke(1.dp, cycleStatusColor.copy(alpha = 0.26f))
+                                border = BorderStroke(1.dp, cycleStatusColor.copy(alpha = 0.26f)),
+                                modifier = Modifier.testTag("cc_cycle_status_badge")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -764,7 +731,11 @@ fun AccountDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (selectedCycle.isPaid) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                        imageVector = when {
+                                            selectedCycle.isPaid -> Icons.Default.CheckCircle
+                                            selectedCycle.isOverdue -> Icons.Default.Warning
+                                            else -> Icons.Default.Info
+                                        },
                                         contentDescription = null,
                                         tint = cycleStatusColor,
                                         modifier = Modifier.size(13.dp)
@@ -1501,9 +1472,14 @@ fun AccountDetailScreen(
                                     label = { Text("Full (${CurrencyFormatter.format(outstandingAmount, currencySymbol)})") },
                                     shape = RoundedCornerShape(50)
                                 )
+                                val statementDueTarget = if (selectedCycle.remainingDue > CREDIT_CARD_DUE_THRESHOLD) {
+                                    selectedCycle.remainingDue
+                                } else {
+                                    selectedCycle.billAmount
+                                }
                                 FilterChip(
-                                    selected = paymentAmountText == selectedCycle.billAmount.toString(),
-                                    onClick = { paymentAmountText = selectedCycle.billAmount.toString() },
+                                    selected = paymentAmountText == statementDueTarget.toString(),
+                                    onClick = { paymentAmountText = statementDueTarget.toString() },
                                     label = { Text("Statement Bill") },
                                     shape = RoundedCornerShape(50)
                                 )
@@ -1547,7 +1523,11 @@ fun AccountDetailScreen(
     // View Billing Cycle Details Dialog
     if (showBillingCycleDialog) {
         val statusText = if (selectedCycle.isPaid) "Paid" else if (selectedCycle.isOverdue) "Overdue" else "Due"
-        val statusColor = if (selectedCycle.isPaid) IncomeGreen else ExpenseRed
+        val statusColor = when {
+            selectedCycle.isPaid -> IncomeGreen
+            selectedCycle.isOverdue -> ExpenseRed
+            else -> Color(0xFFF97316)
+        }
 
         AlertDialog(
             onDismissRequest = { showBillingCycleDialog = false },
@@ -1632,7 +1612,7 @@ fun AccountDetailScreen(
                                     style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 )
                                 Text(
-                                    text = selectedCycle.label,
+                                    text = selectedCycle.dateRange.ifBlank { selectedCycle.label },
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                 )
                             }

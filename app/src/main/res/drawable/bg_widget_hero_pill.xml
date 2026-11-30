@@ -1,43 +1,60 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Layer 1: Dense frosted Royal Indigo glass body (prevents background bleed-through) -->
+    <!-- Layer 1: Subtle translucent smoked-glass tint so underlying gradient & orbs show through while keeping text crisp -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:centerColor="#CC433DD4"
-                android:endColor="#D4352EC2"
-                android:startColor="#C74F49DE"
+                android:centerColor="#260B1026"
+                android:endColor="#300B1026"
+                android:startColor="#1F0B1026"
                 android:type="linear" />
             <corners android:radius="999dp" />
         </shape>
     </item>
 
-    <!-- Layer 2: Milky frosted liquid-glass satin sheen -->
+    <!-- Layer 2: See-through liquid-glass sheen -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:centerColor="#36E0E7FF"
-                android:endColor="#1CC7D2FE"
-                android:startColor="#59FFFFFF"
+                android:centerColor="#14FFFFFF"
+                android:endColor="#0DFFFFFF"
+                android:startColor="#3DFFFFFF"
                 android:type="linear" />
             <corners android:radius="999dp" />
         </shape>
     </item>
 
-    <!-- Layer 3: Delicate outer luminous specular glass rim -->
+    <!-- Layer 3: Upper specular liquid highlight -->
+    <item
+        android:bottom="2dp"
+        android:left="1.5dp"
+        android:right="1.5dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#08FFFFFF"
+                android:endColor="#00FFFFFF"
+                android:startColor="#33FFFFFF"
+                android:type="linear" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+
+    <!-- Layer 4: Delicate luminous outer glass rim -->
     <item>
         <shape android:shape="rectangle">
             <solid android:color="@android:color/transparent" />
             <corners android:radius="999dp" />
             <stroke
-                android:width="1dp"
-                android:color="#A6FFFFFF" />
+                android:width="0.9dp"
+                android:color="#78FFFFFF" />
         </shape>
     </item>
 
-    <!-- Layer 4: Subtle inner edge highlight for tactile liquid-glass bevel depth -->
+    <!-- Layer 5: Subtle inner bevel catchlight -->
     <item
         android:bottom="1dp"
         android:left="1dp"
@@ -47,8 +64,8 @@
             <solid android:color="@android:color/transparent" />
             <corners android:radius="999dp" />
             <stroke
-                android:width="0.6dp"
-                android:color="#38FFFFFF" />
+                android:width="0.5dp"
+                android:color="#2EFFFFFF" />
         </shape>
     </item>
 </layer-list>

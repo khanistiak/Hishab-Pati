@@ -64,7 +64,9 @@ import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -647,7 +649,8 @@ fun shareCreditCardStatement(
         val maskedNumber = account.accountNumberLast4.takeLast(4).let { if (it.isNotBlank()) "•••• $it" else "•••• 0000" }
         canvas.drawText("Account: ${account.name} ($maskedNumber)", 40f, y, subtitlePaint)
         y += 18f
-        canvas.drawText("Billing Cycle: ${cycle.label}", 40f, y, subtitlePaint)
+        val cycleDisplay = if (cycle.dateRange.isNotBlank()) "${cycle.label} (${cycle.dateRange})" else cycle.label
+        canvas.drawText("Billing Cycle: $cycleDisplay", 40f, y, subtitlePaint)
         y += 14f
         canvas.drawLine(40f, y, 555f, y, linePaint)
         y += 24f
@@ -721,4 +724,283 @@ fun shareCreditCardStatement(
     } catch (e: Exception) {
         Toast.makeText(context, "Could not generate PDF statement: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
     }
+}
+
+const val CREDIT_CARD_DUE_THRESHOLD = 0.01
+
+private data class BillingDayMonth(
+    val day: Int,
+    val monthZeroBased: Int?
+)
+
+private fun normalizeBillingDigits(input: String): String {
+    if (input.isEmpty()) return input
+    val sb = StringBuilder(input.length)
+    for (ch in input) {
+        sb.append(
+            when (ch) {
+                in '০'..'৯' -> ('0'.code + (ch.code - '০'.code)).toChar()
+                else -> ch
+            }
+        )
+    }
+    return sb.toString()
+}
+
+private fun extractBillingDayAndMonth(raw: String?, defaultDay: Int): BillingDayMonth {
+    val safeDefault = defaultDay.coerceIn(1, 31)
+    val normalized = normalizeBillingDigits(raw.orEmpty()).trim()
+    if (normalized.isEmpty()) return BillingDayMonth(safeDefault, null)
+
+    val isoMatch = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})$").find(normalized)
+    if (isoMatch != null) {
+        val parsedMonth = isoMatch.groupValues[2].toIntOrNull()?.takeIf { it in 1..12 }?.minus(1)
+        val parsedDay = isoMatch.groupValues[3].toIntOrNull()?.takeIf { it in 1..31 }
+        if (parsedDay != null) return BillingDayMonth(parsedDay, parsedMonth)
+    }
+
+    val patterns = listOf(
+        "d MMM yyyy",
+        "d MMMM yyyy",
+        "d MMM",
+        "d MMMM",
+        "dd/MM/yyyy",
+        "d/M/yyyy",
+        "MMM d, yyyy",
+        "MMM d"
+    )
+    for (pattern in patterns) {
+        try {
+            val sdf = SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }
+            val date = sdf.parse(normalized)
+            if (date != null) {
+                val cal = Calendar.getInstance().apply { time = date }
+                return BillingDayMonth(
+                    day = cal.get(Calendar.DAY_OF_MONTH).coerceIn(1, 31),
+                    monthZeroBased = cal.get(Calendar.MONTH)
+                )
+            }
+        } catch (_: Exception) {
+            // Try next format
+        }
+    }
+
+    val dayToken = Regex("\\d+")
+        .findAll(normalized)
+        .mapNotNull { match ->
+            val token = match.value
+            if (token.length <= 2) token.toIntOrNull()?.takeIf { it in 1..31 } else null
+        }
+        .firstOrNull()
+    return BillingDayMonth(dayToken ?: safeDefault, null)
+}
+
+fun extractBillingDayOfMonth(raw: String?, defaultDay: Int): Int {
+    return extractBillingDayAndMonth(raw = raw, defaultDay = defaultDay).day
+}
+
+private fun buildClampedMonthDayCalendar(
+    base: Calendar,
+    monthOffset: Int,
+    targetDay: Int,
+    endOfDay: Boolean
+): Calendar {
+    return (base.clone() as Calendar).apply {
+        set(Calendar.DAY_OF_MONTH, 1)
+        add(Calendar.MONTH, monthOffset)
+        val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
+        set(Calendar.DAY_OF_MONTH, targetDay.coerceIn(1, maxDay))
+        if (endOfDay) {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        } else {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }
+}
+
+fun computeLatestClosedCycleEndMillis(
+    billDay: Int,
+    nowMillis: Long = System.currentTimeMillis()
+): Long {
+    val safeBillDay = billDay.coerceIn(1, 31)
+    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val clampedCurrentMonthBillDay = safeBillDay.coerceIn(1, nowCal.getActualMaximum(Calendar.DAY_OF_MONTH))
+    val latestClosedEndCal = if (nowCal.get(Calendar.DAY_OF_MONTH) < clampedCurrentMonthBillDay) {
+        buildClampedMonthDayCalendar(nowCal, monthOffset = -1, targetDay = safeBillDay, endOfDay = true)
+    } else {
+        buildClampedMonthDayCalendar(nowCal, monthOffset = 0, targetDay = safeBillDay, endOfDay = true)
+    }
+    return latestClosedEndCal.timeInMillis
+}
+
+fun computeUnbilledCreditCardSpend(
+    accountId: String,
+    accountTxs: List<TransactionEntity>,
+    billDay: Int,
+    nowMillis: Long = System.currentTimeMillis()
+): Double {
+    val latestBillMillis = computeLatestClosedCycleEndMillis(billDay = billDay, nowMillis = nowMillis)
+    return accountTxs.filter { tx ->
+        tx.amount.isFinite() &&
+            tx.amount > 0.0 &&
+            (tx.type == TransactionType.EXPENSE || (tx.type == TransactionType.TRANSFER && tx.accountId == accountId)) &&
+            tx.timestamp > latestBillMillis
+    }.sumOf { it.amount }
+}
+
+private data class RawCycleWindow(
+    val index: Int,
+    val id: String,
+    val label: String,
+    val dateRange: String,
+    val startMillis: Long,
+    val endMillis: Long,
+    val dueDate: String,
+    val dueEndMillis: Long,
+    val spend: Double
+)
+
+fun computeCreditCardBillingCycles(
+    account: AccountEntity,
+    accountTxs: List<TransactionEntity>,
+    nowMillis: Long = System.currentTimeMillis(),
+    cycleCount: Int = 4
+): List<BillingCycleOption> {
+    val count = cycleCount.coerceAtLeast(1)
+    val billParsed = extractBillingDayAndMonth(account.billingDate, defaultDay = 20)
+    val dueParsed = extractBillingDayAndMonth(account.paymentDueDate, defaultDay = 10)
+    val billDay = billParsed.day
+    val dueDay = dueParsed.day
+    val dueMonthOffset = if (billParsed.monthZeroBased != null && dueParsed.monthZeroBased != null) {
+        val monthDiff = ((dueParsed.monthZeroBased - billParsed.monthZeroBased) + 12) % 12
+        when {
+            monthDiff == 0 && dueDay > billDay -> 0
+            monthDiff == 0 && dueDay <= billDay -> 1
+            monthDiff in 1..2 -> monthDiff
+            else -> if (dueDay > billDay) 0 else 1
+        }
+    } else {
+        if (dueDay > billDay) 0 else 1
+    }
+
+    val latestClosedEndMillis = computeLatestClosedCycleEndMillis(billDay = billDay, nowMillis = nowMillis)
+    val latestClosedEndCal = Calendar.getInstance().apply { timeInMillis = latestClosedEndMillis }
+
+    val charges = accountTxs.filter { tx ->
+        tx.amount.isFinite() &&
+            tx.amount > 0.0 &&
+            (tx.type == TransactionType.EXPENSE || (tx.type == TransactionType.TRANSFER && tx.accountId == account.id))
+    }
+    val payments = accountTxs.filter { tx ->
+        tx.amount.isFinite() &&
+            tx.amount > 0.0 &&
+            ((tx.type == TransactionType.CC_PAYMENT && tx.toAccountId == account.id) ||
+                (tx.type == TransactionType.TRANSFER && tx.toAccountId == account.id) ||
+                (tx.type == TransactionType.INCOME && tx.accountId == account.id))
+    }
+
+    val monthFormat = SimpleDateFormat("MMM yyyy", Locale.US)
+    val dayFormat = SimpleDateFormat("d MMM", Locale.US)
+    val fullDateFormat = SimpleDateFormat("d MMM yyyy", Locale.US)
+
+    val rawCycles = (0 until count).map { i ->
+        val endCal = buildClampedMonthDayCalendar(latestClosedEndCal, monthOffset = -i, targetDay = billDay, endOfDay = true)
+        val prevEndCal = buildClampedMonthDayCalendar(endCal, monthOffset = -1, targetDay = billDay, endOfDay = true)
+        val startCal = (prevEndCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+
+        val startMillis = startCal.timeInMillis
+        val endMillis = endCal.timeInMillis
+
+        val dueCal = buildClampedMonthDayCalendar(endCal, monthOffset = dueMonthOffset, targetDay = dueDay, endOfDay = true)
+        val dueDateStr = fullDateFormat.format(dueCal.time)
+        val dueEndMillis = dueCal.timeInMillis
+
+        val spend = charges
+            .filter { tx -> tx.timestamp in startMillis..endMillis }
+            .sumOf { it.amount }
+            .let { if (it.isFinite() && it > 0.0) it else 0.0 }
+
+        RawCycleWindow(
+            index = i,
+            id = "cycle_$i",
+            label = monthFormat.format(endCal.time),
+            dateRange = "${dayFormat.format(startCal.time)} - ${dayFormat.format(endCal.time)}",
+            startMillis = startMillis,
+            endMillis = endMillis,
+            dueDate = dueDateStr,
+            dueEndMillis = dueEndMillis,
+            spend = spend
+        )
+    }
+
+    val safeBalance = if (account.balance.isFinite()) account.balance else 0.0
+    val totalCardDebt = if (safeBalance < 0.0) abs(safeBalance) else 0.0
+
+    val unbilledCharges = charges
+        .filter { it.timestamp > latestClosedEndMillis }
+        .sumOf { it.amount }
+        .let { if (it.isFinite() && it > 0.0) it else 0.0 }
+
+    // Cap each cycle's maximum possible unpaid debt by allocating current card debt from newest charges backward
+    // so post-closing/unbilled current-cycle spending never inflates past closed statements as overdue.
+    var debtRemainingToAssign = (totalCardDebt - unbilledCharges).coerceAtLeast(0.0)
+    val debtCapByIndex = DoubleArray(rawCycles.size)
+    for (i in rawCycles.indices) {
+        val cap = minOf(rawCycles[i].spend, debtRemainingToAssign)
+        debtCapByIndex[i] = cap
+        debtRemainingToAssign = (debtRemainingToAssign - cap).coerceAtLeast(0.0)
+    }
+
+    // Reconcile payments chronologically (FIFO from oldest closed cycle to newest)
+    val oldestStartMillis = rawCycles.lastOrNull()?.startMillis ?: 0L
+    val priorCharges = charges.filter { it.timestamp < oldestStartMillis }.sumOf { it.amount }
+    val priorPayments = payments.filter { it.timestamp < oldestStartMillis }.sumOf { it.amount }
+    val priorSurplus = (priorPayments - priorCharges).coerceAtLeast(0.0)
+    val windowPayments = payments.filter { it.timestamp >= oldestStartMillis }.sumOf { it.amount }
+    var paymentPool = (priorSurplus + windowPayments).let { if (it.isFinite() && it > 0.0) it else 0.0 }
+
+    val resolvedByIndex = arrayOfNulls<BillingCycleOption>(rawCycles.size)
+    for (i in rawCycles.indices.reversed()) {
+        val raw = rawCycles[i]
+        val billAmount = raw.spend
+        val fifoApplied = minOf(billAmount, paymentPool)
+        paymentPool = (paymentPool - fifoApplied).coerceAtLeast(0.0)
+        val fifoRemaining = (billAmount - fifoApplied).coerceAtLeast(0.0)
+
+        val remainingDue = minOf(fifoRemaining, debtCapByIndex[i]).coerceIn(0.0, billAmount)
+        val paidAmount = (billAmount - remainingDue).coerceIn(0.0, billAmount)
+        val isClosed = nowMillis > raw.endMillis
+        val isPaid = billAmount <= CREDIT_CARD_DUE_THRESHOLD || remainingDue <= CREDIT_CARD_DUE_THRESHOLD
+        val isOverdue = isClosed && !isPaid && remainingDue > CREDIT_CARD_DUE_THRESHOLD && nowMillis > raw.dueEndMillis
+
+        resolvedByIndex[i] = BillingCycleOption(
+            id = raw.id,
+            label = raw.label,
+            dateRange = raw.dateRange,
+            billAmount = billAmount,
+            remainingDue = remainingDue,
+            paidAmount = paidAmount,
+            isPaid = isPaid,
+            isOverdue = isOverdue,
+            dueDate = raw.dueDate,
+            dueEndMillis = raw.dueEndMillis,
+            cycleSpend = billAmount,
+            minPayment = 0.0,
+            apr = "—"
+        )
+    }
+
+    return resolvedByIndex.filterNotNull()
 }
