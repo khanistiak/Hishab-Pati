@@ -3449,23 +3449,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     is UpdateState.Error -> {
-                        isUpdateDialogVisible.value = false
-                        updateManager.resetToIdle()
-                        userNotificationMessage.value = if (isBangla) {
-                            "আপডেট যাচাই করা যায়নি"
+                        if (isUpdateDialogVisible.value) {
+                            // Keep UpdateDialog open so its built-in ErrorContent + Retry UI is shown
+                            isUpdateDialogVisible.value = true
                         } else {
-                            "Couldn't check for updates"
+                            updateManager.resetToIdle()
+                            val detail = result.message.takeIf { it.isNotBlank() }
+                            userNotificationMessage.value = if (isBangla) {
+                                if (detail != null) "আপডেট যাচাই করা যায়নি: $detail" else "আপডেট যাচাই করা যায়নি"
+                            } else {
+                                detail ?: "Couldn't check for updates"
+                            }
                         }
                     }
                     else -> Unit
                 }
-            } catch (_: Exception) {
-                isUpdateDialogVisible.value = false
-                updateManager.resetToIdle()
-                userNotificationMessage.value = if (isBangla) {
-                    "আপডেট যাচাই করা যায়নি"
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                if (isUpdateDialogVisible.value) {
+                    isUpdateDialogVisible.value = true
                 } else {
-                    "Couldn't check for updates"
+                    updateManager.resetToIdle()
+                    val detail = e.localizedMessage?.takeIf { it.isNotBlank() }
+                    userNotificationMessage.value = if (isBangla) {
+                        if (detail != null) "আপডেট যাচাই করা যায়নি: $detail" else "আপডেট যাচাই করা যায়নি"
+                    } else {
+                        detail ?: "Couldn't check for updates"
+                    }
                 }
             }
         }
@@ -3479,10 +3490,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (cached != null && GitHubUpdateManager.isNewerVersion(cached.tagName, BuildConfig.VERSION_NAME)) {
                 updateManager.setAvailable(cached)
             } else {
+                isUpdateDialogVisible.value = true
                 checkForUpdatesManually()
+                return
             }
         }
         isUpdateDialogVisible.value = true
+    }
+
+    fun handleUpdatePushNotification(versionTag: String? = null) {
+        val appContext = getApplication<Application>()
+        val current = updateState.value
+        if (current is UpdateState.Downloading || current is UpdateState.ReadyToInstall) {
+            isUpdateDialogVisible.value = true
+            return
+        }
+
+        val cleanTag = versionTag?.trim().orEmpty()
+        if (cleanTag.isNotBlank()) {
+            val skipped = UserSettingsPreferences.getSkippedUpdateVersion(appContext)
+            val normalizedTag = GitHubUpdateManager.normalizeVersionTag(cleanTag)
+            if (skipped == cleanTag || skipped == normalizedTag) {
+                UserSettingsPreferences.setSkippedUpdateVersion(appContext, null)
+            }
+        }
+
+        if (current is UpdateState.Available &&
+            current.releaseInfo.apkDownloadUrl.isNotBlank() &&
+            GitHubUpdateManager.isNewerVersion(current.releaseInfo.tagName, BuildConfig.VERSION_NAME) &&
+            (cleanTag.isBlank() || !GitHubUpdateManager.isNewerVersion(cleanTag, current.releaseInfo.tagName))
+        ) {
+            isUpdateDialogVisible.value = true
+            return
+        }
+
+        val cached = UserSettingsPreferences.getCachedAvailableUpdate(appContext)
+        if (cached != null &&
+            cached.apkDownloadUrl.isNotBlank() &&
+            GitHubUpdateManager.isNewerVersion(cached.tagName, BuildConfig.VERSION_NAME) &&
+            (cleanTag.isBlank() || !GitHubUpdateManager.isNewerVersion(cleanTag, cached.tagName))
+        ) {
+            updateManager.setAvailable(cached)
+            isUpdateDialogVisible.value = true
+            return
+        }
+
+        if (cleanTag.isNotBlank()) {
+            UserSettingsPreferences.clearCachedAvailableUpdate(appContext)
+        }
+        isUpdateDialogVisible.value = true
+        checkForUpdatesManually()
     }
 
     fun startUpdateDownload(releaseInfo: GitHubReleaseInfo) {

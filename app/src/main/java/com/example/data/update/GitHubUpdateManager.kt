@@ -18,7 +18,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class GitHubReleaseInfo(
@@ -111,61 +113,189 @@ class GitHubUpdateManager {
 
     suspend fun checkForUpdate(context: Context): UpdateState = withContext(Dispatchers.IO) {
         _updateState.value = UpdateState.Checking
-        var connection: HttpURLConnection? = null
         try {
-            val url = URL(GITHUB_LATEST_RELEASE_URL)
-            connection = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                setRequestProperty("User-Agent", USER_AGENT)
+            val latestResult = fetchGitHubJson(GITHUB_LATEST_RELEASE_URL)
+            var usedFallback = false
+            val resolvedOutcome = when (latestResult) {
+                is HttpFetchResult.Success -> {
+                    val parsedLatest = parseLatestRelease(latestResult.body)
+                    if (parsedLatest != null) {
+                        ResolveOutcome.Found(parsedLatest)
+                    } else {
+                        usedFallback = true
+                        val fallbackOutcome = fetchFromReleasesFallback()
+                        if (fallbackOutcome is ResolveOutcome.Found) {
+                            fallbackOutcome
+                        } else {
+                            val reason = diagnoseLatestParseFailure(latestResult.body)
+                                ?: (fallbackOutcome as? ResolveOutcome.Failure)?.message
+                                ?: "Unable to parse release information from GitHub."
+                            ResolveOutcome.Failure(reason)
+                        }
+                    }
+                }
+                is HttpFetchResult.HttpError -> {
+                    if (latestResult.code == HttpURLConnection.HTTP_NOT_FOUND) {
+                        usedFallback = true
+                        fetchFromReleasesFallback()
+                    } else {
+                        ResolveOutcome.Failure(
+                            formatHttpErrorMessage(latestResult.code, latestResult.message)
+                        )
+                    }
+                }
             }
 
-            val responseCode = connection.responseCode
-            if (responseCode == HttpURLConnection.HTTP_NOT_FOUND) {
-                cleanupOldApks(context)
-                val upToDate = UpdateState.UpToDate
-                _updateState.value = upToDate
-                return@withContext upToDate
-            }
-
-            if (responseCode !in 200..299) {
-                val errorMessage = "Unable to check for updates (HTTP $responseCode)."
-                val errorState = UpdateState.Error(errorMessage)
-                _updateState.value = errorState
-                return@withContext errorState
-            }
-
-            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val releaseInfo = parseLatestRelease(body)
-            if (releaseInfo == null) {
-                cleanupOldApks(context)
-                val upToDate = UpdateState.UpToDate
-                _updateState.value = upToDate
-                return@withContext upToDate
-            }
-
-            val nextState = if (isNewerVersion(releaseInfo.tagName, BuildConfig.VERSION_NAME)) {
-                UpdateState.Available(releaseInfo)
-            } else {
-                cleanupOldApks(context)
-                UpdateState.UpToDate
+            val nextState = when (resolvedOutcome) {
+                is ResolveOutcome.Found -> {
+                    val currentVersion = runCatching { BuildConfig.VERSION_NAME }
+                        .getOrNull()
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "0.0.0"
+                    val candidate = resolvedOutcome.releaseInfo
+                    if (parseSemanticVersion(candidate.tagName) == null) {
+                        UpdateState.Error("Invalid release version tag '${candidate.tagName}'.")
+                    } else if (isNewerVersion(candidate.tagName, currentVersion)) {
+                        UpdateState.Available(candidate)
+                    } else {
+                        val fallbackRelease = if (!usedFallback) {
+                            (runCatching { fetchFromReleasesFallback() }.getOrNull()
+                                as? ResolveOutcome.Found)?.releaseInfo
+                        } else {
+                            null
+                        }
+                        if (fallbackRelease != null &&
+                            parseSemanticVersion(fallbackRelease.tagName) != null &&
+                            isNewerVersion(fallbackRelease.tagName, currentVersion)
+                        ) {
+                            UpdateState.Available(fallbackRelease)
+                        } else {
+                            cleanupOldApks(context)
+                            UpdateState.UpToDate
+                        }
+                    }
+                }
+                is ResolveOutcome.Failure -> {
+                    UpdateState.Error(resolvedOutcome.message)
+                }
             }
             _updateState.value = nextState
             nextState
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            val message = e.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: "Network error while checking for updates."
-            val errorState = UpdateState.Error(message)
+            val errorState = UpdateState.Error(formatExceptionMessage(e))
             _updateState.value = errorState
             errorState
+        }
+    }
+
+    private sealed class HttpFetchResult {
+        data class Success(val body: String) : HttpFetchResult()
+        data class HttpError(val code: Int, val message: String?) : HttpFetchResult()
+    }
+
+    private sealed class ResolveOutcome {
+        data class Found(val releaseInfo: GitHubReleaseInfo) : ResolveOutcome()
+        data class Failure(val message: String) : ResolveOutcome()
+    }
+
+    private fun fetchGitHubJson(urlString: String): HttpFetchResult {
+        var connection: HttpURLConnection? = null
+        return try {
+            val url = URL(urlString)
+            connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                instanceFollowRedirects = true
+                useCaches = false
+                defaultUseCaches = false
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                setRequestProperty("User-Agent", buildUserAgent())
+                setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                setRequestProperty("Pragma", "no-cache")
+            }
+
+            val responseCode = connection.responseCode
+            if (responseCode in 200..299) {
+                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                HttpFetchResult.Success(body)
+            } else {
+                val errorBody = runCatching {
+                    connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()
+                val apiMessage = errorBody?.let { extractGitHubErrorMessage(it) }
+                HttpFetchResult.HttpError(responseCode, apiMessage)
+            }
         } finally {
-            connection?.disconnect()
+            runCatching { connection?.disconnect() }
+        }
+    }
+
+    private fun fetchFromReleasesFallback(): ResolveOutcome {
+        return when (val listResult = fetchGitHubJson(GITHUB_RELEASES_URL)) {
+            is HttpFetchResult.Success -> {
+                val parsedList = runCatching {
+                    SimpleJsonParser.parse(listResult.body) as? List<*>
+                }.getOrNull()
+                if (parsedList == null) {
+                    ResolveOutcome.Failure("Unable to parse releases list from GitHub.")
+                } else if (parsedList.isEmpty()) {
+                    ResolveOutcome.Failure("No published releases found on GitHub.")
+                } else {
+                    val candidates = parseReleasesList(listResult.body).orEmpty()
+                    val best = selectLatestRelease(candidates)
+                    if (best != null) {
+                        ResolveOutcome.Found(best)
+                    } else {
+                        ResolveOutcome.Failure("No downloadable APK asset found in GitHub releases.")
+                    }
+                }
+            }
+            is HttpFetchResult.HttpError -> {
+                ResolveOutcome.Failure(formatHttpErrorMessage(listResult.code, listResult.message))
+            }
+        }
+    }
+
+    private fun extractGitHubErrorMessage(errorBody: String): String? {
+        if (errorBody.isBlank()) return null
+        val map = runCatching { SimpleJsonParser.parse(errorBody) as? Map<*, *> }.getOrNull()
+            ?: return null
+        return (map["message"] as? String)?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun diagnoseLatestParseFailure(body: String): String? {
+        if (body.isBlank()) return "Empty response received from GitHub."
+        val root = runCatching { SimpleJsonParser.parse(body) as? Map<*, *> }.getOrNull()
+            ?: return "Unable to parse GitHub release response."
+        val tagName = (root["tag_name"] as? String)?.trim().orEmpty()
+        if (tagName.isBlank()) return "GitHub release response is missing a version tag."
+        return "Release $tagName does not contain a downloadable APK asset."
+    }
+
+    private fun formatHttpErrorMessage(code: Int, apiMessage: String?): String {
+        if ((code == HttpURLConnection.HTTP_FORBIDDEN || code == 429) &&
+            apiMessage?.contains("rate limit", ignoreCase = true) == true
+        ) {
+            return "GitHub API rate limit exceeded. Please try again later."
+        }
+        return if (!apiMessage.isNullOrBlank()) {
+            "Unable to check for updates (HTTP $code): $apiMessage"
+        } else {
+            "Unable to check for updates (HTTP $code)."
+        }
+    }
+
+    private fun formatExceptionMessage(e: Exception): String {
+        return when (e) {
+            is UnknownHostException -> "No internet connection or unable to reach GitHub."
+            is SocketTimeoutException -> "Update check timed out. Please try again."
+            else -> e.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Network error while checking for updates."
         }
     }
 
@@ -338,8 +468,11 @@ class GitHubUpdateManager {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = DOWNLOAD_READ_TIMEOUT_MS
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", USER_AGENT)
+                useCaches = false
+                defaultUseCaches = false
+                setRequestProperty("User-Agent", buildUserAgent())
                 setRequestProperty("Accept", "application/octet-stream")
+                setRequestProperty("Cache-Control", "no-cache")
             }
             val code = conn.responseCode
             if (code in listOf(
@@ -367,6 +500,8 @@ class GitHubUpdateManager {
         const val GITHUB_REPO = "khanistiak/Hishab-Pati"
         const val GITHUB_LATEST_RELEASE_URL =
             "https://api.github.com/repos/khanistiak/Hishab-Pati/releases/latest"
+        const val GITHUB_RELEASES_URL =
+            "https://api.github.com/repos/khanistiak/Hishab-Pati/releases"
         private const val UPDATES_DIR_NAME = "updates"
         private const val USER_AGENT = "HishabPati-Android"
         private const val CONNECT_TIMEOUT_MS = 15_000
@@ -374,27 +509,41 @@ class GitHubUpdateManager {
         private const val DOWNLOAD_READ_TIMEOUT_MS = 30_000
         private const val MAX_REDIRECTS = 6
 
+        private fun buildUserAgent(): String {
+            val version = runCatching { BuildConfig.VERSION_NAME }
+                .getOrNull()
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: "1.0"
+            return "$USER_AGENT/$version"
+        }
+
         fun normalizeVersionTag(tag: String): String {
             val trimmed = tag.trim()
-            val withoutPrefix = if (trimmed.startsWith("v", ignoreCase = true)) {
-                trimmed.substring(1)
-            } else {
-                trimmed
-            }
+            val withoutPrefix = trimmed.trimStart { it == 'v' || it == 'V' }.trim()
             return withoutPrefix.substringBefore('-').substringBefore('+').trim()
         }
 
-        internal fun parseSemanticVersion(tag: String): Triple<Int, Int, Int>? {
+        internal fun parseVersionComponents(tag: String): List<Int>? {
             val cleaned = normalizeVersionTag(tag)
             if (cleaned.isBlank()) return null
             val parts = cleaned.split('.')
             if (parts.isEmpty()) return null
-            val numbers = parts.map { part ->
-                part.filter { it.isDigit() }.toIntOrNull() ?: 0
+            val numbers = ArrayList<Int>(parts.size)
+            for (part in parts) {
+                val digits = part.trim().takeWhile { it.isDigit() }
+                if (digits.isEmpty()) return null
+                val value = digits.toIntOrNull() ?: return null
+                numbers.add(value)
             }
-            val major = numbers.getOrElse(0) { 0 }
-            val minor = numbers.getOrElse(1) { 0 }
-            val patch = numbers.getOrElse(2) { 0 }
+            return numbers
+        }
+
+        internal fun parseSemanticVersion(tag: String): Triple<Int, Int, Int>? {
+            val parts = parseVersionComponents(tag) ?: return null
+            val major = parts.getOrElse(0) { return null }
+            val minor = parts.getOrElse(1) { 0 }
+            val patch = parts.getOrElse(2) { 0 }
             return Triple(major, minor, patch)
         }
 
@@ -402,53 +551,76 @@ class GitHubUpdateManager {
             remoteTag: String,
             currentVersion: String = BuildConfig.VERSION_NAME
         ): Boolean {
-            val remote = parseSemanticVersion(remoteTag)
-            val current = parseSemanticVersion(currentVersion)
-            if (remote != null && current != null) {
-                if (remote.first != current.first) return remote.first > current.first
-                if (remote.second != current.second) return remote.second > current.second
-                if (remote.third != current.third) return remote.third > current.third
-                return false
+            val remote = parseVersionComponents(remoteTag) ?: return false
+            val current = parseVersionComponents(currentVersion) ?: return false
+            val maxLen = maxOf(remote.size, current.size, 3)
+            for (i in 0 until maxLen) {
+                val r = remote.getOrElse(i) { 0 }
+                val c = current.getOrElse(i) { 0 }
+                if (r != c) return r > c
             }
-            val remoteDigits = remoteTag.filter { it.isDigit() }.toIntOrNull() ?: 0
-            val currentDigits = currentVersion.filter { it.isDigit() }.toIntOrNull() ?: 0
-            return remoteDigits > currentDigits
+            return false
         }
 
         @Suppress("UNCHECKED_CAST")
-        fun parseLatestRelease(jsonString: String): GitHubReleaseInfo? {
-            if (jsonString.isBlank()) return null
-            val root = runCatching { SimpleJsonParser.parse(jsonString) as? Map<String, Any?> }
-                .getOrNull() ?: return null
+        internal fun parseReleaseMap(root: Map<String, Any?>): GitHubReleaseInfo? = runCatching {
+            if ((root["draft"] as? Boolean) == true) return@runCatching null
 
             val tagName = (root["tag_name"] as? String)?.trim().orEmpty()
-            if (tagName.isBlank()) return null
+            if (tagName.isBlank()) return@runCatching null
 
             val releaseName = (root["name"] as? String)?.trim().takeUnless { it.isNullOrBlank() } ?: tagName
             val releaseNotes = (root["body"] as? String)?.trim().orEmpty()
             val publishedAt = (root["published_at"] as? String)?.trim().orEmpty()
             val assets = root["assets"] as? List<Any?> ?: emptyList()
 
-            var matchedUrl = ""
-            var matchedName = ""
-            var matchedSize = 0L
+            var fallbackUrl = ""
+            var fallbackName = ""
+            var fallbackSize = 0L
+
+            var preferredUrl = ""
+            var preferredName = ""
+            var preferredSize = 0L
 
             for (item in assets) {
                 val assetMap = item as? Map<String, Any?> ?: continue
                 val assetName = (assetMap["name"] as? String)?.trim().orEmpty()
                 val downloadUrl = (assetMap["browser_download_url"] as? String)?.trim().orEmpty()
-                if (assetName.endsWith(".apk", ignoreCase = true) && downloadUrl.isNotBlank()) {
-                    matchedName = assetName
-                    matchedUrl = downloadUrl
-                    matchedSize = (assetMap["size"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+                val contentType = (assetMap["content_type"] as? String)?.trim().orEmpty()
+                if (downloadUrl.isBlank()) continue
+
+                val urlPath = downloadUrl.substringBefore('?').substringBefore('#')
+                val isApk = assetName.endsWith(".apk", ignoreCase = true) ||
+                    urlPath.endsWith(".apk", ignoreCase = true) ||
+                    contentType.equals("application/vnd.android.package-archive", ignoreCase = true)
+                if (!isApk) continue
+
+                val resolvedName = assetName.ifBlank {
+                    urlPath.substringAfterLast('/').ifBlank { "app-release.apk" }
+                }
+                val assetSize = (assetMap["size"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+
+                if (fallbackUrl.isBlank()) {
+                    fallbackUrl = downloadUrl
+                    fallbackName = resolvedName
+                    fallbackSize = assetSize
+                }
+                if (!resolvedName.contains("debug", ignoreCase = true)) {
+                    preferredUrl = downloadUrl
+                    preferredName = resolvedName
+                    preferredSize = assetSize
                     break
                 }
             }
 
-            if (matchedUrl.isBlank()) return null
+            val matchedUrl = preferredUrl.ifBlank { fallbackUrl }
+            val matchedName = preferredName.ifBlank { fallbackName }
+            val matchedSize = if (preferredUrl.isNotBlank()) preferredSize else fallbackSize
+
+            if (matchedUrl.isBlank()) return@runCatching null
 
             val normalizedVersion = normalizeVersionTag(tagName).ifBlank { tagName }
-            return GitHubReleaseInfo(
+            GitHubReleaseInfo(
                 tagName = tagName,
                 versionName = normalizedVersion,
                 releaseName = releaseName,
@@ -458,6 +630,49 @@ class GitHubUpdateManager {
                 apkAssetName = matchedName,
                 apkSizeBytes = matchedSize
             )
+        }.getOrNull()
+
+        @Suppress("UNCHECKED_CAST")
+        fun parseLatestRelease(jsonString: String): GitHubReleaseInfo? {
+            if (jsonString.isBlank()) return null
+            val root = runCatching { SimpleJsonParser.parse(jsonString) as? Map<String, Any?> }
+                .getOrNull() ?: return null
+            return parseReleaseMap(root)
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        internal fun parseReleasesList(jsonString: String): List<GitHubReleaseInfo>? {
+            if (jsonString.isBlank()) return null
+            val list = runCatching { SimpleJsonParser.parse(jsonString) as? List<Any?> }
+                .getOrNull() ?: return null
+
+            val stableReleases = ArrayList<GitHubReleaseInfo>()
+            val prereleases = ArrayList<GitHubReleaseInfo>()
+
+            for (item in list) {
+                val map = item as? Map<String, Any?> ?: continue
+                if ((map["draft"] as? Boolean) == true) continue
+                val info = parseReleaseMap(map) ?: continue
+                if ((map["prerelease"] as? Boolean) == true) {
+                    prereleases.add(info)
+                } else {
+                    stableReleases.add(info)
+                }
+            }
+
+            return if (stableReleases.isNotEmpty()) stableReleases else prereleases
+        }
+
+        internal fun selectLatestRelease(releases: List<GitHubReleaseInfo>): GitHubReleaseInfo? {
+            if (releases.isEmpty()) return null
+            var best = releases.first()
+            for (i in 1 until releases.size) {
+                val candidate = releases[i]
+                if (isNewerVersion(candidate.tagName, best.tagName)) {
+                    best = candidate
+                }
+            }
+            return best
         }
     }
 }
@@ -469,7 +684,7 @@ class GitHubUpdateManager {
 internal object SimpleJsonParser {
 
     fun parse(json: String): Any? {
-        val parser = Cursor(json)
+        val parser = Cursor(json.trimStart('\uFEFF'))
         parser.skipWhitespace()
         val value = parser.readValue()
         parser.skipWhitespace()

@@ -328,12 +328,14 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        val pushType = intent.getStringExtra("type")
         val versionTag = intent.getStringExtra("version_tag")
-        val pushTitle = intent.getStringExtra("title")
-        val pushBody = intent.getStringExtra("body")
-        if (!versionTag.isNullOrBlank() || !pushBody.isNullOrBlank()) {
-            val isBn = viewModel.settings.value?.language == AppLanguage.BANGLA
-            NotificationHelper.handlePushUpdatePayload(this, pushTitle, pushBody, versionTag, isBn)
+        if (pushType.equals(NotificationHelper.FCM_TYPE_APP_UPDATE, ignoreCase = true) ||
+            !versionTag.isNullOrBlank()
+        ) {
+            NotificationHelper.cancelUpdateNotification(this)
+            viewModel.handleUpdatePushNotification(versionTag)
+            intent.removeExtra("type")
             intent.removeExtra("version_tag")
             intent.removeExtra("title")
             intent.removeExtra("body")

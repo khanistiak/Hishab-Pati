@@ -26,6 +26,10 @@ object NotificationHelper {
     private const val UPDATE_CHANNEL_NAME = "App Updates"
     private const val UPDATE_CHANNEL_DESC = "Notifications about new releases and updates for Hishab Pati"
 
+    const val FCM_UPDATE_CHANNEL_ID = "app_updates_channel"
+    const val APP_UPDATES_TOPIC = "app_updates"
+    const val FCM_TYPE_APP_UPDATE = "app_update"
+
     const val ACTION_NOTIFICATION_CLICK = "com.example.ACTION_NOTIFICATION_CLICK"
     const val ACTION_NOTIFICATION_DISMISSED = "com.example.ACTION_NOTIFICATION_DISMISSED"
 
@@ -54,6 +58,13 @@ object NotificationHelper {
                 setShowBadge(true)
             }
             notificationManager.createNotificationChannel(updateChannel)
+
+            val fcmUpdateChannel = NotificationChannel(FCM_UPDATE_CHANNEL_ID, UPDATE_CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH).apply {
+                description = UPDATE_CHANNEL_DESC
+                enableVibration(true)
+                setShowBadge(true)
+            }
+            notificationManager.createNotificationChannel(fcmUpdateChannel)
         }
     }
 
@@ -187,10 +198,11 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val cleanVersion = releaseInfo.versionName.trim().trimStart { it == 'v' || it == 'V' }
         val title = if (isBn) {
-            "নতুন আপডেট উপলব্ধ • v${releaseInfo.versionName}"
+            "নতুন আপডেট উপলব্ধ • v$cleanVersion"
         } else {
-            "New Update Available • v${releaseInfo.versionName}"
+            "New Update Available • v$cleanVersion"
         }
 
         val cleanNotes = releaseInfo.releaseNotes
@@ -242,9 +254,11 @@ object NotificationHelper {
             val getInstanceMethod = messagingClass.getMethod("getInstance")
             val messagingInstance = getInstanceMethod.invoke(null)
             val subscribeMethod = messagingClass.getMethod("subscribeToTopic", String::class.java)
-            subscribeMethod.invoke(messagingInstance, "app_updates")
+            subscribeMethod.invoke(messagingInstance, APP_UPDATES_TOPIC)
         } catch (_: Exception) {
             // Guard against missing classes, play services, or offline errors
+        } catch (_: LinkageError) {
+            // Guard against missing Play Services / Firebase Messaging classes in test environments
         }
     }
 
@@ -257,12 +271,16 @@ object NotificationHelper {
     ) {
         try {
             createNotificationChannel(context)
-            val versionName = versionTag?.removePrefix("v")?.removePrefix("V")?.trim() ?: "2.9.0"
+            val rawTag = versionTag?.trim().orEmpty()
+            val versionName = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(rawTag)
+                .ifBlank { rawTag.trimStart { it == 'v' || it == 'V' }.trim() }
+            if (versionName.isBlank()) return
             val releaseInfo = GitHubReleaseInfo(
-                tagName = versionTag ?: "v$versionName",
+                tagName = rawTag.ifBlank { "v$versionName" },
                 versionName = versionName,
-                releaseName = title ?: "Hishab Pati v$versionName",
-                releaseNotes = body ?: (if (isBn) "নতুন আপডেট উপলব্ধ।" else "New update available."),
+                releaseName = title?.takeIf { it.isNotBlank() } ?: "Hishab Pati v$versionName",
+                releaseNotes = body?.takeIf { it.isNotBlank() }
+                    ?: (if (isBn) "নতুন আপডেট উপলব্ধ।" else "New update available."),
                 publishedAt = "",
                 apkDownloadUrl = "",
                 apkAssetName = "app-release.apk",
