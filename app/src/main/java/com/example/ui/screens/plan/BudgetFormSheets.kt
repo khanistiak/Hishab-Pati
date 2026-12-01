@@ -70,7 +70,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.model.AppLanguage
+import com.example.ui.components.deduplicateIconKeys
 import com.example.ui.components.getIconForName
+import com.example.ui.components.isSameCategoryIcon
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import java.util.Locale
@@ -102,15 +104,16 @@ internal val BUDGET_ACCENT_COLORS = listOf(
     "#64748B"  // Slate
 )
 
-internal val BUDGET_ICON_CATALOG = listOf(
-    "bike", "shopping", "fuel", "phone", "groceries",
-    "wallet", "payments", "savings", "account_balance", "credit_card", "paid",
-    "restaurant", "fastfood", "local_cafe", "shopping_cart", "shopping_bag", "storefront",
-    "directions_bike", "directions_car", "local_gas_station", "directions_bus", "local_taxi", "flight",
-    "home", "electric_bolt", "water_drop", "wifi", "phone_android", "subscriptions",
-    "medical_services", "local_pharmacy", "school", "menu_book", "fitness_center", "spa",
-    "movie", "sports_esports", "music_note", "card_giftcard", "volunteer_activism", "pets",
-    "child_care", "checkroom", "build", "receipt_long", "handshake", "category"
+internal val BUDGET_ICON_CATALOG = deduplicateIconKeys(
+    listOf(
+        "wallet", "payments", "savings", "account_balance", "credit_card", "monetization_on",
+        "restaurant", "fastfood", "local_cafe", "shopping_cart", "shopping_bag", "storefront",
+        "directions_bike", "bike", "directions_car", "local_gas_station", "directions_bus", "local_taxi", "flight",
+        "home", "electric_bolt", "water_drop", "wifi", "phone_android", "subscriptions",
+        "medical_services", "local_pharmacy", "school", "menu_book", "fitness_center", "spa",
+        "movie", "sports_esports", "music_note", "card_giftcard", "volunteer_activism", "pets",
+        "child_care", "checkroom", "build", "receipt_long", "handshake", "category"
+    )
 )
 
 internal fun parseBudgetHexColor(hex: String, fallback: Color = RoyalIndigoBrand): Color {
@@ -293,7 +296,7 @@ fun BudgetIconColorPickerSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(BUDGET_ICON_CATALOG) { iconKey ->
-                            val isSelected = selectedIcon.equals(iconKey, ignoreCase = true)
+                            val isSelected = isSameCategoryIcon(selectedIcon, iconKey)
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
@@ -529,57 +532,59 @@ fun BudgetMultiCategoryPickerCard(
         }
     }
 
+    val cardShape = RoundedCornerShape(20.dp)
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Enable Subcategories Bento Switch Card
         if (allowSubcategories) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = cardBg,
-            border = BorderStroke(1.dp, borderCol)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleEnableSubcategories(!enableSubcategories) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .testTag("enable_subcategories_row"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Surface(
+                shape = cardShape,
+                color = cardBg,
+                border = BorderStroke(1.dp, borderCol)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleEnableSubcategories(!enableSubcategories) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("enable_subcategories_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = AppStrings.t("enable_subcategories_label", language),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = AppStrings.t("enable_subcategories_hint", language),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 16.sp
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = AppStrings.t("enable_subcategories_label", language),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = AppStrings.t("enable_subcategories_hint", language),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = enableSubcategories,
+                        onCheckedChange = onToggleEnableSubcategories,
+                        modifier = Modifier.testTag("enable_subcategories_switch"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = RoyalIndigoBrand,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            uncheckedTrackColor = if (isDark) Color(0xFF282B47) else Color(0xFFE2E8F0)
+                        )
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = enableSubcategories,
-                    onCheckedChange = onToggleEnableSubcategories,
-                    modifier = Modifier.testTag("enable_subcategories_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = RoyalIndigoBrand,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = if (isDark) Color(0xFF282B47) else Color(0xFFE2E8F0)
-                    )
-                )
             }
-        }
         }
 
         // Multi-Select Category & Subcategory Checklist Bento Card
@@ -587,7 +592,7 @@ fun BudgetMultiCategoryPickerCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .wrapContentHeight(),
-            shape = RoundedCornerShape(22.dp),
+            shape = cardShape,
             color = cardBg,
             border = BorderStroke(1.dp, borderCol)
         ) {
@@ -595,7 +600,8 @@ fun BudgetMultiCategoryPickerCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .wrapContentHeight()
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -610,9 +616,18 @@ fun BudgetMultiCategoryPickerCard(
                         } else {
                             AppStrings.t("select_categories_label", language)
                         },
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 13.5.sp,
+                            letterSpacing = (-0.2).sp
+                        ),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 6.dp)
                     )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -620,10 +635,17 @@ fun BudgetMultiCategoryPickerCard(
                     ) {
                         Text(
                             text = selectedCountSummary,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.2.sp,
+                                lineHeight = 12.sp,
+                                letterSpacing = (-0.15).sp
+                            ),
                             fontWeight = FontWeight.SemiBold,
                             color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp)
                         )
                     }
                 }
@@ -649,14 +671,14 @@ fun BudgetMultiCategoryPickerCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     onToggleCategory(cat.name)
                                     if (effectiveEnableSubcategories && hasSubs && !isCatSelected) {
                                         expandedCatIds = expandedCatIds + cat.id
                                     }
                                 }
-                                .padding(vertical = 8.dp)
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
                                 .testTag("budget_category_row_${cat.name.lowercase(Locale.US)}"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -668,14 +690,14 @@ fun BudgetMultiCategoryPickerCard(
                                         expandedCatIds = expandedCatIds + cat.id
                                     }
                                 },
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(38.dp),
                                 colors = CheckboxDefaults.colors(
                                     checkedColor = RoyalIndigoBrand,
                                     uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     checkmarkColor = Color.White
                                 )
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
@@ -691,7 +713,10 @@ fun BudgetMultiCategoryPickerCard(
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
                                     text = cat.getDisplayName(language),
                                     style = MaterialTheme.typography.bodyMedium,
@@ -724,12 +749,15 @@ fun BudgetMultiCategoryPickerCard(
                                             expandedCatIds + cat.id
                                         }
                                     },
-                                    modifier = Modifier.testTag("expand_subcat_${cat.name.lowercase(Locale.US)}")
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .testTag("expand_subcat_${cat.name.lowercase(Locale.US)}")
                                 ) {
                                     Icon(
                                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -741,12 +769,12 @@ fun BudgetMultiCategoryPickerCard(
                             exit = shrinkVertically() + fadeOut()
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = nestedBg,
                                 border = BorderStroke(1.dp, borderCol.copy(alpha = 0.7f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 12.dp, bottom = 6.dp)
+                                    .padding(start = 12.dp, top = 2.dp, bottom = 6.dp)
                             ) {
                                 FlowRow(
                                     modifier = Modifier
@@ -761,7 +789,7 @@ fun BudgetMultiCategoryPickerCard(
                                                 it.second.equals(sub.name, ignoreCase = true)
                                         }
                                         Surface(
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             color = if (isSubSelected) {
                                                 RoyalIndigoBrand
                                             } else {
@@ -772,21 +800,21 @@ fun BudgetMultiCategoryPickerCard(
                                                 color = if (isSubSelected) RoyalIndigoBrand else borderCol
                                             ),
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(12.dp))
+                                                .clip(RoundedCornerShape(10.dp))
                                                 .clickable { onToggleSubcategory(cat.name, sub.name) }
                                                 .testTag("subcat_chip_${cat.name}_${sub.name}")
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
                                                 if (isSubSelected) {
                                                     Icon(
                                                         imageVector = Icons.Default.Check,
                                                         contentDescription = null,
                                                         tint = Color.White,
-                                                        modifier = Modifier.size(14.dp)
+                                                        modifier = Modifier.size(13.dp)
                                                     )
                                                 }
                                                 Text(

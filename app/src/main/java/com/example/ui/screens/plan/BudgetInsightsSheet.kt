@@ -5,8 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -201,16 +204,25 @@ fun BudgetInsightsModalSheet(
 
             // 1. Top 2-Column Bento: Remaining Daily Allowance & Average / Day vs Target
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Remaining Daily Allowance
                 TranslucentCard(
                     cornerRadius = BentoCardDefaults.CompactCornerRadius,
                     isDarkTheme = isDark,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Savings,
@@ -229,27 +241,31 @@ fun BudgetInsightsModalSheet(
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = if (hasDefinedBudget) {
-                                CurrencyFormatter.format(remainingDailyAllowance, currencySymbol, language = language)
-                            } else {
-                                "—"
-                            },
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (hasDefinedBudget && remaining <= 0.0) InsightsCoralRose else IncomeGreen,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (isHistoricalPeriod) {
-                                AppStrings.t("period_ended", language)
-                            } else {
-                                AppStrings.t("per_day", language)
-                            },
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Column {
+                            Text(
+                                text = if (hasDefinedBudget) {
+                                    CurrencyFormatter.format(remainingDailyAllowance, currencySymbol, language = language)
+                                } else {
+                                    "—"
+                                },
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (hasDefinedBudget && remaining <= 0.0) InsightsCoralRose else IncomeGreen,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isHistoricalPeriod) {
+                                    AppStrings.t("period_ended", language)
+                                } else {
+                                    AppStrings.t("per_day", language)
+                                },
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -257,9 +273,16 @@ fun BudgetInsightsModalSheet(
                 TranslucentCard(
                     cornerRadius = BentoCardDefaults.CompactCornerRadius,
                     isDarkTheme = isDark,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Speed,
@@ -278,25 +301,27 @@ fun BudgetInsightsModalSheet(
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = CurrencyFormatter.format(actualDailyAvg, currencySymbol, language = language),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (hasDefinedBudget) {
-                                "${AppStrings.t("target", language)}: ${CurrencyFormatter.format(targetDailyBudget, currencySymbol, language = language)}${AppStrings.t("day_short", language)}"
-                            } else {
-                                AppStrings.t("per_day", language)
-                            },
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column {
+                            Text(
+                                text = CurrencyFormatter.format(actualDailyAvg, currencySymbol, language = language),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (hasDefinedBudget) {
+                                    "${AppStrings.t("target", language)}: ${CurrencyFormatter.format(targetDailyBudget, currencySymbol, language = language)}${AppStrings.t("day_short", language)}"
+                                } else {
+                                    AppStrings.t("per_day", language)
+                                },
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -523,16 +548,25 @@ fun BudgetInsightsModalSheet(
                         )
                     } else {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (isDark) Color(0xFF161D31) else Color(0xFFF6F7FE),
                                 border = BorderStroke(1.dp, cardBorder),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
                                     Text(
                                         text = AppStrings.t("typical_daily_spend", language),
                                         fontSize = 11.sp,
@@ -554,9 +588,16 @@ fun BudgetInsightsModalSheet(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (isDark) Color(0xFF161D31) else Color(0xFFF6F7FE),
                                 border = BorderStroke(1.dp, cardBorder),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
                                     Text(
                                         text = AppStrings.t("typical_period_spend", language),
                                         fontSize = 11.sp,

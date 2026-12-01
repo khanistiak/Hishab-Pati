@@ -114,6 +114,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.components.CalculatorEvaluator
@@ -240,6 +241,14 @@ fun AddTransactionScreen(
             focusManager.clearFocus()
             keyboardController?.hide()
         }
+    }
+
+    val commitAndCloseCalculator: () -> Unit = {
+        val evaluated = CalculatorEvaluator.evaluate(expression)
+        if (evaluated > 0.0) {
+            expression = formatEvaluatedNumber(evaluated)
+        }
+        isCalculatorVisible = false
     }
 
     // Transaction Name (formerly Merchant/Payee)
@@ -392,9 +401,16 @@ fun AddTransactionScreen(
                 if (tx == null) {
                     emptySet()
                 } else {
-                    val validExisting = tx.parsedAssignedBudgetIds()
-                        .firstOrNull { id -> budgets.any { it.id == id } }
-                    if (validExisting != null) setOf(validExisting) else tx.rawAssignedBudgetStateSet()
+                    val rawTokens = tx.rawAssignedBudgetStateSet()
+                    if (rawTokens.any { it.equals(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true) }) {
+                        setOf(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL)
+                    } else if (budgets.isEmpty()) {
+                        rawTokens
+                    } else {
+                        val validExisting = tx.parsedAssignedBudgetIds()
+                            .firstOrNull { id -> budgets.any { it.id == id } }
+                        if (validExisting != null) setOf(validExisting) else emptySet()
+                    }
                 }
             }
         mutableStateOf(raw)
@@ -738,7 +754,7 @@ fun AddTransactionScreen(
                 showCategorySheet = true
             }
             isCalculatorVisible -> {
-                isCalculatorVisible = false
+                commitAndCloseCalculator()
             }
             else -> {
                 triggerExitBack()
@@ -867,7 +883,7 @@ fun AddTransactionScreen(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
-                        isCalculatorVisible = false
+                        commitAndCloseCalculator()
                         focusManager.clearFocus()
                     }
                     .padding(horizontal = 16.dp)
@@ -1045,23 +1061,27 @@ fun AddTransactionScreen(
                     selectedType = selectedType,
                     language = language,
                     onSelectType = { newType ->
-                        selectedType = newType
-                        when (newType) {
-                            TransactionType.EXPENSE -> {
-                                val defaultCat = categories.firstOrNull { !it.isIncome }
-                                if (defaultCat != null) {
-                                    selectedCategoryName = defaultCat.name
-                                    selectedSubcategoryName = ""
+                        if (newType != selectedType) {
+                            selectedType = newType
+                            when (newType) {
+                                TransactionType.EXPENSE -> {
+                                    val defaultCat = effectiveCategories.firstOrNull { !it.isIncome && !it.isTransfer && it.isActive }
+                                        ?: effectiveCategories.firstOrNull { !it.isIncome && !it.isTransfer }
+                                    if (defaultCat != null) {
+                                        selectedCategoryName = defaultCat.name
+                                        selectedSubcategoryName = ""
+                                    }
                                 }
-                            }
-                            TransactionType.INCOME -> {
-                                val defaultCat = categories.firstOrNull { it.isIncome }
-                                if (defaultCat != null) {
-                                    selectedCategoryName = defaultCat.name
-                                    selectedSubcategoryName = ""
+                                TransactionType.INCOME -> {
+                                    val defaultCat = effectiveCategories.firstOrNull { it.isIncome && it.isActive }
+                                        ?: effectiveCategories.firstOrNull { it.isIncome }
+                                    if (defaultCat != null) {
+                                        selectedCategoryName = defaultCat.name
+                                        selectedSubcategoryName = ""
+                                    }
                                 }
+                                else -> Unit
                             }
-                            else -> Unit
                         }
                     }
                 )
@@ -1159,9 +1179,12 @@ fun AddTransactionScreen(
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    val next = !isCalculatorVisible
-                                    if (next) focusManager.clearFocus()
-                                    isCalculatorVisible = next
+                                    if (isCalculatorVisible) {
+                                        commitAndCloseCalculator()
+                                    } else {
+                                        focusManager.clearFocus()
+                                        isCalculatorVisible = true
+                                    }
                                 }
                                 .testTag("calculator_toggle_button")
                         ) {
@@ -1198,7 +1221,7 @@ fun AddTransactionScreen(
                             language = language,
                             assignedBudgetIds = assignedBudgetIds,
                             onClick = {
-                                isCalculatorVisible = false
+                                commitAndCloseCalculator()
                                 focusManager.clearFocus()
                                 keyboardController?.hide()
                                 showAssignedBudgetsSheet = true
@@ -1234,13 +1257,13 @@ fun AddTransactionScreen(
                                 accounts = effectiveAccounts,
                                 currencySymbol = currencySymbol,
                                 onSelectAccount = {
-                                    isCalculatorVisible = false
+                                    commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     userManuallyChangedWallet = true
                                     selectedAccountId = it.id
                                 },
                                 onViewAllWallets = {
-                                    isCalculatorVisible = false
+                                    commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     showSourceWalletSheet = true
                                 },
@@ -1279,7 +1302,7 @@ fun AddTransactionScreen(
 
                                 Surface(
                                     onClick = {
-                                        isCalculatorVisible = false
+                                        commitAndCloseCalculator()
                                         focusManager.clearFocus()
                                         showCategorySheet = true
                                     },
@@ -1354,7 +1377,7 @@ fun AddTransactionScreen(
                                 accounts = effectiveAccounts,
                                 currencySymbol = currencySymbol,
                                 onSelectAccount = {
-                                    isCalculatorVisible = false
+                                    commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     userManuallyChangedWallet = true
                                     selectedAccountId = it.id
@@ -1364,7 +1387,7 @@ fun AddTransactionScreen(
                                     }
                                 },
                                 onViewAllWallets = {
-                                    isCalculatorVisible = false
+                                    commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     showSourceWalletSheet = true
                                 },
@@ -1381,13 +1404,13 @@ fun AddTransactionScreen(
                                 currencySymbol = currencySymbol,
                                 excludedAccountId = selectedAccountId,
                                 onSelectAccount = {
-                                    isCalculatorVisible = false
+                                    commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     userManuallyChangedWallet = true
                                     selectedToAccountId = it.id
                                 },
                                 onViewAllWallets = {
-                                    isCalculatorVisible = false
+                                    commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     showDestinationWalletSheet = true
                                 },
@@ -1447,7 +1470,7 @@ fun AddTransactionScreen(
                     label = AppStrings.t("date", language),
                     formattedDate = formattedDate,
                     onClick = {
-                        isCalculatorVisible = false
+                        commitAndCloseCalculator()
                         focusManager.clearFocus()
                         showDatePickerDialog = true
                     },
@@ -1487,7 +1510,7 @@ fun AddTransactionScreen(
                         AdditionalOptionsBudgetToggleCard(
                             excludeFromBudgets = excludeFromBudgets,
                             onToggleExclude = {
-                                isCalculatorVisible = false
+                                commitAndCloseCalculator()
                                 focusManager.clearFocus()
                                 excludeFromBudgets = it
                             },
@@ -1592,7 +1615,7 @@ fun AddTransactionScreen(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
-                        isCalculatorVisible = false
+                        commitAndCloseCalculator()
                         focusManager.clearFocus()
                     }
             ) {
@@ -1665,7 +1688,7 @@ fun AddTransactionScreen(
                                 .clip(CircleShape)
                                 .testTag("receipt_camera_button"),
                             onClick = {
-                                isCalculatorVisible = false
+                                commitAndCloseCalculator()
                                 focusManager.clearFocus()
                                 launchCameraFlow()
                             }
@@ -1691,7 +1714,7 @@ fun AddTransactionScreen(
                                 .clip(CircleShape)
                                 .testTag("voice_input_button"),
                             onClick = {
-                                isCalculatorVisible = false
+                                commitAndCloseCalculator()
                                 focusManager.clearFocus()
                                 showVoiceDialog = true
                             }
@@ -1715,7 +1738,7 @@ fun AddTransactionScreen(
                                 shadowElevation = 0.dp,
                                 modifier = Modifier.size(38.dp),
                                 onClick = {
-                                    isCalculatorVisible = false
+                                    commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     showDeleteConfirm = true
                                 }
@@ -1745,13 +1768,6 @@ fun AddTransactionScreen(
                 animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                 label = "calculator_modal_dim_scrim"
             )
-            val commitAndCloseCalculator: () -> Unit = {
-                val evaluated = CalculatorEvaluator.evaluate(expression)
-                if (evaluated > 0.0) {
-                    expression = formatEvaluatedNumber(evaluated)
-                }
-                isCalculatorVisible = false
-            }
 
             if (isCalculatorVisible || animatedScrimColor.alpha > 0.005f) {
                 Box(
@@ -1759,17 +1775,6 @@ fun AddTransactionScreen(
                         .fillMaxSize()
                         .zIndex(9f)
                         .background(animatedScrimColor)
-                        .then(
-                            if (isCalculatorVisible) {
-                                Modifier.clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = commitAndCloseCalculator
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
                         .testTag("calculator_modal_scrim")
                 )
             }
@@ -2112,8 +2117,18 @@ fun AddTransactionScreen(
             assignedBudgetIds = assignedBudgetIds,
             currencySymbol = currencySymbol,
             language = language,
-            onAssignedBudgetIdsChange = { assignedBudgetIds = it },
-            onDismiss = { showAssignedBudgetsSheet = false }
+            onAssignedBudgetIdsChange = { nextIds ->
+                assignedBudgetIds = nextIds
+                val hasConcreteBudget = nextIds.any { token ->
+                    val clean = token.trim()
+                    clean.isNotEmpty() && !clean.equals(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true)
+                }
+                if (hasConcreteBudget && excludeFromBudgets) {
+                    excludeFromBudgets = false
+                }
+            },
+            onDismiss = { showAssignedBudgetsSheet = false },
+            categories = effectiveCategories
         )
     }
 

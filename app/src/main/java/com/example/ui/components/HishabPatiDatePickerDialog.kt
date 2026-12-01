@@ -240,7 +240,7 @@ object HishabPatiDatePickerStyle {
         year: Int,
         month: Int,
         referenceTimeMillis: Long = System.currentTimeMillis(),
-        firstDayOfWeek: Int = Calendar.SUNDAY
+        firstDayOfWeek: Int = Calendar.SATURDAY
     ): List<CalendarCell> {
         val refCal = Calendar.getInstance().apply { timeInMillis = referenceTimeMillis }
         val hour = refCal.get(Calendar.HOUR_OF_DAY)
@@ -309,7 +309,7 @@ fun HishabPatiDatePickerDialog(
     minDateMillis: Long? = null,
     maxDateMillis: Long? = null,
     rangeStartMillis: Long? = null,
-    firstDayOfWeek: Int = Calendar.SUNDAY
+    firstDayOfWeek: Int = Calendar.SATURDAY
 ) {
     val isBn = language == AppLanguage.BANGLA
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -1152,7 +1152,7 @@ fun HishabPatiCustomDateRangePickerDialog(
     initialStartDateMillis: Long,
     initialEndDateMillis: Long? = null,
     language: AppLanguage = AppLanguage.ENGLISH,
-    firstDayOfWeek: Int = Calendar.SUNDAY,
+    firstDayOfWeek: Int = Calendar.SATURDAY,
     onDateRangeSelected: (range: Pair<Long, Long>, formattedLabel: String) -> Unit,
     onDismissRequest: () -> Unit
 ) {

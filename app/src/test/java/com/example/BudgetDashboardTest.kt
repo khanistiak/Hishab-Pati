@@ -375,5 +375,71 @@ class BudgetDashboardTest {
         assertTrue(expectedTags.contains("budget_details_fixed_header"))
         assertTrue(expectedTags.contains("budget_details_back_button"))
     }
+
+    @Test
+    fun testMonthlyBudgetCarryoverAndSpentResetOnNewMonth() {
+        val validator = com.example.data.backup.FinancialIntegrityValidator
+        val configuredBudgets = listOf(
+            BudgetEntity(
+                id = "b_food_nov",
+                categoryName = "Food & Dining",
+                monthlyLimit = 6000.0,
+                monthYear = "2026-11",
+                recurrence = "MONTHLY"
+            ),
+            BudgetEntity(
+                id = "b_fuel_nov",
+                categoryName = "Bike Expenses",
+                subcategoryName = "Fuel",
+                monthlyLimit = 3000.0,
+                monthYear = "2026-11",
+                recurrence = "MONTHLY"
+            )
+        )
+
+        val resolvedDecBudgets = validator.resolveBudgetsForMonth(configuredBudgets, "2026-12")
+        assertEquals(2, resolvedDecBudgets.size)
+        assertEquals(9000.0, validator.computeTotalMonthlyBudget(configuredBudgets, "2026-12"), 0.01)
+
+        val novCal = Calendar.getInstance(validator.resolveActiveTimeZone()).apply {
+            set(2026, Calendar.NOVEMBER, 18, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val decCal = Calendar.getInstance(validator.resolveActiveTimeZone()).apply {
+            set(2026, Calendar.DECEMBER, 2, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val txs = listOf(
+            TransactionEntity(
+                id = "tx_nov",
+                accountId = "acc_bdt",
+                title = "Nov Lunch",
+                amount = 1500.0,
+                type = TransactionType.EXPENSE,
+                category = "Food & Dining",
+                timestamp = novCal.timeInMillis
+            ),
+            TransactionEntity(
+                id = "tx_dec",
+                accountId = "acc_bdt",
+                title = "Dec Coffee",
+                amount = 250.0,
+                type = TransactionType.EXPENSE,
+                category = "Food & Dining",
+                timestamp = decCal.timeInMillis
+            )
+        )
+
+        val decSpentBeforeDecTx = listOf(txs[0]).filter {
+            validator.isEligibleExpense(it) && validator.isInYearMonth(it.timestamp, 2026, Calendar.DECEMBER)
+        }.sumOf { it.amount }
+        assertEquals(0.0, decSpentBeforeDecTx, 0.01)
+
+        val decSpentWithDecTx = txs.filter {
+            validator.isEligibleExpense(it) && validator.isInYearMonth(it.timestamp, 2026, Calendar.DECEMBER)
+        }.sumOf { it.amount }
+        assertEquals(250.0, decSpentWithDecTx, 0.01)
+    }
 }
+
 

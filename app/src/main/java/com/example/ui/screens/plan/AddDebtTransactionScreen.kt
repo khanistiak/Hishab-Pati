@@ -179,6 +179,7 @@ fun AddDebtTransactionScreen(
     val txType by viewModel.debtTransactionType.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
+    val categories by viewModel.categories.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
@@ -1199,7 +1200,8 @@ fun AddDebtTransactionScreen(
             currencySymbol = currencySymbol,
             language = language,
             onAssignedBudgetIdsChange = { assignedBudgetIds = it },
-            onDismiss = { showAssignedBudgetsSheet = false }
+            onDismiss = { showAssignedBudgetsSheet = false },
+            categories = categories
         )
     }
 }

@@ -34,8 +34,7 @@
         <LinearLayout
             android:id="@+id/widget_compact_top_section"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="vertical">
 
@@ -125,13 +124,17 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
         <!-- Lower Section: THIS MONTH + Income & Expense Pills (Balanced Vertical Spread) -->
         <LinearLayout
             android:id="@+id/widget_compact_bottom_section"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1.18"
-            android:gravity="center_vertical"
+            android:layout_height="wrap_content"
+            android:gravity="bottom"
             android:orientation="vertical">
 
             <TextView

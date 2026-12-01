@@ -1646,11 +1646,11 @@ private fun computeReportTimeBounds(
     selectedTimeRange: String,
     customDateRange: Pair<Long, Long>?,
     transactions: List<TransactionEntity>,
-    startOfWeek: Int = Calendar.SUNDAY
+    startOfWeek: Int = Calendar.SATURDAY
 ): Pair<Long, Long> {
     if (customDateRange != null) return customDateRange
     val nowMs = System.currentTimeMillis()
-    val safeStartOfWeek = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SUNDAY
+    val safeStartOfWeek = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SATURDAY
     return when (selectedTimeRange) {
         "THIS_WEEK" -> {
             val c = Calendar.getInstance().apply {

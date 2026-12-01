@@ -70,7 +70,7 @@ data class ExtendedSettingsState(
     val defaultWalletId: String = "",
 
     // Date & Time
-    val startOfWeek: Int = Calendar.SUNDAY,
+    val startOfWeek: Int = Calendar.SATURDAY,
 
     // Security & System
     val useScreenLock: Boolean = false,
@@ -210,7 +210,7 @@ object UserSettingsPreferences {
 
     fun dayName(calendarDay: Int, language: AppLanguage = AppLanguage.ENGLISH): String {
         val option = allWeekDays.firstOrNull { it.calendarDay == calendarDay }
-            ?: (allWeekDays.firstOrNull { it.calendarDay == Calendar.SUNDAY } ?: allWeekDays.first())
+            ?: (allWeekDays.firstOrNull { it.calendarDay == Calendar.SATURDAY } ?: allWeekDays.first())
         return if (language == AppLanguage.BANGLA) option.banglaName else option.englishName
     }
 
@@ -218,7 +218,7 @@ object UserSettingsPreferences {
      * Returns the 7 days of the week rotated so that [startOfWeek] (`Calendar.SUNDAY`..`Calendar.SATURDAY`) is first.
      */
     fun orderedWeekDays(startOfWeek: Int): List<StartOfWeekOption> {
-        val normalizedStart = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SUNDAY
+        val normalizedStart = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SATURDAY
         val startIndex = allWeekDays.indexOfFirst { it.calendarDay == normalizedStart }.coerceAtLeast(0)
         return List(7) { offset ->
             allWeekDays[(startIndex + offset) % 7]
@@ -230,7 +230,7 @@ object UserSettingsPreferences {
      * falls on [firstDayOfMonthDayOfWeek] (`Calendar.SUNDAY`..`Calendar.SATURDAY`) and the week starts on [startOfWeek].
      */
     fun computeLeadingEmptyDays(firstDayOfMonthDayOfWeek: Int, startOfWeek: Int): Int {
-        val validStart = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SUNDAY
+        val validStart = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SATURDAY
         return (firstDayOfMonthDayOfWeek - validStart + 7) % 7
     }
 
@@ -284,8 +284,8 @@ object UserSettingsPreferences {
     fun load(context: Context): ExtendedSettingsState {
         return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val rawStartOfWeek = prefs.getInt("startOfWeek", Calendar.SUNDAY)
-            val validStartOfWeek = if (rawStartOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) rawStartOfWeek else Calendar.SUNDAY
+            val rawStartOfWeek = prefs.getInt("startOfWeek", Calendar.SATURDAY)
+            val validStartOfWeek = if (rawStartOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) rawStartOfWeek else Calendar.SATURDAY
 
             val notificationsEnabled = prefs.getBoolean("notificationsEnabled", true)
             val rawDaily = prefs.getBoolean("dailyLoggingReminderEnabled", false)

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,12 +47,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.backup.FinancialIntegrityValidator
+import com.example.data.local.InitialData
 import com.example.data.local.entity.BudgetEntity
+import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
@@ -222,7 +226,8 @@ internal fun resolveAutoMatchedBudgetId(
         .sortedWith(
             compareByDescending<BudgetEntity> { it.subcategoryName.isNotBlank() }
                 .thenByDescending { it.parsedSubcategoryPairs().isNotEmpty() }
-                .thenByDescending { it.monthYear != "ALL" }
+                .thenByDescending { FinancialIntegrityValidator.isDirectCategoryMatch(selectedCategoryName, it) }
+                .thenByDescending { !it.monthYear.equals("ALL", ignoreCase = true) && it.monthYear.isNotBlank() }
                 .thenBy { it.parsedCategories().size }
                 .thenBy { it.id }
         )
@@ -232,17 +237,24 @@ internal fun resolveAutoMatchedBudgetId(
 
 internal fun resolveEffectiveAssignedBudgetId(
     assignedBudgetIds: Set<String>,
-    autoMatchedBudgetId: String?
+    autoMatchedBudgetId: String?,
+    validBudgetIds: Set<String>? = null
 ): String? {
     val tokens = assignedBudgetIds
         .asSequence()
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .toList()
-    if (tokens.isNotEmpty()) {
-        return tokens.firstOrNull {
-            !it.equals(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true)
-        }
+    val hasExplicitNone = tokens.any {
+        it.equals(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true)
+    }
+    if (hasExplicitNone) return null
+
+    val validExplicitId = tokens.firstOrNull { token ->
+        validBudgetIds == null || validBudgetIds.contains(token)
+    }
+    if (validExplicitId != null) {
+        return validExplicitId
     }
     return autoMatchedBudgetId
 }
@@ -250,11 +262,16 @@ internal fun resolveEffectiveAssignedBudgetId(
 internal fun toggleSingleAssignedBudgetSelection(
     currentState: Set<String>,
     tappedBudgetId: String,
-    autoMatchedBudgetId: String?
+    autoMatchedBudgetId: String?,
+    validBudgetIds: Set<String>? = null
 ): Set<String> {
     val cleanTappedId = tappedBudgetId.trim()
     if (cleanTappedId.isEmpty()) return currentState
-    val currentlySelectedId = resolveEffectiveAssignedBudgetId(currentState, autoMatchedBudgetId)
+    val currentlySelectedId = resolveEffectiveAssignedBudgetId(
+        assignedBudgetIds = currentState,
+        autoMatchedBudgetId = autoMatchedBudgetId,
+        validBudgetIds = validBudgetIds
+    )
     return if (currentlySelectedId == cleanTappedId) {
         setOf(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL)
     } else {
@@ -292,17 +309,23 @@ internal fun AssignedBudgetPreviewCard(
         val txYear = cal.get(Calendar.YEAR)
         val txMonth = cal.get(Calendar.MONTH)
         val monthKey = String.format(Locale.US, "%04d-%02d", txYear, txMonth + 1)
-        budgets.filter {
-            (it.monthYear == monthKey || it.monthYear == "ALL") && it.monthlyLimit > 0.0
-        }
+        FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
+            .filter { it.monthlyLimit > 0.0 }
     }
 
     val activeNonOverallBudgets = remember(monthBudgets) {
         monthBudgets.filter { !it.isOverall && !it.categoryName.equals("Overall", ignoreCase = true) }
     }
+    val validBudgetIdSet = remember(activeNonOverallBudgets) {
+        activeNonOverallBudgets.map { it.id }.toSet()
+    }
 
-    val hasManualOverride = remember(assignedBudgetIds) {
-        assignedBudgetIds.any { it.trim().isNotEmpty() }
+    val hasManualOverride = remember(assignedBudgetIds, validBudgetIdSet) {
+        assignedBudgetIds.any { token ->
+            val clean = token.trim()
+            clean.equals(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true) ||
+                validBudgetIdSet.contains(clean)
+        }
     }
 
     val autoMatchedBudgetId = remember(
@@ -319,8 +342,8 @@ internal fun AssignedBudgetPreviewCard(
         )
     }
 
-    val effectiveSelectedBudgetId = remember(assignedBudgetIds, autoMatchedBudgetId) {
-        resolveEffectiveAssignedBudgetId(assignedBudgetIds, autoMatchedBudgetId)
+    val effectiveSelectedBudgetId = remember(assignedBudgetIds, autoMatchedBudgetId, validBudgetIdSet) {
+        resolveEffectiveAssignedBudgetId(assignedBudgetIds, autoMatchedBudgetId, validBudgetIdSet)
     }
     val hasExplicitNone = hasManualOverride && effectiveSelectedBudgetId == null
 
@@ -392,7 +415,8 @@ internal fun AssignedBudgetPreviewCard(
     }
 
     val hasManualBudgets = remember(activeNonOverallBudgets) { activeNonOverallBudgets.any { it.isManual } }
-    val canTapToAssign = onClick != null && !excludeFromBudgets && activeNonOverallBudgets.isNotEmpty()
+    val isClickable = onClick != null
+    val canTapToAssign = isClickable && !excludeFromBudgets && activeNonOverallBudgets.isNotEmpty()
     val isActiveBudgetState = (matchedBudgetsPreview != null || hasManualBudgets || canTapToAssign) && !excludeFromBudgets
 
     val surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
@@ -476,10 +500,17 @@ internal fun AssignedBudgetPreviewCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
             .background(surfaceColor, shape)
             .border(width = 1.dp, brush = borderBrush, shape = shape)
-            .then(if (canTapToAssign) Modifier.clickable { onClick?.invoke() } else Modifier)
+            .then(
+                if (isClickable) {
+                    Modifier.clickable(role = Role.Button) { onClick?.invoke() }
+                } else {
+                    Modifier
+                }
+            )
             .testTag("assigned_budget_preview_card")
     ) {
         Row(
@@ -519,7 +550,7 @@ internal fun AssignedBudgetPreviewCard(
                         ),
                         maxLines = 1
                     )
-                    if (canTapToAssign) {
+                    if (isClickable) {
                         Text(
                             text = if (isBn) "• সম্পাদনা" else "• Tap to toggle",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -603,13 +634,19 @@ internal fun AssignedBudgetsPickerSheet(
     currencySymbol: String,
     language: AppLanguage,
     onAssignedBudgetIdsChange: (Set<String>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    categories: List<CategoryEntity> = emptyList()
 ) {
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val sheetBg = if (isDark) Color(0xFF131426) else Color(0xFFFDFDFF)
     val cardBg = if (isDark) Color(0xFF1C1E35) else Color(0xFFF4F5FB)
     val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else IndigoAccent.copy(alpha = 0.12f)
+
+    val categoryCatalog = remember(categories) {
+        (categories + InitialData.getDefaultCategories().first)
+            .distinctBy { it.name.trim().lowercase(Locale.ENGLISH) }
+    }
 
     val cal = remember(selectedDateTimestamp) {
         Calendar.getInstance().apply { timeInMillis = selectedDateTimestamp }
@@ -621,11 +658,21 @@ internal fun AssignedBudgetsPickerSheet(
     }
 
     val activeBudgets = remember(budgets, monthKey) {
-        budgets.filter {
-            !it.isOverall &&
-                !it.categoryName.equals("Overall", ignoreCase = true) &&
-                it.monthlyLimit > 0.0 &&
-                (it.monthYear == monthKey || it.monthYear == "ALL")
+        FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
+            .filter {
+                !it.isOverall &&
+                    !it.categoryName.equals("Overall", ignoreCase = true) &&
+                    it.monthlyLimit > 0.0
+            }
+    }
+    val validBudgetIdSet = remember(activeBudgets) {
+        activeBudgets.map { it.id }.toSet()
+    }
+    val hasManualOverride = remember(assignedBudgetIds, validBudgetIdSet) {
+        assignedBudgetIds.any { token ->
+            val clean = token.trim()
+            clean.equals(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL, ignoreCase = true) ||
+                validBudgetIdSet.contains(clean)
         }
     }
 
@@ -646,9 +693,10 @@ internal fun AssignedBudgetsPickerSheet(
         )
     }
 
-    val effectiveSelectedBudgetId = remember(assignedBudgetIds, autoMatchedBudgetId) {
-        resolveEffectiveAssignedBudgetId(assignedBudgetIds, autoMatchedBudgetId)
+    val effectiveSelectedBudgetId = remember(assignedBudgetIds, autoMatchedBudgetId, validBudgetIdSet) {
+        resolveEffectiveAssignedBudgetId(assignedBudgetIds, autoMatchedBudgetId, validBudgetIdSet)
     }
+    val isBn = language == AppLanguage.BANGLA
 
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -656,19 +704,76 @@ internal fun AssignedBudgetsPickerSheet(
         containerColor = sheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
+        DisableSheetForceDark()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = com.example.ui.util.AppStrings.t("assigned_budgets_title", language),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = com.example.ui.util.AppStrings.t("assigned_budgets_title", language),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (activeBudgets.isNotEmpty() && (effectiveSelectedBudgetId != null || (hasManualOverride && autoMatchedBudgetId != null))) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasManualOverride && autoMatchedBudgetId != null) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = HealthyEmerald.copy(alpha = if (isDark) 0.20f else 0.12f),
+                                border = BorderStroke(1.dp, HealthyEmerald.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(role = Role.Button) {
+                                        onAssignedBudgetIdsChange(emptySet())
+                                    }
+                                    .testTag("assigned_budgets_auto_button")
+                            ) {
+                                Text(
+                                    text = if (isBn) "স্বয়ংক্রিয়" else "Use Auto",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HealthyEmerald,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        if (effectiveSelectedBudgetId != null) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, borderCol),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(role = Role.Button) {
+                                        onAssignedBudgetIdsChange(setOf(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL))
+                                    }
+                                    .testTag("assigned_budgets_clear_button")
+                            ) {
+                                Text(
+                                    text = if (isBn) "বাদ দিন" else "Clear",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             if (activeBudgets.isEmpty()) {
                 Surface(
@@ -689,7 +794,7 @@ internal fun AssignedBudgetsPickerSheet(
                 androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 340.dp),
+                        .heightIn(min = 240.dp, max = 470.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (manualBudgets.isNotEmpty()) {
@@ -711,8 +816,13 @@ internal fun AssignedBudgetsPickerSheet(
                                         FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, budget)
                                 }.sumOf { it.amount }
                             }
+                            val (resolvedIcon, resolvedColor) = remember(budget, categoryCatalog) {
+                                resolveBudgetCategoryVisual(budget, categoryCatalog)
+                            }
                             AssignedBudgetSheetRow(
                                 budget = budget,
+                                categoryIconName = resolvedIcon,
+                                categoryColorHex = resolvedColor,
                                 spent = spent,
                                 isChecked = isChecked,
                                 isAutoMatched = false,
@@ -726,7 +836,8 @@ internal fun AssignedBudgetsPickerSheet(
                                         toggleSingleAssignedBudgetSelection(
                                             currentState = assignedBudgetIds,
                                             tappedBudgetId = budget.id,
-                                            autoMatchedBudgetId = autoMatchedBudgetId
+                                            autoMatchedBudgetId = autoMatchedBudgetId,
+                                            validBudgetIds = validBudgetIdSet
                                         )
                                     )
                                 }
@@ -757,11 +868,16 @@ internal fun AssignedBudgetsPickerSheet(
                                         FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, budget)
                                 }.sumOf { it.amount }
                             }
+                            val (resolvedIcon, resolvedColor) = remember(budget, categoryCatalog) {
+                                resolveBudgetCategoryVisual(budget, categoryCatalog)
+                            }
                             AssignedBudgetSheetRow(
                                 budget = budget,
+                                categoryIconName = resolvedIcon,
+                                categoryColorHex = resolvedColor,
                                 spent = spent,
                                 isChecked = isChecked,
-                                isAutoMatched = isAutoMatchCandidate && isChecked,
+                                isAutoMatched = isAutoMatchCandidate && isChecked && !hasManualOverride,
                                 currencySymbol = currencySymbol,
                                 language = language,
                                 isDark = isDark,
@@ -772,7 +888,8 @@ internal fun AssignedBudgetsPickerSheet(
                                         toggleSingleAssignedBudgetSelection(
                                             currentState = assignedBudgetIds,
                                             tappedBudgetId = budget.id,
-                                            autoMatchedBudgetId = autoMatchedBudgetId
+                                            autoMatchedBudgetId = autoMatchedBudgetId,
+                                            validBudgetIds = validBudgetIdSet
                                         )
                                     )
                                 }
@@ -803,9 +920,58 @@ internal fun AssignedBudgetsPickerSheet(
     }
 }
 
+private fun resolveBudgetCategoryVisual(
+    budget: BudgetEntity,
+    categoryCatalog: List<CategoryEntity>
+): Pair<String, String> {
+    val candidateNames = buildList {
+        val primary = budget.categoryName.trim()
+        if (primary.isNotEmpty() && !primary.equals("Overall", ignoreCase = true) && !primary.equals("Manual", ignoreCase = true)) {
+            add(primary)
+        }
+        budget.parsedCategories().forEach { catName ->
+            val clean = catName.trim()
+            if (clean.isNotEmpty() && !clean.equals("Overall", ignoreCase = true) && !clean.equals("Manual", ignoreCase = true)) {
+                add(clean)
+            }
+        }
+        budget.parsedSubcategoryPairs().forEach { (catName, _) ->
+            val clean = catName.trim()
+            if (clean.isNotEmpty()) add(clean)
+        }
+        val bName = budget.name.trim()
+        if (bName.isNotEmpty()) {
+            add(bName)
+        }
+    }.distinct()
+
+    var matchedCat: CategoryEntity? = null
+    for (candidate in candidateNames) {
+        matchedCat = categoryCatalog.firstOrNull { cat ->
+            FinancialIntegrityValidator.budgetNameOrCategoryMatches(cat.name, candidate) ||
+                cat.name.equals(candidate, ignoreCase = true) ||
+                cat.nameBn.equals(candidate, ignoreCase = true)
+        }
+        if (matchedCat != null) break
+    }
+
+    val resolvedIcon = matchedCat?.iconName?.takeIf { it.isNotBlank() && !it.equals("category", ignoreCase = true) }
+        ?: budget.iconName.takeIf { it.isNotBlank() && !it.equals("category", ignoreCase = true) }
+        ?: matchedCat?.iconName?.takeIf { it.isNotBlank() }
+        ?: budget.iconName.ifBlank { "category" }
+
+    val resolvedColor = matchedCat?.colorHex?.takeIf { it.isNotBlank() }
+        ?: budget.colorHex.takeIf { it.isNotBlank() }
+        ?: if (budget.isManual) "#7C3AED" else "#4F46E5"
+
+    return resolvedIcon to resolvedColor
+}
+
 @Composable
 private fun AssignedBudgetSheetRow(
     budget: BudgetEntity,
+    categoryIconName: String,
+    categoryColorHex: String,
     spent: Double,
     isChecked: Boolean,
     isAutoMatched: Boolean,
@@ -817,7 +983,7 @@ private fun AssignedBudgetSheetRow(
     onToggle: () -> Unit
 ) {
     val accent = try {
-        val clean = if (budget.colorHex.startsWith("#")) budget.colorHex else "#${budget.colorHex}"
+        val clean = if (categoryColorHex.startsWith("#")) categoryColorHex else "#$categoryColorHex"
         Color(android.graphics.Color.parseColor(clean))
     } catch (_: Exception) {
         IndigoAccent
@@ -859,7 +1025,7 @@ private fun AssignedBudgetSheetRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = com.example.ui.components.getIconForName(budget.iconName.ifBlank { "category" }),
+                    imageVector = com.example.ui.components.getIconForName(categoryIconName.ifBlank { "category" }),
                     contentDescription = null,
                     tint = accent,
                     modifier = Modifier.size(20.dp)

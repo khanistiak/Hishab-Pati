@@ -37,10 +37,22 @@ import com.example.ui.screens.settings.ProfileScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.StartOfWeekBottomSheet
 import com.example.ui.screens.settings.ThemeScreen
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
+import com.example.data.local.entity.BudgetEntity
+import com.example.data.local.entity.TransactionEntity
 import com.example.ui.screens.transaction.AddTransactionScreen
+import com.example.ui.screens.transaction.resolveAutoMatchedBudgetId
+import com.example.ui.screens.transaction.resolveEffectiveAssignedBudgetId
+import com.example.ui.screens.transaction.toggleSingleAssignedBudgetSelection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -633,5 +645,190 @@ class TransactionAndSettingsUxFixesTest {
 
         assertEquals(Calendar.SATURDAY, selectedDay)
         assertTrue(sheetDismissed)
+
+        // 5. Verify fresh / default Start of Week is Saturday, and user can switch to Sunday or Monday with persistence
+        assertEquals(Calendar.SATURDAY, ExtendedSettingsState().startOfWeek)
+        assertEquals(Calendar.SATURDAY, viewModel.extendedSettings.value.startOfWeek)
+
+        viewModel.setStartOfWeek(Calendar.MONDAY)
+        assertEquals(Calendar.MONDAY, viewModel.extendedSettings.value.startOfWeek)
+        assertEquals(Calendar.MONDAY, UserSettingsPreferences.load(application).startOfWeek)
+
+        viewModel.setStartOfWeek(Calendar.SUNDAY)
+        assertEquals(Calendar.SUNDAY, viewModel.extendedSettings.value.startOfWeek)
+        assertEquals(Calendar.SUNDAY, UserSettingsPreferences.load(application).startOfWeek)
+    }
+
+    @Test
+    fun budgetAutoMatch_handlesHealthCareSpacing_andSingleBudgetOverrideWithClearAndAutoReset() {
+        val now = System.currentTimeMillis()
+        val currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date(now))
+        val healthcareBudget = BudgetEntity(
+            id = "b_healthcare",
+            name = "Healthcare",
+            categoryName = "Healthcare",
+            monthlyLimit = 5000.0,
+            monthYear = currentMonthKey,
+            isManual = false
+        )
+        val foodBudget = BudgetEntity(
+            id = "b_food",
+            name = "Food & Dining",
+            categoryName = "Food & Dining",
+            monthlyLimit = 8000.0,
+            monthYear = currentMonthKey,
+            isManual = false
+        )
+        val manualBudget = BudgetEntity(
+            id = "b_weekend",
+            name = "Weekend Fund",
+            categoryName = "Manual",
+            monthlyLimit = 3000.0,
+            monthYear = currentMonthKey,
+            isManual = true
+        )
+        val activeBudgets = listOf(healthcareBudget, foodBudget, manualBudget)
+        val validIds = activeBudgets.map { it.id }.toSet()
+
+        // 1. "Health Care" / "Medical Test" auto-matches "Healthcare"
+        val matchedHealth = resolveAutoMatchedBudgetId(
+            selectedCategoryName = "Health Care",
+            selectedSubcategoryName = "Medical Test",
+            selectedDateTimestamp = now,
+            activeNonOverallBudgets = activeBudgets
+        )
+        assertEquals("b_healthcare", matchedHealth)
+
+        // 2. Stale/deleted budget ID in state should fall back to auto-matched budget rather than blocking it
+        assertEquals(
+            "b_healthcare",
+            resolveEffectiveAssignedBudgetId(
+                assignedBudgetIds = setOf("deleted_budget_id"),
+                autoMatchedBudgetId = matchedHealth,
+                validBudgetIds = validIds
+            )
+        )
+
+        // 3. Selecting a different budget unselects auto-matched budget so strictly ONLY ONE is selected
+        val manualOverrideState = toggleSingleAssignedBudgetSelection(
+            currentState = emptySet(),
+            tappedBudgetId = "b_weekend",
+            autoMatchedBudgetId = matchedHealth,
+            validBudgetIds = validIds
+        )
+        assertEquals(setOf("b_weekend"), manualOverrideState)
+        assertEquals(
+            "b_weekend",
+            resolveEffectiveAssignedBudgetId(manualOverrideState, matchedHealth, validIds)
+        )
+
+        // Even if category changes while manual override is active, manual choice is preserved
+        val matchedFood = resolveAutoMatchedBudgetId(
+            selectedCategoryName = "Food & Dining",
+            selectedSubcategoryName = "Restaurant",
+            selectedDateTimestamp = now,
+            activeNonOverallBudgets = activeBudgets
+        )
+        assertEquals("b_food", matchedFood)
+        assertEquals(
+            "b_weekend",
+            resolveEffectiveAssignedBudgetId(manualOverrideState, matchedFood, validIds)
+        )
+
+        // 4. Tapping currently selected budget clears to UNASSIGNED_BUDGET_SENTINEL without auto re-applying
+        val clearedState = toggleSingleAssignedBudgetSelection(
+            currentState = manualOverrideState,
+            tappedBudgetId = "b_weekend",
+            autoMatchedBudgetId = matchedFood,
+            validBudgetIds = validIds
+        )
+        assertEquals(setOf(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL), clearedState)
+        assertNull(resolveEffectiveAssignedBudgetId(clearedState, matchedFood, validIds))
+        assertNull(resolveEffectiveAssignedBudgetId(clearedState, matchedHealth, validIds))
+    }
+
+    @Test
+    fun assignedBudgetsCard_opensSheetOnFirstTapWhileCalculatorOpen_andEnforcesSingleSelection() {
+        val currentMonthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+        viewModel.saveBudget(
+            id = "b_health",
+            categoryName = "Healthcare",
+            name = "Healthcare",
+            limit = 4000.0,
+            monthYear = currentMonthKey
+        )
+        viewModel.saveBudget(
+            id = "b_weekend",
+            categoryName = "Manual",
+            name = "Weekend Fund",
+            limit = 2500.0,
+            monthYear = currentMonthKey,
+            isManual = true
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                AddTransactionScreen(
+                    viewModel = viewModel,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.budgets.value.any { it.id == "b_health" } &&
+                viewModel.budgets.value.any { it.id == "b_weekend" }
+        }
+        composeRule.waitForIdle()
+
+        // Calculator is open initially on New Expense
+        assertTrue(
+            "Calculator keypad should start visible",
+            composeRule.onAllNodesWithTag("calculator_keypad_sheet").fetchSemanticsNodes().isNotEmpty()
+        )
+
+        // First tap on Assigned Budgets card MUST open the sheet immediately (zero dead taps) and dismiss calculator
+        composeRule.onNodeWithTag("assigned_budget_preview_card").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(
+            "Calculator should close on first tap of Assigned Budgets card",
+            composeRule.onAllNodesWithTag("calculator_keypad_sheet").fetchSemanticsNodes().isEmpty()
+        )
+        composeRule.onNodeWithTag("assigned_budgets_sheet_done").assertIsDisplayed()
+
+        // Tap Healthcare row -> becomes the single checked budget
+        composeRule.onNodeWithTag("assign_budget_row_b_health").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasAnyAncestor(hasTestTag("assign_budget_row_b_health")) and isToggleable()
+        ).assertIsOn()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasAnyAncestor(hasTestTag("assign_budget_row_b_weekend")) and isToggleable()
+        ).assertIsOff()
+
+        // Manually pick Weekend Fund -> strictly replaces Healthcare (never double-selected)
+        composeRule.onNodeWithTag("assign_budget_row_b_weekend").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasAnyAncestor(hasTestTag("assign_budget_row_b_weekend")) and isToggleable()
+        ).assertIsOn()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasAnyAncestor(hasTestTag("assign_budget_row_b_health")) and isToggleable()
+        ).assertIsOff()
+
+        // Clear selection -> unselects Weekend Fund cleanly without reverting to auto-selection
+        composeRule.onNodeWithTag("assigned_budgets_clear_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasAnyAncestor(hasTestTag("assign_budget_row_b_weekend")) and isToggleable()
+        ).assertIsOff()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasAnyAncestor(hasTestTag("assign_budget_row_b_health")) and isToggleable()
+        ).assertIsOff()
+
+        composeRule.onNodeWithTag("assigned_budgets_sheet_done").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("assigned_budget_preview_card")
+            .assertTextContains("No budget assigned", substring = true)
     }
 }

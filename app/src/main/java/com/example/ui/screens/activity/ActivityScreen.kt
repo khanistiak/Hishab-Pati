@@ -195,7 +195,7 @@ fun ActivityScreen(
             val safeStartOfWeek = if (extendedSettings.startOfWeek in java.util.Calendar.SUNDAY..java.util.Calendar.SATURDAY) {
                 extendedSettings.startOfWeek
             } else {
-                java.util.Calendar.SUNDAY
+                java.util.Calendar.SATURDAY
             }
             when (selectedTimeRange) {
                 "THIS_WEEK" -> {

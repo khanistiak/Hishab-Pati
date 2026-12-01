@@ -1005,7 +1005,7 @@ fun ApplyFiltersBottomSheet(
     language: AppLanguage,
     transactions: List<TransactionEntity> = emptyList(),
     categorySortTypes: Map<Int, com.example.data.local.CategorySortType>? = null,
-    startOfWeek: Int = Calendar.SUNDAY,
+    startOfWeek: Int = Calendar.SATURDAY,
     onApply: (type: ActivityFilterType, timeRange: String, customDateRange: Pair<Long, Long>?, category: String?, accountId: String?) -> Unit
 ) {
     val isBn = language == AppLanguage.BANGLA
@@ -1020,7 +1020,7 @@ fun ApplyFiltersBottomSheet(
     var showCustomDateRangePicker by remember { mutableStateOf(false) }
 
     val formattedDateRange = remember(tempTimeRange, tempCustomDateRange, language, startOfWeek) {
-        val safeStartOfWeek = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SUNDAY
+        val safeStartOfWeek = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SATURDAY
         when {
             tempCustomDateRange != null -> {
                 val fmt = SimpleDateFormat("MMMM d, yyyy", Locale.US)
@@ -1940,7 +1940,7 @@ fun FilteredReportContent(
     searchQuery: String = "",
     selectedSubcategoryFilter: String? = null,
     enableSubcategories: Boolean = true,
-    startOfWeek: Int = Calendar.SUNDAY,
+    startOfWeek: Int = Calendar.SATURDAY,
     onExportComplete: (String) -> Unit = {}
 ) {
     val isBn = language == AppLanguage.BANGLA

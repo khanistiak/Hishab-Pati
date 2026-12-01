@@ -162,28 +162,6 @@ fun AddEditBudgetScreen(
         )
     }
 
-    var selectedIcon by remember(initialBudget, defaultCategory, expenseCategories, isOverallMode) {
-        val defaultCatEntity = defaultCategory?.let { name ->
-            expenseCategories.firstOrNull { it.name.equals(name, ignoreCase = true) }
-        }
-        mutableStateOf(
-            initialBudget?.iconName?.ifBlank { null }
-                ?: defaultCatEntity?.iconName?.ifBlank { null }
-                ?: if (isOverallMode) "wallet" else "category"
-        )
-    }
-
-    var selectedColorHex by remember(initialBudget, defaultCategory, expenseCategories) {
-        val defaultCatEntity = defaultCategory?.let { name ->
-            expenseCategories.firstOrNull { it.name.equals(name, ignoreCase = true) }
-        }
-        mutableStateOf(
-            initialBudget?.colorHex?.ifBlank { null }
-                ?: defaultCatEntity?.colorHex?.ifBlank { null }
-                ?: "#4F46E5"
-        )
-    }
-
     var amountExpression by remember(initialBudget) {
         val initLimit = initialBudget?.monthlyLimit ?: 0.0
         mutableStateOf(
@@ -245,7 +223,55 @@ fun AddEditBudgetScreen(
         mutableStateOf(initialPairs)
     }
 
-    var showIconColorSheet by remember { mutableStateOf(false) }
+    // Automatically derive the budget's icon and color from the linked category
+    val primaryLinkedCategoryEntity = remember(
+        selectedCategoryNames,
+        initialBudget,
+        defaultCategory,
+        expenseCategories,
+        categories,
+        isOverallMode,
+        isManualMode
+    ) {
+        if (isOverallMode || isManualMode) {
+            null
+        } else {
+            val targetCatName = selectedCategoryNames.firstOrNull()
+                ?: initialBudget?.parsedCategories()?.firstOrNull()
+                ?: initialBudget?.categoryName?.takeIf {
+                    it.isNotBlank() && !it.equals("Overall", ignoreCase = true) && !it.equals("Manual", ignoreCase = true)
+                }
+                ?: defaultCategory
+            targetCatName?.let { name ->
+                expenseCategories.firstOrNull {
+                    com.example.data.backup.FinancialIntegrityValidator.budgetNameOrCategoryMatches(it.name, name)
+                } ?: categories.firstOrNull {
+                    com.example.data.backup.FinancialIntegrityValidator.budgetNameOrCategoryMatches(it.name, name)
+                }
+            }
+        }
+    }
+
+    val effectiveIconName = remember(primaryLinkedCategoryEntity, initialBudget, isOverallMode) {
+        when {
+            isOverallMode -> "wallet"
+            primaryLinkedCategoryEntity != null && primaryLinkedCategoryEntity.iconName.isNotBlank() ->
+                primaryLinkedCategoryEntity.iconName
+            !initialBudget?.iconName.isNullOrBlank() -> initialBudget!!.iconName
+            else -> "category"
+        }
+    }
+
+    val effectiveColorHex = remember(primaryLinkedCategoryEntity, initialBudget, isOverallMode) {
+        when {
+            isOverallMode -> "#4F46E5"
+            primaryLinkedCategoryEntity != null && primaryLinkedCategoryEntity.colorHex.isNotBlank() ->
+                primaryLinkedCategoryEntity.colorHex
+            !initialBudget?.colorHex.isNullOrBlank() -> initialBudget!!.colorHex
+            else -> "#4F46E5"
+        }
+    }
+
     var showTrackingInfoSheet by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -258,12 +284,13 @@ fun AddEditBudgetScreen(
         DateFormatter.localizeText(raw, language)
     }
 
-    val accentColor = parseBudgetHexColor(selectedColorHex)
+    val accentColor = parseBudgetHexColor(effectiveColorHex)
 
     val cardBg = if (isDark) Color(0xFF17192D) else Color.White
     val subtleBg = if (isDark) Color(0xFF1F223B) else Color(0xFFF4F5FB)
     val bottomBarBg = if (isDark) Color(0xFF121426).copy(alpha = 0.94f) else Color(0xFFF9FAFF).copy(alpha = 0.94f)
     val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else RoyalIndigoBrand.copy(alpha = 0.12f)
+    val cardShape = RoundedCornerShape(20.dp)
 
     BackHandler {
         if (showCalculator) {
@@ -331,7 +358,7 @@ fun AddEditBudgetScreen(
             val cal = Calendar.getInstance().apply { timeInMillis = startDateMillis }
             String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
         } else {
-            initialBudget?.monthYear?.takeIf { it.isNotBlank() } ?: "ALL"
+            "ALL"
         }
 
         viewModel.saveBudget(
@@ -343,8 +370,8 @@ fun AddEditBudgetScreen(
             rolloverEnabled = initialBudget?.rolloverEnabled ?: false,
             name = finalName,
             subcategoryName = singleSubName,
-            iconName = selectedIcon,
-            colorHex = selectedColorHex,
+            iconName = effectiveIconName,
+            colorHex = effectiveColorHex,
             alertPercentage = initialBudget?.alertPercentage ?: 80,
             isManual = !isOverallMode && isManualMode,
             recurrence = recurrence.code,
@@ -359,9 +386,9 @@ fun AddEditBudgetScreen(
     val listState = rememberLazyListState()
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
-        defaultHeaderHeight = 64.dp,
+        defaultHeaderHeight = 56.dp,
         extraTopGap = 6.dp,
-        bottomNavClearance = 16.dp
+        bottomNavClearance = 14.dp
     )
 
     Scaffold(
@@ -399,8 +426,8 @@ fun AddEditBudgetScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (!validationError.isNullOrBlank()) {
                             Text(
@@ -413,8 +440,8 @@ fun AddEditBudgetScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(54.dp)
-                                .clip(RoundedCornerShape(999.dp))
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(
                                     Brush.horizontalGradient(
                                         listOf(RoyalIndigoBrand, ElectricVioletBrand)
@@ -430,7 +457,7 @@ fun AddEditBudgetScreen(
                                 } else {
                                     AppStrings.t("save_budget_cta", language)
                                 },
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
@@ -454,462 +481,138 @@ fun AddEditBudgetScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = scrollLayout.contentPadding.calculateTopPadding(),
-                    bottom = innerPadding.calculateBottomPadding() + 16.dp
+                    bottom = innerPadding.calculateBottomPadding() + 14.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-            // Optional Overall Mode Banner
-            if (isOverallMode) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.18f else 0.08f),
-                        border = BorderStroke(1.dp, RoyalIndigoBrand.copy(alpha = 0.28f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                // Optional Overall Mode Banner
+                if (isOverallMode) {
+                    item {
+                        Surface(
+                            shape = cardShape,
+                            color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.18f else 0.08f),
+                            border = BorderStroke(1.dp, RoyalIndigoBrand.copy(alpha = 0.28f))
                         ) {
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(RoyalIndigoBrand.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.PieChart,
-                                    contentDescription = null,
-                                    tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = AppStrings.t("overall_budget_mode_banner", language),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = AppStrings.t("overall_budget_mode_desc", language),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 1. Budget Name & Squircle Icon/Color Picker Bento Card
-            item {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = cardBg,
-                    border = BorderStroke(1.dp, borderCol)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        // Clickable 48.dp squircle icon with anchored bottom-end pencil edit badge
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable {
-                                    showCalculator = false
-                                    showIconColorSheet = true
-                                }
-                                .testTag("budget_icon_picker_button")
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .clip(RoundedCornerShape(15.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                accentColor.copy(alpha = if (isDark) 0.30f else 0.18f),
-                                                accentColor.copy(alpha = if (isDark) 0.14f else 0.08f)
-                                            )
-                                        )
-                                    )
-                                    .border(1.5.dp, accentColor.copy(alpha = 0.50f), RoundedCornerShape(15.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = getIconForName(selectedIcon),
-                                    contentDescription = AppStrings.t("pick_icon_color_title", language),
-                                    tint = accentColor,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .offset(x = 2.dp, y = 2.dp)
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(accentColor)
-                                    .border(1.5.dp, cardBg, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                            }
-                        }
-
-                        // Budget Name Input
-                        OutlinedTextField(
-                            value = budgetName,
-                            onValueChange = {
-                                budgetName = it
-                                validationError = null
-                            },
-                            label = { Text(AppStrings.t("budget_name_field", language)) },
-                            placeholder = {
-                                Text(
-                                    text = AppStrings.t("budget_name_placeholder", language),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                )
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = RoyalIndigoBrand,
-                                unfocusedBorderColor = borderCol,
-                                focusedLabelColor = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                                cursorColor = RoyalIndigoBrand
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("budget_name_input")
-                        )
-                    }
-                }
-            }
-
-            // 2. Currency & Target Limit Amount Bento Card
-            item {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = cardBg,
-                    border = BorderStroke(
-                        width = if (showCalculator) 1.5.dp else 1.dp,
-                        color = if (showCalculator) RoyalIndigoBrand else borderCol
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable {
-                            showCalculator = true
-                            validationError = null
-                        }
-                        .testTag("budget_amount_input_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = AppStrings.t("target_limit_label", language),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.10f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(RoyalIndigoBrand.copy(alpha = 0.2f)),
+                                    contentAlignment = Alignment.Center
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PieChart,
+                                        contentDescription = null,
+                                        tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = "$currencyCode $currencySymbol",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        text = AppStrings.t("overall_budget_mode_banner", language),
+                                        style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                val displayAmount = when {
-                                    amountExpression.isBlank() -> "${currencySymbol}0"
-                                    parsedAmount > 0.0 -> CurrencyFormatter.format(
-                                        parsedAmount,
-                                        currencySymbol,
-                                        language = language
-                                    )
-                                    else -> "$currencySymbol$amountExpression"
-                                }
-                                Text(
-                                    text = displayAmount,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (amountExpression.isBlank()) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (amountExpression.any { it in listOf('+', '-', '*', '/', '×', '÷') }) {
                                     Text(
-                                        text = amountExpression,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand
-                                    )
-                                } else if (amountExpression.isBlank()) {
-                                    Text(
-                                        text = AppStrings.t("tap_to_enter_amount", language),
+                                        text = AppStrings.t("overall_budget_mode_desc", language),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                RoyalIndigoBrand.copy(alpha = 0.16f),
-                                                ElectricVioletBrand.copy(alpha = 0.16f)
-                                            )
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Calculate,
-                                    contentDescription = AppStrings.t("target_limit_label", language),
-                                    tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
                         }
                     }
                 }
-            }
 
-            // 3. Schedule, Recurrence & Optional Description Bento Card
-            item {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = cardBg,
-                    border = BorderStroke(1.dp, borderCol)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                // 1. Budget Name Card (uses linked category's icon and color automatically, no standalone icon edit picker)
+                item {
+                    Surface(
+                        shape = cardShape,
+                        color = cardBg,
+                        border = BorderStroke(1.dp, borderCol)
                     ) {
-                        // Starting Date Pill
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(subtleBg)
-                                .border(1.dp, borderCol, RoundedCornerShape(16.dp))
-                                .clickable {
-                                    showCalculator = false
-                                    showDatePicker = true
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                                .testTag("budget_start_date_pill"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.12f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CalendarMonth,
-                                        contentDescription = null,
-                                        tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Column {
+                            OutlinedTextField(
+                                value = budgetName,
+                                onValueChange = {
+                                    budgetName = it
+                                    validationError = null
+                                },
+                                label = { Text(AppStrings.t("budget_name_field", language)) },
+                                placeholder = {
                                     Text(
-                                        text = AppStrings.t("starting_date_label", language),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = AppStrings.t("budget_name_placeholder", language),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                                     )
-                                    Text(
-                                        text = formattedStartDate,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.10f)
-                            ) {
-                                Text(
-                                    text = AppStrings.t("change", language),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-
-                        // Recurrence 2x2 Bento Selector
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Repeat,
-                                    contentDescription = null,
-                                    tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = AppStrings.t("recurrence_field_label", language),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            val rows = BudgetRecurrenceOption.entries.chunked(2)
-                            rows.forEach { rowOptions ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    rowOptions.forEach { option ->
-                                        val selected = recurrence == option
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(44.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .then(
-                                                    if (selected) {
-                                                        Modifier.background(
-                                                            Brush.horizontalGradient(
-                                                                listOf(RoyalIndigoBrand, ElectricVioletBrand)
-                                                            )
-                                                        )
-                                                    } else {
-                                                        Modifier
-                                                            .background(subtleBg)
-                                                            .border(1.dp, borderCol, RoundedCornerShape(14.dp))
-                                                    }
-                                                )
-                                                .clickable {
-                                                    showCalculator = false
-                                                    recurrence = option
-                                                }
-                                                .testTag("recurrence_option_${option.code.lowercase(Locale.US)}"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = AppStrings.t(option.stringKey, language),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(accentColor.copy(alpha = if (isDark) 0.22f else 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = getIconForName(effectiveIconName),
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(19.dp)
+                                        )
                                     }
-                                }
-                            }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = RoyalIndigoBrand,
+                                    unfocusedBorderColor = borderCol,
+                                    focusedLabelColor = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                    cursorColor = RoyalIndigoBrand
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("budget_name_input")
+                            )
                         }
-
-                        // Optional Description Field
-                        OutlinedTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            label = { Text(AppStrings.t("description_optional_label", language)) },
-                            placeholder = {
-                                Text(
-                                    text = AppStrings.t("description_placeholder", language),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Notes,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            maxLines = 3,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = RoyalIndigoBrand,
-                                unfocusedBorderColor = borderCol,
-                                focusedLabelColor = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                                cursorColor = RoyalIndigoBrand
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("budget_description_input")
-                        )
                     }
                 }
-            }
 
-            // 4. Budget Tracking Mode (Automatic vs Manual + ? Tooltip)
-            if (!isOverallMode) {
+                // 2. Currency & Target Limit Amount Bento Card
                 item {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = cardShape,
                         color = cardBg,
-                        border = BorderStroke(1.dp, borderCol)
+                        border = BorderStroke(
+                            width = if (showCalculator) 1.5.dp else 1.dp,
+                            color = if (showCalculator) RoyalIndigoBrand else borderCol
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .clickable {
+                                showCalculator = true
+                                validationError = null
+                            }
+                            .testTag("budget_amount_input_card")
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -917,211 +620,492 @@ fun AddEditBudgetScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = AppStrings.t("budget_tracking_mode", language),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = AppStrings.t("target_limit_label", language),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                IconButton(
-                                    onClick = {
-                                        showCalculator = false
-                                        showTrackingInfoSheet = true
-                                    },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("tracking_mode_help_button")
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.10f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.HelpOutline,
-                                        contentDescription = AppStrings.t("tracking_mode_info_title", language),
-                                        tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                                        modifier = Modifier.size(20.dp)
+                                    Text(
+                                        text = "$currencyCode $currencySymbol",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                     )
                                 }
                             }
 
-                            // Segmented Bento Pill Selector
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(subtleBg)
-                                    .border(1.dp, borderCol, RoundedCornerShape(16.dp))
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val autoSelected = !isManualMode
-                                val manualSelected = isManualMode
-
-                                // Automatic Segment
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(13.dp))
-                                        .then(
-                                            if (autoSelected) {
-                                                Modifier.background(
-                                                    Brush.horizontalGradient(
-                                                        listOf(RoyalIndigoBrand, ElectricVioletBrand)
-                                                    )
-                                                )
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        .clickable {
-                                            isManualMode = false
-                                            validationError = null
-                                        }
-                                        .testTag("tracking_mode_automatic_button"),
-                                    contentAlignment = Alignment.Center
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = if (autoSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
+                                    val displayAmount = when {
+                                        amountExpression.isBlank() -> "${currencySymbol}0"
+                                        parsedAmount > 0.0 -> CurrencyFormatter.format(
+                                            parsedAmount,
+                                            currencySymbol,
+                                            language = language
                                         )
+                                        else -> "$currencySymbol$amountExpression"
+                                    }
+                                    Text(
+                                        text = displayAmount,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (amountExpression.isBlank()) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (amountExpression.any { it in listOf('+', '-', '*', '/', '×', '÷') }) {
                                         Text(
-                                            text = AppStrings.t("tracking_mode_automatic", language),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (autoSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (autoSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                            text = amountExpression,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand
+                                        )
+                                    } else if (amountExpression.isBlank()) {
+                                        Text(
+                                            text = AppStrings.t("tap_to_enter_amount", language),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
 
-                                // Manual Segment
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
+                                        .size(42.dp)
                                         .clip(RoundedCornerShape(13.dp))
-                                        .then(
-                                            if (manualSelected) {
-                                                Modifier.background(
-                                                    Brush.horizontalGradient(
-                                                        listOf(RoyalIndigoBrand, ElectricVioletBrand)
-                                                    )
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(
+                                                    RoyalIndigoBrand.copy(alpha = 0.16f),
+                                                    ElectricVioletBrand.copy(alpha = 0.16f)
                                                 )
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        .clickable {
-                                            isManualMode = true
-                                            validationError = null
-                                        }
-                                        .testTag("tracking_mode_manual_button"),
+                                            )
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    Icon(
+                                        imageVector = Icons.Default.Calculate,
+                                        contentDescription = AppStrings.t("target_limit_label", language),
+                                        tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Schedule, Recurrence & Optional Description Bento Card
+                item {
+                    Surface(
+                        shape = cardShape,
+                        color = cardBg,
+                        border = BorderStroke(1.dp, borderCol)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 15.dp),
+                            verticalArrangement = Arrangement.spacedBy(13.dp)
+                        ) {
+                            // Starting Date Pill
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(subtleBg)
+                                    .border(1.dp, borderCol, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        showCalculator = false
+                                        showDatePicker = true
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                                    .testTag("budget_start_date_pill"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.12f)),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.TouchApp,
+                                            imageVector = Icons.Default.CalendarMonth,
                                             contentDescription = null,
-                                            tint = if (manualSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
+                                            tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = AppStrings.t("starting_date_label", language),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = AppStrings.t("tracking_mode_manual", language),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (manualSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (manualSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                            text = formattedStartDate,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.10f)
+                                ) {
+                                    Text(
+                                        text = AppStrings.t("change", language),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            // Recurrence 2x2 Bento Selector
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Repeat,
+                                        contentDescription = null,
+                                        tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = AppStrings.t("recurrence_field_label", language),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                val rows = BudgetRecurrenceOption.entries.chunked(2)
+                                rows.forEach { rowOptions ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        rowOptions.forEach { option ->
+                                            val selected = recurrence == option
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(44.dp)
+                                                    .clip(RoundedCornerShape(13.dp))
+                                                    .then(
+                                                        if (selected) {
+                                                            Modifier.background(
+                                                                Brush.horizontalGradient(
+                                                                    listOf(RoyalIndigoBrand, ElectricVioletBrand)
+                                                                )
+                                                            )
+                                                        } else {
+                                                            Modifier
+                                                                .background(subtleBg)
+                                                                .border(1.dp, borderCol, RoundedCornerShape(13.dp))
+                                                        }
+                                                    )
+                                                    .clickable {
+                                                        showCalculator = false
+                                                        recurrence = option
+                                                    }
+                                                    .testTag("recurrence_option_${option.code.lowercase(Locale.US)}"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = AppStrings.t(option.stringKey, language),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            // Mode helper caption
-                            Text(
-                                text = if (isManualMode) {
-                                    AppStrings.t("manual_mode_summary", language)
-                                } else {
-                                    AppStrings.t("automatic_mode_summary", language)
+                            // Optional Description Field
+                            OutlinedTextField(
+                                value = description,
+                                onValueChange = { description = it },
+                                label = { Text(AppStrings.t("description_optional_label", language)) },
+                                placeholder = {
+                                    Text(
+                                        text = AppStrings.t("description_placeholder", language),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                    )
                                 },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 18.sp
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Notes,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                },
+                                maxLines = 2,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = RoyalIndigoBrand,
+                                    unfocusedBorderColor = borderCol,
+                                    focusedLabelColor = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                    cursorColor = RoyalIndigoBrand
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("budget_description_input")
                             )
                         }
                     }
                 }
 
-                // 5. Enable Subcategories Toggle & Multi-Category Picker (Automatic Mode)
-                item {
-                    AnimatedVisibility(
-                        visible = !isManualMode,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        BudgetMultiCategoryPickerCard(
-                            categories = expenseCategories,
-                            subcategories = subcategories,
-                            enableSubcategories = extendedSettings.enableSubcategories && enableSubcategories,
-                            allowSubcategories = extendedSettings.enableSubcategories,
-                            onToggleEnableSubcategories = { enabled ->
-                                if (extendedSettings.enableSubcategories) {
-                                    enableSubcategories = enabled
-                                    if (!enabled) {
-                                        selectedSubcategoryPairs = emptySet()
+                // 4. Budget Tracking Mode (Automatic vs Manual + ? Tooltip)
+                if (!isOverallMode) {
+                    item {
+                        Surface(
+                            shape = cardShape,
+                            color = cardBg,
+                            border = BorderStroke(1.dp, borderCol)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = AppStrings.t("budget_tracking_mode", language),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            showCalculator = false
+                                            showTrackingInfoSheet = true
+                                        },
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .testTag("tracking_mode_help_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.HelpOutline,
+                                            contentDescription = AppStrings.t("tracking_mode_info_title", language),
+                                            tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                            modifier = Modifier.size(19.dp)
+                                        )
                                     }
                                 }
-                            },
-                            selectedCategoryNames = selectedCategoryNames,
-                            selectedSubcategoryPairs = selectedSubcategoryPairs,
-                            onToggleCategory = { catName ->
-                                validationError = null
-                                val already = selectedCategoryNames.firstOrNull { it.equals(catName, ignoreCase = true) }
-                                if (already != null) {
-                                    selectedCategoryNames = selectedCategoryNames - already
-                                    selectedSubcategoryPairs = selectedSubcategoryPairs.filterNot {
-                                        it.first.equals(catName, ignoreCase = true)
-                                    }.toSet()
-                                } else {
-                                    selectedCategoryNames = selectedCategoryNames + catName
-                                    // Smart default name/icon/color when picking the first category on a new budget
-                                    if (!isEditing && budgetName.isBlank()) {
-                                        val catObj = expenseCategories.firstOrNull { it.name.equals(catName, ignoreCase = true) }
-                                        budgetName = catObj?.getDisplayName(language) ?: catName
-                                        if (catObj != null) {
-                                            if (catObj.iconName.isNotBlank()) selectedIcon = catObj.iconName
-                                            if (catObj.colorHex.isNotBlank()) selectedColorHex = catObj.colorHex
+
+                                // Segmented Bento Pill Selector
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(subtleBg)
+                                        .border(1.dp, borderCol, RoundedCornerShape(14.dp))
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val autoSelected = !isManualMode
+                                    val manualSelected = isManualMode
+
+                                    // Automatic Segment
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .then(
+                                                if (autoSelected) {
+                                                    Modifier.background(
+                                                        Brush.horizontalGradient(
+                                                            listOf(RoyalIndigoBrand, ElectricVioletBrand)
+                                                        )
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .clickable {
+                                                isManualMode = false
+                                                validationError = null
+                                            }
+                                            .testTag("tracking_mode_automatic_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = if (autoSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = AppStrings.t("tracking_mode_automatic", language),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (autoSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (autoSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+
+                                    // Manual Segment
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .then(
+                                                if (manualSelected) {
+                                                    Modifier.background(
+                                                        Brush.horizontalGradient(
+                                                            listOf(RoyalIndigoBrand, ElectricVioletBrand)
+                                                        )
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .clickable {
+                                                isManualMode = true
+                                                validationError = null
+                                            }
+                                            .testTag("tracking_mode_manual_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.TouchApp,
+                                                contentDescription = null,
+                                                tint = if (manualSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = AppStrings.t("tracking_mode_manual", language),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (manualSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (manualSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                            )
                                         }
                                     }
                                 }
-                            },
-                            onToggleSubcategory = { catName, subName ->
-                                validationError = null
-                                val existingPair = selectedSubcategoryPairs.firstOrNull {
-                                    it.first.equals(catName, ignoreCase = true) &&
-                                        it.second.equals(subName, ignoreCase = true)
-                                }
-                                if (existingPair != null) {
-                                    selectedSubcategoryPairs = selectedSubcategoryPairs - existingPair
-                                } else {
-                                    // Ensure parent category is selected when picking a subcategory
-                                    if (selectedCategoryNames.none { it.equals(catName, ignoreCase = true) }) {
-                                        selectedCategoryNames = selectedCategoryNames + catName
+
+                                // Mode helper caption
+                                Text(
+                                    text = if (isManualMode) {
+                                        AppStrings.t("manual_mode_summary", language)
+                                    } else {
+                                        AppStrings.t("automatic_mode_summary", language)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                        }
+                    }
+
+                    // 5. Enable Subcategories Toggle & Multi-Category Picker (Automatic Mode)
+                    item {
+                        AnimatedVisibility(
+                            visible = !isManualMode,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            BudgetMultiCategoryPickerCard(
+                                categories = expenseCategories,
+                                subcategories = subcategories,
+                                enableSubcategories = extendedSettings.enableSubcategories && enableSubcategories,
+                                allowSubcategories = extendedSettings.enableSubcategories,
+                                onToggleEnableSubcategories = { enabled ->
+                                    if (extendedSettings.enableSubcategories) {
+                                        enableSubcategories = enabled
+                                        if (!enabled) {
+                                            selectedSubcategoryPairs = emptySet()
+                                        }
                                     }
-                                    selectedSubcategoryPairs = selectedSubcategoryPairs + (catName to subName)
-                                }
-                            },
-                            language = language
-                        )
+                                },
+                                selectedCategoryNames = selectedCategoryNames,
+                                selectedSubcategoryPairs = selectedSubcategoryPairs,
+                                onToggleCategory = { catName ->
+                                    validationError = null
+                                    val already = selectedCategoryNames.firstOrNull { it.equals(catName, ignoreCase = true) }
+                                    if (already != null) {
+                                        selectedCategoryNames = selectedCategoryNames - already
+                                        selectedSubcategoryPairs = selectedSubcategoryPairs.filterNot {
+                                            it.first.equals(catName, ignoreCase = true)
+                                        }.toSet()
+                                    } else {
+                                        selectedCategoryNames = selectedCategoryNames + catName
+                                        if (!isEditing && budgetName.isBlank()) {
+                                            val catObj = expenseCategories.firstOrNull { it.name.equals(catName, ignoreCase = true) }
+                                            budgetName = catObj?.getDisplayName(language) ?: catName
+                                        }
+                                    }
+                                },
+                                onToggleSubcategory = { catName, subName ->
+                                    validationError = null
+                                    val existingPair = selectedSubcategoryPairs.firstOrNull {
+                                        it.first.equals(catName, ignoreCase = true) &&
+                                            it.second.equals(subName, ignoreCase = true)
+                                    }
+                                    if (existingPair != null) {
+                                        selectedSubcategoryPairs = selectedSubcategoryPairs - existingPair
+                                    } else {
+                                        if (selectedCategoryNames.none { it.equals(catName, ignoreCase = true) }) {
+                                            selectedCategoryNames = selectedCategoryNames + catName
+                                        }
+                                        selectedSubcategoryPairs = selectedSubcategoryPairs + (catName to subName)
+                                    }
+                                },
+                                language = language
+                            )
+                        }
                     }
                 }
             }
-            }
 
-            // Fixed scroll-aware frosted liquid-glass header (matches PlanScreen exactly)
+            // Fixed scroll-aware frosted liquid-glass header
             ScrollAwareFixedHeader(
                 layoutState = scrollLayout,
                 testTag = "add_edit_budget_fixed_header"
@@ -1129,7 +1113,7 @@ fun AddEditBudgetScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
@@ -1146,7 +1130,7 @@ fun AddEditBudgetScreen(
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .testTag("add_edit_budget_back_button"),
                         onClick = onBack
@@ -1156,7 +1140,7 @@ fun AddEditBudgetScreen(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = AppStrings.t("back", language),
                                 tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -1187,18 +1171,6 @@ fun AddEditBudgetScreen(
                 }
             }
         }
-    }
-
-    if (showIconColorSheet) {
-        BudgetIconColorPickerSheet(
-            selectedIcon = selectedIcon,
-            selectedColorHex = selectedColorHex,
-            budgetTitlePreview = budgetName.ifBlank { AppStrings.t("create_budget_title", language) },
-            language = language,
-            onSelectIcon = { selectedIcon = it },
-            onSelectColorHex = { selectedColorHex = it },
-            onDismiss = { showIconColorSheet = false }
-        )
     }
 
     if (showTrackingInfoSheet) {

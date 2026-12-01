@@ -70,6 +70,35 @@ object FinancialIntegrityValidator {
         return !isExcludedFromBudgetAndExpense(tx)
     }
 
+    private val BUDGET_MATCH_STRIP_REGEX = Regex("[^\\p{L}\\p{M}\\p{Nd}]")
+
+    internal fun normalizeBudgetMatchKey(raw: String): String {
+        val trimmed = raw.trim().lowercase(Locale.US)
+        if (trimmed.isEmpty()) return ""
+        val expandedAmpersand = trimmed.replace("&", " and ")
+        return BUDGET_MATCH_STRIP_REGEX.replace(expandedAmpersand, "")
+    }
+
+    internal fun budgetNameOrCategoryMatches(a: String, b: String): Boolean {
+        val ta = a.trim()
+        val tb = b.trim()
+        if (ta.isEmpty() || tb.isEmpty()) return false
+        if (ta.equals(tb, ignoreCase = true)) return true
+        val na = normalizeBudgetMatchKey(ta)
+        val nb = normalizeBudgetMatchKey(tb)
+        return na.isNotEmpty() && na == nb
+    }
+
+    internal fun isDirectCategoryMatch(txCategory: String, budget: BudgetEntity): Boolean {
+        val txCat = txCategory.trim()
+        if (txCat.isEmpty()) return false
+        val multiCategories = budget.parsedCategories()
+        if (budget.selectedCategories.isNotBlank() && multiCategories.isNotEmpty()) {
+            if (multiCategories.any { cat -> budgetNameOrCategoryMatches(txCat, cat) }) return true
+        }
+        return budgetNameOrCategoryMatches(txCat, budget.categoryName)
+    }
+
     fun isMatchingBudgetTransaction(tx: TransactionEntity, budget: BudgetEntity): Boolean {
         if (tx.excludeFromBudgets || tx.notes.contains("[EXCLUDE_BUDGET]", ignoreCase = true)) return false
         if (isInternalTransfer(tx) || isCreditCardPayment(tx)) return false
@@ -91,11 +120,15 @@ object FinancialIntegrityValidator {
 
         val txCat = tx.category.trim()
         val txSub = tx.subcategory.trim()
+        val budgetNameFallbackOk = budget.name.isNotBlank() &&
+            !budget.name.equals("Overall", ignoreCase = true) &&
+            !budget.name.equals("Manual", ignoreCase = true) &&
+            budgetNameOrCategoryMatches(txCat, budget.name)
 
         // 1. Strict isolation when budget is set for a specific subcategory
         if (budget.subcategoryName.isNotBlank()) {
-            val catMatches = txCat.equals(budget.categoryName.trim(), ignoreCase = true)
-            val subMatches = txSub.equals(budget.subcategoryName.trim(), ignoreCase = true)
+            val catMatches = budgetNameOrCategoryMatches(txCat, budget.categoryName) || budgetNameFallbackOk
+            val subMatches = budgetNameOrCategoryMatches(txSub, budget.subcategoryName)
             return catMatches && subMatches
         }
 
@@ -105,25 +138,25 @@ object FinancialIntegrityValidator {
         if (multiSubPairs.isNotEmpty()) {
             // Match if exact (category, subcategory) pair is selected
             val matchesPair = multiSubPairs.any { (cat, sub) ->
-                txCat.equals(cat, ignoreCase = true) && txSub.equals(sub, ignoreCase = true)
+                (budgetNameOrCategoryMatches(txCat, cat) || (multiCategories.size <= 1 && budgetNameFallbackOk)) &&
+                    budgetNameOrCategoryMatches(txSub, sub)
             }
             if (matchesPair) return true
             // Also match if tx's category is selected as a whole category (i.e., in multiCategories with no sub-filters for that category)
-            val categoriesWithSubFilters = multiSubPairs.map { it.first.lowercase(Locale.US) }.toSet()
+            val categoriesWithSubFilters = multiSubPairs.map { normalizeBudgetMatchKey(it.first) }.toSet()
             val matchesWholeCategory = multiCategories.any { cat ->
-                txCat.equals(cat, ignoreCase = true) && !categoriesWithSubFilters.contains(cat.lowercase(Locale.US))
+                budgetNameOrCategoryMatches(txCat, cat) &&
+                    !categoriesWithSubFilters.contains(normalizeBudgetMatchKey(cat))
             }
             return matchesWholeCategory
         }
 
         if (budget.selectedCategories.isNotBlank() && multiCategories.isNotEmpty()) {
-            return multiCategories.any { cat -> txCat.equals(cat, ignoreCase = true) }
+            if (multiCategories.any { cat -> budgetNameOrCategoryMatches(txCat, cat) }) return true
+            return multiCategories.size == 1 && budgetNameFallbackOk
         }
 
-        val catMatches = txCat.equals(budget.categoryName.trim(), ignoreCase = true)
-        if (!catMatches) return false
-        return budget.subcategoryName.isBlank() ||
-            txSub.equals(budget.subcategoryName.trim(), ignoreCase = true)
+        return budgetNameOrCategoryMatches(txCat, budget.categoryName) || budgetNameFallbackOk
     }
 
     fun isEligibleIncome(tx: TransactionEntity): Boolean {
@@ -138,23 +171,87 @@ object FinancialIntegrityValidator {
         return true
     }
 
-    fun isInYearMonth(timestamp: Long, year: Int, monthZeroBased: Int): Boolean {
-        val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
-        return cal.get(Calendar.YEAR) == year && cal.get(Calendar.MONTH) == monthZeroBased
+    @Volatile
+    var explicitTimeZoneOverride: java.util.TimeZone? = null
+
+    fun resolveActiveTimeZone(
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+    ): java.util.TimeZone = overrideTimeZone ?: java.util.TimeZone.getDefault()
+
+    fun resolveActiveCalendar(
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Calendar {
+        return Calendar.getInstance(resolveActiveTimeZone(overrideTimeZone)).apply {
+            timeInMillis = nowMillis
+        }
     }
 
-    fun getYearMonthKey(timestamp: Long): String {
-        val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
-        return String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+    fun resolveActiveYearMonth(
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<Int, Int> {
+        val cal = resolveActiveCalendar(overrideTimeZone, nowMillis)
+        return cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
+    }
+
+    fun formatYearMonthKey(year: Int, monthZeroBased: Int): String {
+        return String.format(Locale.US, "%04d-%02d", year, monthZeroBased + 1)
+    }
+
+    fun resolveActiveMonthKey(
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val (year, month) = resolveActiveYearMonth(overrideTimeZone, nowMillis)
+        return formatYearMonthKey(year, month)
+    }
+
+    fun getMonthDateRangeMillis(
+        year: Int,
+        monthZeroBased: Int,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+    ): Pair<Long, Long> {
+        val cal = Calendar.getInstance(resolveActiveTimeZone(overrideTimeZone)).apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, monthZeroBased)
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val startMillis = cal.timeInMillis
+        cal.add(Calendar.MONTH, 1)
+        val endExclusiveMillis = cal.timeInMillis
+        return startMillis to endExclusiveMillis
+    }
+
+    fun isInYearMonth(
+        timestamp: Long,
+        year: Int,
+        monthZeroBased: Int,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+    ): Boolean {
+        val (startMillis, endExclusiveMillis) = getMonthDateRangeMillis(year, monthZeroBased, overrideTimeZone)
+        return timestamp in startMillis until endExclusiveMillis
+    }
+
+    fun getYearMonthKey(
+        timestamp: Long,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+    ): String {
+        val cal = Calendar.getInstance(resolveActiveTimeZone(overrideTimeZone)).apply {
+            timeInMillis = timestamp
+        }
+        return formatYearMonthKey(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
     }
 
     fun resolveReferenceYearMonth(
         transactions: List<TransactionEntity>,
         budgets: List<BudgetEntity>
     ): Pair<Int, Int> {
-        val nowCal = Calendar.getInstance()
-        val nowYear = nowCal.get(Calendar.YEAR)
-        val nowMonth = nowCal.get(Calendar.MONTH)
+        val (nowYear, nowMonth) = resolveActiveYearMonth()
         val hasCurrentMonthTx = transactions.any { isInYearMonth(it.timestamp, nowYear, nowMonth) }
         if (hasCurrentMonthTx) {
             return nowYear to nowMonth
@@ -170,10 +267,84 @@ object FinancialIntegrityValidator {
         }
         val latestTx = transactions.maxByOrNull { it.timestamp }
         if (latestTx != null) {
-            val cal = Calendar.getInstance().apply { timeInMillis = latestTx.timestamp }
+            val cal = Calendar.getInstance(resolveActiveTimeZone()).apply { timeInMillis = latestTx.timestamp }
             return cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
         }
         return nowYear to nowMonth
+    }
+
+    private val YEAR_MONTH_REGEX = Regex("^\\d{4}-\\d{2}$")
+    private val FLEX_YEAR_MONTH_REGEX = Regex("^(\\d{4})-(\\d{1,2})$")
+
+    fun normalizeYearMonthKey(raw: String): String {
+        val trimmed = raw.trim()
+        val match = FLEX_YEAR_MONTH_REGEX.matchEntire(trimmed) ?: return trimmed
+        val year = match.groupValues[1].toIntOrNull() ?: return trimmed
+        val monthOneBased = match.groupValues[2].toIntOrNull() ?: return trimmed
+        if (monthOneBased !in 1..12) return trimmed
+        return String.format(Locale.US, "%04d-%02d", year, monthOneBased)
+    }
+
+    /**
+     * Resolves the active budgets for a given YYYY-MM [monthKey]:
+     * - Includes budgets explicitly targeting [monthKey] or "ALL" (or blank).
+     * - Carries forward recurring budgets (recurrence != "ONE_TIME") created in or before [monthKey]
+     *   when no explicit budget for that same logical scope exists in [monthKey].
+     * - Excludes budgets from future months (> [monthKey]), with a safe fallback to recurring budgets
+     *   when entering a new month so configured monthly budgets remain active.
+     */
+    fun resolveBudgetsForMonth(budgets: List<BudgetEntity>, monthKey: String): List<BudgetEntity> {
+        if (budgets.isEmpty()) return emptyList()
+        val targetMonthKey = normalizeYearMonthKey(monthKey)
+        val primaryEligible = budgets.filter { b ->
+            val my = normalizeYearMonthKey(b.monthYear)
+            val isRecurring = !b.recurrence.trim().equals("ONE_TIME", ignoreCase = true)
+            when {
+                my.isEmpty() || my.equals("ALL", ignoreCase = true) -> true
+                my.equals(targetMonthKey, ignoreCase = true) -> true
+                isRecurring && YEAR_MONTH_REGEX.matches(my) && my <= targetMonthKey -> true
+                isRecurring && !YEAR_MONTH_REGEX.matches(my) -> true
+                else -> false
+            }
+        }
+        val eligible = if (primaryEligible.isNotEmpty()) {
+            primaryEligible
+        } else {
+            budgets.filter { !it.recurrence.trim().equals("ONE_TIME", ignoreCase = true) }
+                .ifEmpty { budgets }
+        }
+        if (eligible.isEmpty()) return emptyList()
+
+        return eligible
+            .groupBy { b ->
+                when {
+                    b.isOverall || b.categoryName.equals("Overall", ignoreCase = true) -> "overall"
+                    b.isManual -> "manual::${b.name.trim().lowercase(Locale.US).ifBlank { b.id }}"
+                    else -> {
+                        val cats = b.parsedCategories()
+                            .map { it.trim().lowercase(Locale.US) }
+                            .sorted()
+                            .joinToString("|")
+                            .ifBlank { b.categoryName.trim().lowercase(Locale.US) }
+                        val subs = b.parsedSubcategoryPairs()
+                            .map { "${it.first.trim().lowercase(Locale.US)}::${it.second.trim().lowercase(Locale.US)}" }
+                            .sorted()
+                            .joinToString("|")
+                            .ifBlank { b.subcategoryName.trim().lowercase(Locale.US) }
+                        "auto::$cats::$subs"
+                    }
+                }
+            }
+            .values
+            .mapNotNull { candidates ->
+                val pool = candidates.filter { it.monthlyLimit > 0.0 }.ifEmpty { candidates }
+                pool.firstOrNull { normalizeYearMonthKey(it.monthYear).equals(targetMonthKey, ignoreCase = true) }
+                    ?: pool.firstOrNull {
+                        val my = it.monthYear.trim()
+                        my.equals("ALL", ignoreCase = true) || my.isEmpty()
+                    }
+                    ?: pool.maxByOrNull { normalizeYearMonthKey(it.monthYear) }
+            }
     }
 
     /**
@@ -183,7 +354,7 @@ object FinancialIntegrityValidator {
      * - Overall budget acts as fallback when no category/subcategory budgets exist.
      */
     fun computeTotalMonthlyBudget(budgets: List<BudgetEntity>, monthKey: String): Double {
-        val monthBudgets = budgets.filter { it.monthYear == monthKey || it.monthYear == "ALL" }
+        val monthBudgets = resolveBudgetsForMonth(budgets, monthKey)
         val overallBudgetEntity = monthBudgets.firstOrNull { it.isOverall }
         val nonOverallBudgets = monthBudgets.filter { !it.isOverall && !it.categoryName.equals("Overall", ignoreCase = true) }
 

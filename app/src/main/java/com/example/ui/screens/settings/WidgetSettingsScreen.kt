@@ -175,12 +175,9 @@ fun WidgetSettingsScreen(
     }
 
     val (previewMonthIncome, previewMonthExpense) = remember(transactions, budgets, resolvedWallet) {
-        val (refYear, refMonth) = runCatching {
-            FinancialIntegrityValidator.resolveReferenceYearMonth(transactions, budgets)
-        }.getOrElse {
-            val cal = Calendar.getInstance()
-            cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
-        }
+        val cal = Calendar.getInstance()
+        val refYear = cal.get(Calendar.YEAR)
+        val refMonth = cal.get(Calendar.MONTH)
         var income = 0.0
         var expense = 0.0
         transactions.forEach { tx ->

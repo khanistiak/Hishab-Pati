@@ -228,8 +228,8 @@ fun HomeScreen(
     val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsState()
     val hasUnreadNotifications = unreadNotificationCount > 0
 
-    val (refYear, refMonth) = remember(transactions, budgets) {
-        FinancialIntegrityValidator.resolveReferenceYearMonth(transactions, budgets)
+    val (refYear, refMonth) = remember(transactions, budgets, isHomeActive) {
+        FinancialIntegrityValidator.resolveActiveYearMonth()
     }
     val (spentThisMonth, earnedThisMonth) = remember(transactions, refYear, refMonth) {
         var spent = 0.0
@@ -2142,13 +2142,13 @@ private fun MonthlyBudgetSection(
 ) {
     val isDark = isDarkTheme
     val (refYear, refMonth) = remember(transactions, budgets) {
-        FinancialIntegrityValidator.resolveReferenceYearMonth(transactions, budgets)
+        FinancialIntegrityValidator.resolveActiveYearMonth()
     }
     val monthKey = remember(refYear, refMonth) {
-        String.format(java.util.Locale.US, "%04d-%02d", refYear, refMonth + 1)
+        FinancialIntegrityValidator.formatYearMonthKey(refYear, refMonth)
     }
     val monthName = remember(refYear, refMonth) {
-        val cal = Calendar.getInstance().apply {
+        val cal = FinancialIntegrityValidator.resolveActiveCalendar().apply {
             set(Calendar.YEAR, refYear)
             set(Calendar.MONTH, refMonth)
             set(Calendar.DAY_OF_MONTH, 1)
@@ -2157,21 +2157,21 @@ private fun MonthlyBudgetSection(
     }
 
     val monthBudgets = remember(budgets, monthKey) {
-        val exact = budgets.filter { it.monthYear == monthKey || it.monthYear == "ALL" }
-        if (exact.isNotEmpty()) exact else budgets
+        FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
     }
 
     val monthExpenseTransactions = remember(transactions, refYear, refMonth) {
         transactions.filter { tx ->
-            if (!FinancialIntegrityValidator.isEligibleExpense(tx)) return@filter false
-            val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
-            cal.get(Calendar.YEAR) == refYear && cal.get(Calendar.MONTH) == refMonth
+            FinancialIntegrityValidator.isEligibleExpense(tx) &&
+                FinancialIntegrityValidator.isInYearMonth(tx.timestamp, refYear, refMonth)
         }
     }
 
-    val explicitOverallBudget = monthBudgets.firstOrNull { it.isOverall }
+    val explicitOverallBudget = monthBudgets.firstOrNull {
+        it.isOverall || it.categoryName.equals("Overall", ignoreCase = true)
+    }
     val definedBudget = explicitOverallBudget?.monthlyLimit?.takeIf { it > 0.0 }
-        ?: FinancialIntegrityValidator.computeTotalMonthlyBudget(monthBudgets, monthKey).takeIf { it > 0.0 }
+        ?: FinancialIntegrityValidator.computeTotalMonthlyBudget(budgets, monthKey).takeIf { it > 0.0 }
     val hasBudget = definedBudget != null && definedBudget > 0.0
     val overallBudget = definedBudget ?: 0.0
     val totalExpense = if (explicitOverallBudget != null) {
@@ -2426,14 +2426,13 @@ private fun TopSpendingSection(
     onInsightsClick: () -> Unit
 ) {
     val (refYear, refMonth) = remember(transactions) {
-        FinancialIntegrityValidator.resolveReferenceYearMonth(transactions, emptyList())
+        FinancialIntegrityValidator.resolveActiveYearMonth()
     }
     val categoryTotals = remember(transactions, refYear, refMonth) {
         transactions
             .filter { tx ->
-                if (!FinancialIntegrityValidator.isEligibleExpense(tx)) return@filter false
-                val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
-                cal.get(Calendar.YEAR) == refYear && cal.get(Calendar.MONTH) == refMonth
+                FinancialIntegrityValidator.isEligibleExpense(tx) &&
+                    FinancialIntegrityValidator.isInYearMonth(tx.timestamp, refYear, refMonth)
             }
             .groupBy { it.category }
             .mapValues { it.value.sumOf { tx -> tx.amount } }
@@ -2568,7 +2567,7 @@ private fun TopSpendingSection(
 private fun SpendingByDaySection(
     transactions: List<TransactionEntity>,
     currencySymbol: String,
-    startOfWeek: Int = Calendar.SUNDAY,
+    startOfWeek: Int = Calendar.SATURDAY,
     isBangla: Boolean = false,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     onInsightsClick: () -> Unit
@@ -2832,19 +2831,17 @@ private fun FinancialHealthCard(
 ) {
     val isDark = isDarkTheme
     val (refYear, refMonth) = remember(transactions, budgets) {
-        FinancialIntegrityValidator.resolveReferenceYearMonth(transactions, budgets)
+        FinancialIntegrityValidator.resolveActiveYearMonth()
     }
     val (hasActivity, score, gradeText, summaryText) = remember(transactions, refYear, refMonth, isBangla) {
         val monthIncome = transactions.filter { tx ->
-            if (!FinancialIntegrityValidator.isEligibleIncome(tx)) return@filter false
-            val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
-            cal.get(Calendar.YEAR) == refYear && cal.get(Calendar.MONTH) == refMonth
+            FinancialIntegrityValidator.isEligibleIncome(tx) &&
+                FinancialIntegrityValidator.isInYearMonth(tx.timestamp, refYear, refMonth)
         }.sumOf { it.amount }
 
         val monthExpense = transactions.filter { tx ->
-            if (!FinancialIntegrityValidator.isEligibleExpense(tx)) return@filter false
-            val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
-            cal.get(Calendar.YEAR) == refYear && cal.get(Calendar.MONTH) == refMonth
+            FinancialIntegrityValidator.isEligibleExpense(tx) &&
+                FinancialIntegrityValidator.isInYearMonth(tx.timestamp, refYear, refMonth)
         }.sumOf { it.amount }
 
         val active = monthIncome > 0 || monthExpense > 0
@@ -2977,8 +2974,8 @@ private fun SmartInsightBanner(
             if (isBangla) "মাসিক ব্যয়ের ব্যক্তিগত পরামর্শ পেতে লেনদেন যোগ করুন।"
             else "Add transactions to unlock personalized monthly spending insights."
         } else {
-            val (refYear, refMonth) = FinancialIntegrityValidator.resolveReferenceYearMonth(transactions, budgets)
-            val prevCal = Calendar.getInstance().apply {
+            val (refYear, refMonth) = FinancialIntegrityValidator.resolveActiveYearMonth()
+            val prevCal = FinancialIntegrityValidator.resolveActiveCalendar().apply {
                 set(Calendar.YEAR, refYear)
                 set(Calendar.MONTH, refMonth)
                 set(Calendar.DAY_OF_MONTH, 1)
@@ -3484,7 +3481,9 @@ private fun SpendingStreakSection(
 ) {
     val isDark = isDarkTheme
     val (hasExpenses, streakDays) = remember(transactions, budgets) {
-        val (refYear, refMonth) = FinancialIntegrityValidator.resolveReferenceYearMonth(transactions, budgets)
+        val now = Calendar.getInstance()
+        val refYear = now.get(Calendar.YEAR)
+        val refMonth = now.get(Calendar.MONTH)
         val monthExpenses = transactions.filter {
             FinancialIntegrityValidator.isEligibleExpense(it) &&
                 FinancialIntegrityValidator.isInYearMonth(it.timestamp, refYear, refMonth)

@@ -284,8 +284,8 @@ fun getIconForName(iconName: String): ImageVector {
         "update", "history" -> Icons.Default.Update
         "pie_chart", "chart" -> Icons.Default.PieChart
         "directions_walk", "walk" -> Icons.Default.DirectionsWalk
-        "monetization_on", "coin" -> Icons.Default.MonetizationOn
-        "directions_bike", "bike" -> Icons.Default.DirectionsBike
+        "monetization_on", "coin", "paid" -> Icons.Default.MonetizationOn
+        "directions_bike", "bicycle" -> Icons.Default.DirectionsBike
         "local_pizza", "pizza" -> Icons.Default.LocalPizza
         "favorite", "heart" -> Icons.Default.Favorite
         "family_restroom", "family" -> Icons.Default.FamilyRestroom
@@ -298,18 +298,17 @@ fun getIconForName(iconName: String): ImageVector {
         "security", "insurance" -> Icons.Default.Security
         "volunteer_activism", "charity", "donation" -> Icons.Default.VolunteerActivism
         "diamond", "jewelry" -> Icons.Default.Diamond
-        "redeem", "reward" -> Icons.Default.Redeem
+        "redeem", "reward" -> Icons.Default.CardGiftcard
         "local_pharmacy", "pharmacy" -> Icons.Default.LocalPharmacy
         "lunch_dining" -> Icons.Default.LunchDining
         "delivery_dining" -> Icons.Default.DeliveryDining
         "handshake", "debt", "loan" -> Icons.Default.Handshake
-        "paid" -> Icons.Default.Paid
         "lightbulb" -> Icons.Default.Lightbulb
         "bike", "motorcycle", "two_wheeler", "cycling" -> Icons.Default.TwoWheeler
         "shopping", "retail", "store" -> Icons.Default.ShoppingBag
         "fuel", "gas_station", "petrol", "petrol_pump" -> Icons.Default.LocalGasStation
         "phone", "call", "mobile" -> Icons.Default.PhoneAndroid
-        "groceries", "grocery", "supermarket", "basket" -> Icons.Default.LocalGroceryStore
+        "groceries", "grocery", "supermarket", "basket" -> Icons.Default.ShoppingCart
         "car", "vehicle", "automobile" -> Icons.Default.DirectionsCar
         "bus", "commute", "transit" -> Icons.Default.DirectionsBus
         "food", "dining", "tea", "cafe" -> Icons.Default.Restaurant
@@ -324,6 +323,27 @@ fun getIconForName(iconName: String): ImageVector {
         "work", "freelance", "salary" -> Icons.Default.Work
         else -> Icons.Default.Category
     }
+}
+
+fun deduplicateIconKeys(keys: List<String>): List<String> {
+    val seenKeys = mutableSetOf<String>()
+    val seenVectors = mutableSetOf<ImageVector>()
+    val result = mutableListOf<String>()
+    for (raw in keys) {
+        val trimmed = raw.trim()
+        val norm = trimmed.lowercase()
+        if (norm.isEmpty() || !seenKeys.add(norm)) continue
+        val vector = getIconForName(norm)
+        if (seenVectors.add(vector)) {
+            result.add(trimmed)
+        }
+    }
+    return result
+}
+
+fun isSameCategoryIcon(selectedIcon: String, candidateIcon: String): Boolean {
+    if (selectedIcon.equals(candidateIcon, ignoreCase = true)) return true
+    return getIconForName(selectedIcon) == getIconForName(candidateIcon)
 }
 
 @Composable

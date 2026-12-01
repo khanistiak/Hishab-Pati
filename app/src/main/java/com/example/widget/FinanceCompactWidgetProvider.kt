@@ -166,18 +166,13 @@ internal object FinanceCompactWidgetRenderer {
             defaultHeightDp = 162
         )
 
-        val fontScale = runCatching {
-            context.resources.configuration.fontScale
-        }.getOrDefault(1f).coerceIn(1.0f, 1.5f)
-        val density = runCatching {
-            context.resources.displayMetrics.density
-        }.getOrDefault(1f).coerceAtLeast(1f)
-
-        val layoutHeightDp = effectiveHeightDp / fontScale
-        val layoutWidthDp = effectiveWidthDp / fontScale
-        val isTightHeight = layoutHeightDp < 142f
-        val isTallHeight = layoutHeightDp >= 162f
-        val isTightWidth = layoutWidthDp < 148f
+        val device = FinanceWidgetRenderer.resolveDeviceMetrics(context)
+        val density = device.density
+        val typo = FinanceWidgetRenderer.computeCompactTypography(
+            widthDp = effectiveWidthDp,
+            heightDp = effectiveHeightDp,
+            device = device
+        )
 
         // 1. Dynamic Settings Theme Color Sync
         val themeVisual = FinanceWidgetRenderer.resolveThemeVisual(snapshot.themeColor)
@@ -186,39 +181,27 @@ internal object FinanceCompactWidgetRenderer {
         }
 
         // 2. Height-aware padding & pill breathing room so vertical space distributes evenly
-        val padHorizDp = if (isTightWidth) 10 else 12
-        val padVertDp = when {
-            isTightHeight -> 8f
-            isTallHeight -> 13f
-            else -> 10.5f
-        }
-        val pillPadHorizDp = if (isTightWidth) 7 else 9
-        val pillPadVertDp = when {
-            isTightHeight -> 4f
-            isTallHeight -> 6.5f
-            else -> 5f
-        }
         runCatching {
             views.setViewPadding(
                 R.id.widget_compact_content,
-                (padHorizDp * density).toInt(),
-                (padVertDp * density).toInt(),
-                (padHorizDp * density).toInt(),
-                (padVertDp * density).toInt()
+                (typo.padHorizDp * density).toInt(),
+                (typo.padVertDp * density).toInt(),
+                (typo.padHorizDp * density).toInt(),
+                (typo.padVertDp * density).toInt()
             )
             views.setViewPadding(
                 R.id.widget_compact_income_row,
-                (pillPadHorizDp * density).toInt(),
-                (pillPadVertDp * density).toInt(),
-                (pillPadHorizDp * density).toInt(),
-                (pillPadVertDp * density).toInt()
+                (typo.pillPadHorizDp * density).toInt(),
+                (typo.pillPadVertDp * density).toInt(),
+                (typo.pillPadHorizDp * density).toInt(),
+                (typo.pillPadVertDp * density).toInt()
             )
             views.setViewPadding(
                 R.id.widget_compact_expense_row,
-                (pillPadHorizDp * density).toInt(),
-                (pillPadVertDp * density).toInt(),
-                (pillPadHorizDp * density).toInt(),
-                (pillPadVertDp * density).toInt()
+                (typo.pillPadHorizDp * density).toInt(),
+                (typo.pillPadVertDp * density).toInt(),
+                (typo.pillPadHorizDp * density).toInt(),
+                (typo.pillPadVertDp * density).toInt()
             )
         }
 
@@ -229,22 +212,22 @@ internal object FinanceCompactWidgetRenderer {
         } else {
             defaultBalanceTitle ?: if (isBn) "ব্যালেন্স" else "BALANCE"
         }
-        val maxLabelWidthDp = (effectiveWidthDp - padHorizDp * 2 - 28 - 10 - 27)
+        val maxLabelWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - 28 - 10 - 27)
             .coerceAtLeast(48)
             .toFloat()
-        val headerLabelSp = FinanceWidgetRenderer.fitHeaderTitleForEye(
+        val headerLabelDp = FinanceWidgetRenderer.fitHeaderTitleForEye(
             titleText = balanceLabelText,
             maxLabelWidthDp = maxLabelWidthDp,
-            fontScale = fontScale,
-            preferredSp = if (isTightHeight || isTightWidth) 10f else 11.5f,
-            minSp = 8.5f
+            density = density,
+            preferredDp = typo.headerLabelPreferredDp,
+            minDp = typo.headerLabelMinDp
         )
 
         views.setTextViewText(R.id.widget_compact_balance_label, balanceLabelText)
         views.setTextViewTextSize(
             R.id.widget_compact_balance_label,
-            TypedValue.COMPLEX_UNIT_SP,
-            headerLabelSp
+            TypedValue.COMPLEX_UNIT_DIP,
+            headerLabelDp
         )
         runCatching {
             val maxLabelWidthPx = (maxLabelWidthDp * density).toInt().coerceAtLeast(1)
@@ -258,15 +241,17 @@ internal object FinanceCompactWidgetRenderer {
             )
         }
 
-        val preferredBalanceSp = when {
-            isTightHeight || isTightWidth -> 23f
-            isTallHeight && effectiveWidthDp >= 168 -> 28f
-            effectiveWidthDp >= 168 -> 27f
-            else -> 26f
-        }
-        val balanceAvailWidthDp = (effectiveWidthDp - padHorizDp * 2 - 4).coerceAtLeast(82).toFloat()
-        val (balanceText, balanceSp) = if (snapshot.hideBalance) {
-            "${symbol}••••••" to preferredBalanceSp
+        val balanceAvailWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - 4).coerceAtLeast(82).toFloat()
+        val (balanceText, balanceDp) = if (snapshot.hideBalance) {
+            val masked = "${symbol}••••••"
+            masked to FinanceWidgetRenderer.fitTextForWidth(
+                text = masked,
+                availableWidthDp = balanceAvailWidthDp,
+                density = density,
+                preferredDp = typo.balancePreferredDp,
+                minDp = typo.balanceMinFullDp,
+                isBold = true
+            )
         } else {
             FinanceWidgetRenderer.fitAmountForWidth(
                 amount = snapshot.totalBalance,
@@ -274,13 +259,13 @@ internal object FinanceCompactWidgetRenderer {
                 language = snapshot.language,
                 suffix = "",
                 availableWidthDp = balanceAvailWidthDp,
-                fontScale = fontScale,
-                preferredSp = preferredBalanceSp,
-                minFullSp = 13f
+                density = density,
+                preferredDp = typo.balancePreferredDp,
+                minFullDp = typo.balanceMinFullDp
             )
         }
         views.setTextViewText(R.id.widget_compact_balance_value, balanceText)
-        views.setTextViewTextSize(R.id.widget_compact_balance_value, TypedValue.COMPLEX_UNIT_SP, balanceSp)
+        views.setTextViewTextSize(R.id.widget_compact_balance_value, TypedValue.COMPLEX_UNIT_DIP, balanceDp)
 
         // 4. Lower Section: THIS MONTH + Income & Expense Pills
         views.setTextViewText(
@@ -289,21 +274,28 @@ internal object FinanceCompactWidgetRenderer {
         )
         views.setTextViewTextSize(
             R.id.widget_compact_this_month_label,
-            TypedValue.COMPLEX_UNIT_SP,
-            if (isTightHeight) 9.5f else 10.5f
+            TypedValue.COMPLEX_UNIT_DIP,
+            typo.thisMonthDp
         )
 
         val incomeLabelText = if (isBn) "আয়" else "Income"
         val expenseLabelText = if (isBn) "ব্যয়" else "Expense"
 
-        val innerRowWidthDp = (effectiveWidthDp - padHorizDp * 2 - pillPadHorizDp * 2 - 21)
+        val innerRowWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - typo.pillPadHorizDp * 2 - 21)
             .coerceAtLeast(40)
             .toFloat()
-        val preferredLabelSp = if (isTightHeight || isTightWidth) 10.5f else 11.5f
-        val preferredValueSp = if (isTightHeight) 11.5f else 12.5f
 
         val inSpec = if (snapshot.hideBalance) {
-            FinanceWidgetRenderer.CashflowPillSpec(incomeLabelText, preferredLabelSp, "${symbol}••••", preferredValueSp)
+            FinanceWidgetRenderer.fitCashflowMaskedRow(
+                labelText = incomeLabelText,
+                maskedValue = "${symbol}••••",
+                innerRowWidthDp = innerRowWidthDp,
+                density = density,
+                preferredLabelDp = typo.pillLabelPreferredDp,
+                minLabelDp = typo.pillLabelMinDp,
+                preferredValueDp = typo.pillValuePreferredDp,
+                minValueDp = typo.pillValueMinFullDp
+            )
         } else {
             FinanceWidgetRenderer.fitCashflowRow(
                 prefixSign = "",
@@ -312,15 +304,24 @@ internal object FinanceCompactWidgetRenderer {
                 language = snapshot.language,
                 labelText = incomeLabelText,
                 innerRowWidthDp = innerRowWidthDp,
-                fontScale = fontScale,
-                preferredLabelSp = preferredLabelSp,
-                minLabelSp = 8.0f,
-                preferredValueSp = preferredValueSp,
-                minFullValueSp = 8.5f
+                density = density,
+                preferredLabelDp = typo.pillLabelPreferredDp,
+                minLabelDp = typo.pillLabelMinDp,
+                preferredValueDp = typo.pillValuePreferredDp,
+                minFullValueDp = typo.pillValueMinFullDp
             )
         }
         val outSpec = if (snapshot.hideBalance) {
-            FinanceWidgetRenderer.CashflowPillSpec(expenseLabelText, preferredLabelSp, "${symbol}••••", preferredValueSp)
+            FinanceWidgetRenderer.fitCashflowMaskedRow(
+                labelText = expenseLabelText,
+                maskedValue = "${symbol}••••",
+                innerRowWidthDp = innerRowWidthDp,
+                density = density,
+                preferredLabelDp = typo.pillLabelPreferredDp,
+                minLabelDp = typo.pillLabelMinDp,
+                preferredValueDp = typo.pillValuePreferredDp,
+                minValueDp = typo.pillValueMinFullDp
+            )
         } else {
             FinanceWidgetRenderer.fitCashflowRow(
                 prefixSign = "",
@@ -329,25 +330,25 @@ internal object FinanceCompactWidgetRenderer {
                 language = snapshot.language,
                 labelText = expenseLabelText,
                 innerRowWidthDp = innerRowWidthDp,
-                fontScale = fontScale,
-                preferredLabelSp = preferredLabelSp,
-                minLabelSp = 8.0f,
-                preferredValueSp = preferredValueSp,
-                minFullValueSp = 8.5f
+                density = density,
+                preferredLabelDp = typo.pillLabelPreferredDp,
+                minLabelDp = typo.pillLabelMinDp,
+                preferredValueDp = typo.pillValuePreferredDp,
+                minFullValueDp = typo.pillValueMinFullDp
             )
         }
 
-        val uniformRowLabelSp = minOf(inSpec.labelSp, outSpec.labelSp)
-        val uniformRowValueSp = minOf(inSpec.valueSp, outSpec.valueSp)
+        val uniformRowLabelDp = minOf(inSpec.labelSp, outSpec.labelSp)
+        val uniformRowValueDp = minOf(inSpec.valueSp, outSpec.valueSp)
         views.setTextViewText(R.id.widget_compact_income_label, inSpec.labelText)
-        views.setTextViewTextSize(R.id.widget_compact_income_label, TypedValue.COMPLEX_UNIT_SP, uniformRowLabelSp)
+        views.setTextViewTextSize(R.id.widget_compact_income_label, TypedValue.COMPLEX_UNIT_DIP, uniformRowLabelDp)
         views.setTextViewText(R.id.widget_compact_income_value, inSpec.valueText)
-        views.setTextViewTextSize(R.id.widget_compact_income_value, TypedValue.COMPLEX_UNIT_SP, uniformRowValueSp)
+        views.setTextViewTextSize(R.id.widget_compact_income_value, TypedValue.COMPLEX_UNIT_DIP, uniformRowValueDp)
 
         views.setTextViewText(R.id.widget_compact_expense_label, outSpec.labelText)
-        views.setTextViewTextSize(R.id.widget_compact_expense_label, TypedValue.COMPLEX_UNIT_SP, uniformRowLabelSp)
+        views.setTextViewTextSize(R.id.widget_compact_expense_label, TypedValue.COMPLEX_UNIT_DIP, uniformRowLabelDp)
         views.setTextViewText(R.id.widget_compact_expense_value, outSpec.valueText)
-        views.setTextViewTextSize(R.id.widget_compact_expense_value, TypedValue.COMPLEX_UNIT_SP, uniformRowValueSp)
+        views.setTextViewTextSize(R.id.widget_compact_expense_value, TypedValue.COMPLEX_UNIT_DIP, uniformRowValueDp)
 
         // 5. Working Tap PendingIntents (Card -> Home, Eye -> Toggle Hide, Top-Right + -> Add Transaction)
         FinanceWidgetContracts.createLaunchPendingIntent(

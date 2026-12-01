@@ -101,9 +101,12 @@ import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.deduplicateIconKeys
 import com.example.ui.components.getIconForName
+import com.example.ui.components.isSameCategoryIcon
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.util.AppStrings
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -137,7 +140,7 @@ private val BUILT_IN_CATEGORY_IDS = setOf(
     "cat_money_rcv", "cat_other_inc"
 )
 
-private val COLOR_PALETTE_30 = listOf(
+internal val CATEGORY_COLOR_PALETTE = listOf(
     "#FF4D4D", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5",
     "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50",
     "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800",
@@ -146,27 +149,33 @@ private val COLOR_PALETTE_30 = listOf(
     "#16A34A", "#D97706", "#DC2626", "#4F46E5", "#059669"
 )
 
+private val COLOR_PALETTE_30 = CATEGORY_COLOR_PALETTE
+
 // Five stable, varied default colors across distinct color spectrums
 private val STABLE_5_PREVIEW_COLORS = listOf("#FF4D4D", "#2196F3", "#10B981", "#FF9800", "#9C27B0")
 
-private val ICON_CATALOG_80 = listOf(
-    "bike", "shopping", "fuel", "phone", "groceries",
-    "restaurant", "shopping_bag", "directions_car", "home", "payments",
-    "medical_services", "movie", "face", "shopping_cart", "flight",
-    "family_restroom", "receipt_long", "category", "savings", "trending_up",
-    "card_giftcard", "account_balance_wallet", "wallet", "account_balance", "swap_horiz",
-    "groups", "percent", "pets", "fitness_center", "local_cafe",
-    "wifi", "phone_android", "flatware", "fastfood", "local_gas_station",
-    "local_parking", "directions_bus", "local_taxi", "cottage", "electric_bolt",
-    "water_drop", "checkroom", "devices", "weekend", "palette",
-    "child_care", "local_laundry_service", "healing", "business_center", "flight_takeoff",
-    "hotel", "beach_access", "menu_book", "receipt", "sports_esports",
-    "music_note", "apps", "stroller", "star", "update",
-    "pie_chart", "directions_walk", "monetization_on", "directions_bike", "local_pizza",
-    "favorite", "person", "storefront", "laptop_mac", "subscriptions",
-    "spa", "build", "security", "volunteer_activism", "diamond",
-    "redeem", "local_pharmacy", "lunch_dining", "delivery_dining", "work"
+internal val CATEGORY_ICON_CATALOG = deduplicateIconKeys(
+    listOf(
+        "restaurant", "shopping_bag", "directions_car", "home", "payments",
+        "medical_services", "movie", "face", "shopping_cart", "flight",
+        "family_restroom", "receipt_long", "category", "savings", "trending_up",
+        "card_giftcard", "account_balance_wallet", "account_balance", "credit_card", "swap_horiz",
+        "groups", "percent", "pets", "fitness_center", "local_cafe",
+        "wifi", "phone_android", "flatware", "fastfood", "local_gas_station",
+        "local_parking", "directions_bus", "local_taxi", "cottage", "electric_bolt",
+        "water_drop", "checkroom", "devices", "weekend", "palette",
+        "child_care", "local_laundry_service", "healing", "business_center", "flight_takeoff",
+        "hotel", "beach_access", "menu_book", "school", "receipt", "sports_esports",
+        "music_note", "apps", "stroller", "star", "update",
+        "pie_chart", "directions_walk", "monetization_on", "directions_bike", "bike", "local_pizza",
+        "favorite", "person", "storefront", "laptop_mac", "subscriptions",
+        "spa", "build", "security", "volunteer_activism", "diamond",
+        "local_pharmacy", "lunch_dining", "delivery_dining", "work",
+        "handshake", "lightbulb", "local_atm", "eco"
+    )
 )
+
+private val ICON_CATALOG_80 = CATEGORY_ICON_CATALOG
 
 // Five stable, varied default icons across distinct categories
 private val STABLE_5_PREVIEW_ICONS = listOf("restaurant", "shopping_bag", "directions_car", "home", "payments")
@@ -1033,9 +1042,8 @@ fun AddEditCategoryPanel(
     var selectedColor by remember { mutableStateOf(categoryToEdit?.colorHex ?: "#FF4D4D") }
     var selectedIcon by remember { mutableStateOf(categoryToEdit?.iconName ?: "restaurant") }
 
-    // Independent bottom sheets for color and icon selectors
-    var showColorBottomSheet by remember { mutableStateOf(false) }
-    var showIconBottomSheet by remember { mutableStateOf(false) }
+    // Unified bottom sheet for color and icon selection
+    var showIconColorBottomSheet by remember { mutableStateOf(false) }
 
     // Subcategories for this category if editing
     val existingSubs = remember(categoryToEdit, allSubcategories) {
@@ -1073,9 +1081,7 @@ fun AddEditCategoryPanel(
 
     // Stable 5-icon preview: always contains selectedIcon + deterministic 4 varied icons
     val previewIcons = remember(selectedIcon) {
-        val normSelected = selectedIcon.lowercase().trim()
-        val stableNorm = STABLE_5_PREVIEW_ICONS.map { it.lowercase().trim() }
-        if (stableNorm.contains(normSelected)) {
+        if (STABLE_5_PREVIEW_ICONS.any { isSameCategoryIcon(selectedIcon, it) }) {
             STABLE_5_PREVIEW_ICONS
         } else {
             STABLE_5_PREVIEW_ICONS.take(4) + selectedIcon
@@ -1203,7 +1209,11 @@ fun AddEditCategoryPanel(
                 color = if (isDark) Color(0xFF1E2230) else Color.White,
                 shadowElevation = 1.dp,
                 border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0x15000000)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { showIconColorBottomSheet = true }
+                    .testTag("category_preview_icon_color_trigger")
             ) {
                 Row(
                     modifier = Modifier
@@ -1526,7 +1536,7 @@ fun AddEditCategoryPanel(
                         fontSize = 13.sp
                     ),
                     modifier = Modifier
-                        .clickable { showColorBottomSheet = true }
+                        .clickable { showIconColorBottomSheet = true }
                         .padding(vertical = 4.dp, horizontal = 4.dp)
                         .testTag("show_all_colors_btn")
                 )
@@ -1604,7 +1614,7 @@ fun AddEditCategoryPanel(
                         fontSize = 13.sp
                     ),
                     modifier = Modifier
-                        .clickable { showIconBottomSheet = true }
+                        .clickable { showIconColorBottomSheet = true }
                         .padding(vertical = 4.dp, horizontal = 4.dp)
                         .testTag("show_all_icons_btn")
                 )
@@ -1626,7 +1636,7 @@ fun AddEditCategoryPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     previewIcons.forEach { iconKey ->
-                        val isSelected = selectedIcon.equals(iconKey, ignoreCase = true)
+                        val isSelected = isSameCategoryIcon(selectedIcon, iconKey)
 
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -1936,187 +1946,19 @@ fun AddEditCategoryPanel(
             }
         }
 
-        // Dedicated Color Palette Modal Bottom Sheet
-        if (showColorBottomSheet) {
-            val colorSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { showColorBottomSheet = false },
-                sheetState = colorSheetState,
-                containerColor = if (isDark) Color(0xFF1E2230) else Color.White,
-                dragHandle = null
-            ) {
-                DisableSheetForceDark()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(20.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isBangla) "সম্পূর্ণ রঙের প্যালেট" else "Select Color",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        )
-                        SheetHeaderCircleActionButton(
-                            onClick = { showColorBottomSheet = false },
-                            icon = CategorySelectionSheetStyle.HighContrastCloseIcon,
-                            contentDescription = "Close",
-                            isDark = isDark,
-                            testTag = "btn_close_category_color_sheet"
-                        )
-                    }
-
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(5),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp)
-                    ) {
-                        items(COLOR_PALETTE_30) { hex ->
-                            val isSelected = selectedColor.equals(hex, ignoreCase = true)
-                            val col = runCatching {
-                                Color(android.graphics.Color.parseColor(hex))
-                            }.getOrElse { MaterialTheme.colorScheme.primary }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        selectedColor = hex
-                                        showColorBottomSheet = false
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(50.dp)
-                                            .border(3.dp, col, CircleShape)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(if (isSelected) 36.dp else 42.dp)
-                                        .clip(CircleShape)
-                                        .background(col),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Dedicated Icon Catalog Modal Bottom Sheet
-        if (showIconBottomSheet) {
-            val iconSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { showIconBottomSheet = false },
-                sheetState = iconSheetState,
-                containerColor = if (isDark) Color(0xFF1E2230) else Color.White,
-                dragHandle = null
-            ) {
-                DisableSheetForceDark()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(20.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isBangla) "সম্পূর্ণ আইকন ক্যাটালগ" else "Select Icon",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        )
-                        SheetHeaderCircleActionButton(
-                            onClick = { showIconBottomSheet = false },
-                            icon = CategorySelectionSheetStyle.HighContrastCloseIcon,
-                            contentDescription = "Close",
-                            isDark = isDark,
-                            testTag = "btn_close_category_icon_sheet"
-                        )
-                    }
-
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(5),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 420.dp)
-                    ) {
-                        items(ICON_CATALOG_80) { iconKey ->
-                            val isSelected = selectedIcon.equals(iconKey, ignoreCase = true)
-
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) {
-                                    if (isDark) Color(0xFF312E81).copy(alpha = 0.45f) else Color(0xFFEEF2FF)
-                                } else {
-                                    if (isDark) Color(0xFF222638) else Color(0xFFF8FAFC)
-                                },
-                                border = if (isSelected) {
-                                    BorderStroke(2.dp, Color(0xFF4F46E5))
-                                } else {
-                                    BorderStroke(1.dp, if (isDark) Color(0x15FFFFFF) else Color(0x0C000000))
-                                },
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .clickable {
-                                        selectedIcon = iconKey
-                                        showIconBottomSheet = false
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = getIconForName(iconKey),
-                                        contentDescription = iconKey,
-                                        tint = if (isSelected) {
-                                            if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
-                                        } else {
-                                            if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
-                                        },
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        // Unified Icon & Accent Color Picker Modal Bottom Sheet
+        if (showIconColorBottomSheet) {
+            CategoryIconColorPickerSheet(
+                selectedIcon = selectedIcon,
+                selectedColorHex = selectedColor,
+                categoryTitlePreview = name.ifBlank {
+                    if (isBangla) "ক্যাটাগরির নাম" else "Category Name"
+                },
+                language = language,
+                onSelectIcon = { selectedIcon = it },
+                onSelectColorHex = { selectedColor = it },
+                onDismiss = { showIconColorBottomSheet = false }
+            )
         }
 
         // Delete Confirmation Dialog for Edit Panel
@@ -2160,3 +2002,240 @@ fun AddEditCategoryPanel(
         }
     }
 }
+
+private fun parseCategoryHexColor(hex: String, fallback: Color = Color(0xFF4F46E5)): Color {
+    return try {
+        val clean = if (hex.startsWith("#")) hex else "#$hex"
+        Color(android.graphics.Color.parseColor(clean))
+    } catch (_: Exception) {
+        fallback
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CategoryIconColorPickerSheet(
+    selectedIcon: String,
+    selectedColorHex: String,
+    categoryTitlePreview: String,
+    language: AppLanguage,
+    onSelectIcon: (String) -> Unit,
+    onSelectColorHex: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val royalIndigo = Color(0xFF4F46E5)
+    val electricViolet = Color(0xFF7C3AED)
+    val sheetBg = if (isDark) Color(0xFF131426) else Color(0xFFFDFDFF)
+    val cardBg = if (isDark) Color(0xFF1C1E35) else Color(0xFFF4F5FB)
+    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else royalIndigo.copy(alpha = 0.12f)
+    val accentColor = parseCategoryHexColor(selectedColorHex)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = sheetBg,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        DisableSheetForceDark()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Live Preview Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(accentColor.copy(alpha = 0.22f), accentColor.copy(alpha = 0.10f))
+                                )
+                            )
+                            .border(1.5.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = getIconForName(selectedIcon),
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = AppStrings.t("pick_icon_color_title", language),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (categoryTitlePreview.isNotBlank()) {
+                            Text(
+                                text = categoryTitlePreview,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("icon_picker_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = AppStrings.t("close", language),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Top Box: Accent Color Palette with circular swatches and selected indicator
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = AppStrings.t("accent_color_label", language),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, borderCol)
+                ) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(6),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 152.dp)
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(CATEGORY_COLOR_PALETTE) { hex ->
+                            val swatch = parseCategoryHexColor(hex)
+                            val isSelected = selectedColorHex.equals(hex, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(
+                                        width = if (isSelected) 3.dp else 1.dp,
+                                        color = if (isSelected) {
+                                            if (isDark) Color.White else Color(0xFF0F172A)
+                                        } else {
+                                            Color.White.copy(alpha = 0.25f)
+                                        },
+                                        shape = CircleShape
+                                    )
+                                    .clickable { onSelectColorHex(hex) }
+                                    .testTag("color_swatch_$hex"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Box: Deduplicated Icon Grid with clear selected state
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = AppStrings.t("choose_icon_label", language),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, borderCol)
+                ) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(6),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(CATEGORY_ICON_CATALOG) { iconKey ->
+                            val isSelected = isSameCategoryIcon(selectedIcon, iconKey)
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isSelected) accentColor.copy(alpha = 0.22f)
+                                        else if (isDark) Color.White.copy(alpha = 0.04f)
+                                        else Color.White
+                                    )
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) accentColor else borderCol,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { onSelectIcon(iconKey) }
+                                    .testTag("category_icon_option_$iconKey"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = getIconForName(iconKey),
+                                    contentDescription = iconKey,
+                                    tint = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Done Confirmation Button
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.horizontalGradient(listOf(royalIndigo, electricViolet)))
+                    .clickable { onDismiss() }
+                    .testTag("icon_picker_done_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = AppStrings.t("done_label", language),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+

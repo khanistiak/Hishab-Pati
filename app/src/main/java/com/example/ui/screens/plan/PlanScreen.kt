@@ -159,31 +159,25 @@ fun PlanScreen(
 
     // Precompute budget & spending totals for smooth scrolling with budgeted vs unbudgeted separation
     val (totalBudget, totalSpent) = remember(budgets, transactions) {
-        val (refYear, refMonth) = com.example.data.backup.FinancialIntegrityValidator.resolveReferenceYearMonth(transactions, budgets)
-        val monthKey = String.format(java.util.Locale.US, "%04d-%02d", refYear, refMonth + 1)
-        val monthBudgets = budgets.filter { it.monthYear == monthKey || it.monthYear == "ALL" }
+        val (refYear, refMonth) = com.example.data.backup.FinancialIntegrityValidator.resolveActiveYearMonth()
+        val monthKey = com.example.data.backup.FinancialIntegrityValidator.formatYearMonthKey(refYear, refMonth)
+        val monthBudgets = com.example.data.backup.FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
+        val explicitOverall = monthBudgets.firstOrNull {
+            (it.isOverall || it.categoryName.equals("Overall", ignoreCase = true)) && it.monthlyLimit > 0.0
+        }
         val activeCategoryBudgets = monthBudgets.filter {
             !it.isOverall && !it.categoryName.equals("Overall", ignoreCase = true) && it.monthlyLimit > 0.0
         }
-        val budget = com.example.data.backup.FinancialIntegrityValidator.computeTotalMonthlyBudget(budgets, monthKey)
-        val cal = java.util.Calendar.getInstance().apply {
-            set(java.util.Calendar.YEAR, refYear)
-            set(java.util.Calendar.MONTH, refMonth)
-            set(java.util.Calendar.DAY_OF_MONTH, 1)
-            set(java.util.Calendar.HOUR_OF_DAY, 0)
-            set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-        }
-        val monthStartMs = cal.timeInMillis
-        cal.add(java.util.Calendar.MONTH, 1)
-        val monthEndExclusiveMs = cal.timeInMillis
+        val budget = explicitOverall?.monthlyLimit
+            ?: com.example.data.backup.FinancialIntegrityValidator.computeTotalMonthlyBudget(budgets, monthKey)
 
         val monthExpenses = transactions.filter { tx ->
-            tx.timestamp in monthStartMs until monthEndExclusiveMs &&
+            com.example.data.backup.FinancialIntegrityValidator.isInYearMonth(tx.timestamp, refYear, refMonth) &&
                 com.example.data.backup.FinancialIntegrityValidator.isEligibleExpense(tx)
         }
-        val spent = if (activeCategoryBudgets.isNotEmpty()) {
+        val spent = if (explicitOverall != null) {
+            monthExpenses.sumOf { it.amount }
+        } else if (activeCategoryBudgets.isNotEmpty()) {
             monthExpenses.filter { tx ->
                 activeCategoryBudgets.any { b ->
                     com.example.data.backup.FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b)

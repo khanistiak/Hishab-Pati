@@ -1,5 +1,6 @@
 package com.example.ui.util
 
+import com.example.data.backup.FinancialIntegrityValidator
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.DebtEntity
@@ -274,12 +275,16 @@ object FinancialReportAnalytics {
         }
 
         // Budget evaluation
-        val monthKey = String.format(Locale.US, "%04d-%02d", year, month + 1)
-        val activeBudgets = budgets.filter { it.monthYear == monthKey || it.monthYear.isBlank() }
+        val monthKey = FinancialIntegrityValidator.formatYearMonthKey(year, month)
+        val activeBudgets = FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
         val budgetTotalCount = activeBudgets.size
         val budgetOkCount = if (activeBudgets.isNotEmpty()) {
             activeBudgets.count { b ->
-                val spent = expenseTxs.filter { it.category.equals(b.categoryName, ignoreCase = true) }.sumOf { it.amount }
+                val spent = if (b.isOverall) {
+                    expenseTxs.sumOf { it.amount }
+                } else {
+                    expenseTxs.filter { FinancialIntegrityValidator.isMatchingBudgetTransaction(it, b) }.sumOf { it.amount }
+                }
                 spent <= b.monthlyLimit
             }
         } else 0

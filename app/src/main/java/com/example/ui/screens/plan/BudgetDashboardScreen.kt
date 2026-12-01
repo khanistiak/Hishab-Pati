@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -148,6 +149,7 @@ fun BudgetDashboardScreen(
     val extendedSettings by viewModel.extendedSettings.collectAsState()
     val pinnedBudgetKeys by viewModel.pinnedBudgetKeys.collectAsState()
     val categorySortTypes by viewModel.categorySortTypes.collectAsState()
+    val currentSubScreen by viewModel.currentSubScreen.collectAsState()
 
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
@@ -155,21 +157,25 @@ fun BudgetDashboardScreen(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val enableSubcategories = extendedSettings.enableSubcategories
 
-    val todayCal = remember { Calendar.getInstance() }
+    val todayCal = remember(currentSubScreen) { FinancialIntegrityValidator.resolveActiveCalendar() }
     val todayYear = todayCal.get(Calendar.YEAR)
     val todayMonth = todayCal.get(Calendar.MONTH)
     val todayDay = todayCal.get(Calendar.DAY_OF_MONTH)
 
-    val initialYearMonth = remember(transactions, budgets) {
-        FinancialIntegrityValidator.resolveReferenceYearMonth(transactions, budgets)
+    var selectedYear by remember { mutableIntStateOf(todayYear) }
+    var selectedMonth by remember { mutableIntStateOf(todayMonth) }
+    LaunchedEffect(currentSubScreen) {
+        if (currentSubScreen == SubScreen.BUDGET_DASHBOARD) {
+            val (nowYear, nowMonth) = FinancialIntegrityValidator.resolveActiveYearMonth()
+            selectedYear = nowYear
+            selectedMonth = nowMonth
+        }
     }
-    var selectedYear by remember { mutableIntStateOf(initialYearMonth.first) }
-    var selectedMonth by remember { mutableIntStateOf(initialYearMonth.second) }
     var showZeroSpendCategories by remember { mutableStateOf(false) }
     var showUnbudgetedCategories by remember { mutableStateOf(false) }
 
     val selectedMonthKey = remember(selectedYear, selectedMonth) {
-        String.format(Locale.US, "%04d-%02d", selectedYear, selectedMonth + 1)
+        FinancialIntegrityValidator.formatYearMonthKey(selectedYear, selectedMonth)
     }
 
     val selectedMonthLabel = remember(selectedYear, selectedMonth, language) {
@@ -209,7 +215,7 @@ fun BudgetDashboardScreen(
     }
 
     val monthBudgets = remember(budgets, selectedMonthKey) {
-        budgets.filter { it.monthYear == selectedMonthKey || it.monthYear == "ALL" }
+        FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, selectedMonthKey)
     }
 
     val explicitOverallBudget = remember(monthBudgets) {
@@ -416,9 +422,9 @@ fun BudgetDashboardScreen(
     )
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
-        defaultHeaderHeight = 68.dp,
-        extraTopGap = 6.dp,
-        bottomNavClearance = 96.dp
+        defaultHeaderHeight = 60.dp,
+        extraTopGap = 4.dp,
+        bottomNavClearance = 88.dp
     )
 
     Box(
@@ -429,7 +435,7 @@ fun BudgetDashboardScreen(
         LazyColumn(
             state = listState,
             contentPadding = scrollLayout.contentPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .recordFrostedBackdrop(
@@ -438,7 +444,7 @@ fun BudgetDashboardScreen(
                     scrollLayout.contentGraphicsLayer
                 )
         ) {
-            // 1. Period Selector Bar (< November 2026 > + Current Month pill)
+            // 1. Compact Period Selector Bar (< Month Year > + Current Month pill)
             item(key = "budget_period_bar") {
                 val isCurrentCalendarMonth = selectedYear == todayYear && selectedMonth == todayMonth
                 Row(
@@ -449,81 +455,87 @@ fun BudgetDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TranslucentCard(
-                        cornerRadius = BentoCardDefaults.CornerRadius,
+                        cornerRadius = 999.dp,
                         isDarkTheme = isDark
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            modifier = Modifier
+                                .height(36.dp)
+                                .padding(horizontal = 4.dp)
                         ) {
-                            IconButton(
-                                onClick = {
-                                    if (selectedMonth == 0) {
-                                        selectedMonth = 11
-                                        selectedYear -= 1
-                                    } else {
-                                        selectedMonth -= 1
-                                    }
-                                },
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        if (selectedMonth == 0) {
+                                            selectedMonth = 11
+                                            selectedYear -= 1
+                                        } else {
+                                            selectedMonth -= 1
+                                        }
+                                    }
                                     .testTag("budget_prev_month_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ChevronLeft,
                                     contentDescription = AppStrings.t("previous_month", language),
                                     tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
 
                             Text(
                                 text = selectedMonthLabel,
-                                fontSize = 13.5.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 6.dp)
                             )
 
-                            IconButton(
-                                onClick = {
-                                    if (selectedMonth == 11) {
-                                        selectedMonth = 0
-                                        selectedYear += 1
-                                    } else {
-                                        selectedMonth += 1
-                                    }
-                                },
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        if (selectedMonth == 11) {
+                                            selectedMonth = 0
+                                            selectedYear += 1
+                                        } else {
+                                            selectedMonth += 1
+                                        }
+                                    }
                                     .testTag("budget_next_month_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ChevronRight,
                                     contentDescription = AppStrings.t("next_month", language),
                                     tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
                     }
 
                     TranslucentCard(
-                        cornerRadius = BentoCardDefaults.CornerRadius,
+                        cornerRadius = 999.dp,
                         border = if (isCurrentCalendarMonth) {
                             BorderStroke(1.dp, BudgetRoyalIndigo.copy(alpha = 0.45f))
                         } else {
                             null
                         },
                         isDarkTheme = isDark,
-                        onClick = {
-                            selectedYear = todayYear
-                            selectedMonth = todayMonth
-                        },
                         modifier = Modifier.testTag("budget_current_month_button")
                     ) {
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(999.dp))
                                 .background(
                                     if (isCurrentCalendarMonth) {
                                         BudgetRoyalIndigo.copy(alpha = if (isDark) 0.24f else 0.12f)
@@ -531,12 +543,17 @@ fun BudgetDashboardScreen(
                                         Color.Transparent
                                     }
                                 )
-                                .padding(horizontal = 13.dp, vertical = 9.dp)
+                                .clickable {
+                                    selectedYear = todayYear
+                                    selectedMonth = todayMonth
+                                }
+                                .padding(horizontal = 14.dp)
                         ) {
                             Text(
                                 text = AppStrings.t("current_month", language),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
                                 color = if (isCurrentCalendarMonth) {
                                     if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo
                                 } else {
@@ -725,8 +742,8 @@ fun BudgetDashboardScreen(
                                             budgetId = model.budget?.id,
                                             categoryName = model.categoryName,
                                             subcategoryName = model.subcategoryName,
-                                            year = selectedYear,
-                                            month = selectedMonth,
+                                            year = todayYear,
+                                            month = todayMonth,
                                             iconName = model.categoryIcon,
                                             colorHex = model.categoryColorHex
                                         )
@@ -805,8 +822,8 @@ fun BudgetDashboardScreen(
                                         budgetId = null,
                                         categoryName = model.categoryName,
                                         subcategoryName = model.subcategoryName,
-                                        year = selectedYear,
-                                        month = selectedMonth,
+                                        year = todayYear,
+                                        month = todayMonth,
                                         iconName = model.categoryIcon,
                                         colorHex = model.categoryColorHex
                                     )
@@ -1040,7 +1057,7 @@ private fun OverallBudgetHeroCard(
             .fillMaxWidth()
             .testTag("overall_budget_hero_card")
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1056,16 +1073,16 @@ private fun OverallBudgetHeroCard(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = 0.9.sp,
-                            fontSize = 11.sp
+                            letterSpacing = 0.85.sp,
+                            fontSize = 10.5.sp
                         )
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = CurrencyFormatter.format(budgetedSpent, currencySymbol, language = language),
                         style = MaterialTheme.typography.headlineMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 27.sp,
+                            fontSize = 26.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     )
@@ -1077,15 +1094,17 @@ private fun OverallBudgetHeroCard(
                     Surface(
                         shape = CircleShape,
                         color = BudgetRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.12f),
-                        onClick = onEditOverallBudget,
-                        modifier = Modifier.testTag("set_overall_limit_pill")
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onEditOverallBudget)
+                            .testTag("set_overall_limit_pill")
                     ) {
                         Text(
                             text = AppStrings.t("set_overall_limit", language),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                         )
                     }
                 } else {
@@ -1103,13 +1122,13 @@ private fun OverallBudgetHeroCard(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = statusColor,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             LinearProgressIndicator(
                 progress = { progress },
@@ -1117,11 +1136,11 @@ private fun OverallBudgetHeroCard(
                 trackColor = statusColor.copy(alpha = 0.15f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
+                    .height(7.dp)
                     .clip(RoundedCornerShape(4.dp))
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1137,7 +1156,7 @@ private fun OverallBudgetHeroCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = if (hasLimit) {
                             CurrencyFormatter.format(totalBudgetLimit, currencySymbol, language = language)
@@ -1169,11 +1188,11 @@ private fun OverallBudgetHeroCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = when {
                             !hasLimit -> "—"
-                            isOver -> "${AppStrings.t("over_by", language)} ${CurrencyFormatter.format(-remaining, currencySymbol, language = language)}"
+                            isOver -> CurrencyFormatter.format(-remaining, currencySymbol, language = language)
                             else -> "${CurrencyFormatter.format(remaining, currencySymbol, language = language)} ${AppStrings.t("left_suffix", language)}"
                         },
                         style = MaterialTheme.typography.titleSmall.copy(
@@ -1203,7 +1222,7 @@ private fun OverallBudgetHeroCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = if (hasLimit) {
                             "${CurrencyFormatter.format(dailySafeSpend, currencySymbol, language = language)}${AppStrings.t("day_short", language)}"
@@ -1223,9 +1242,9 @@ private fun OverallBudgetHeroCard(
 
             // Secondary Separate Pill for Unbudgeted Spend (never corrupting Budgeted progress!)
             if (unbudgetedSpent > 0.001) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(9.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = if (isDark) Color(0xFF161E34) else Color(0xFFF4F3FE),
                     border = BorderStroke(
                         1.dp,
@@ -1238,7 +1257,7 @@ private fun OverallBudgetHeroCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1247,19 +1266,19 @@ private fun OverallBudgetHeroCard(
                                 imageVector = Icons.Default.Info,
                                 contentDescription = null,
                                 tint = if (isDark) Color(0xFFC4B5FD) else BudgetElectricViolet,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.5.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = AppStrings.t("unbudgeted_spend", language),
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Text(
                             text = CurrencyFormatter.format(unbudgetedSpent, currencySymbol, language = language),
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (isDark) Color(0xFFDDD6FE) else BudgetElectricViolet
                         )
@@ -1267,9 +1286,9 @@ private fun OverallBudgetHeroCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1293,18 +1312,20 @@ private fun OverallBudgetHeroCard(
                 Surface(
                     shape = CircleShape,
                     color = BudgetRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.11f),
-                    onClick = onEditOverallBudget,
-                    modifier = Modifier.testTag("edit_overall_budget_button")
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onEditOverallBudget)
+                        .testTag("edit_overall_budget_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = null,
                             tint = if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.5.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(

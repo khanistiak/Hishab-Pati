@@ -146,13 +146,13 @@ fun BudgetSunburstCard(
             .fillMaxWidth()
             .testTag("budget_sunburst_card")
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable { isExpanded = !isExpanded }
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -161,11 +161,11 @@ fun BudgetSunburstCard(
                         text = AppStrings.t("spending_distribution", language),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 15.5.sp,
+                            fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = if (isExpanded) AppStrings.t("sunburst_subtitle", language) else (if (isBn) "দেখতে ট্যাপ করুন" else "Tap to expand spending breakdown"),
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -183,11 +183,13 @@ fun BudgetSunburstCard(
                         Surface(
                             shape = CircleShape,
                             color = Color(0xFF4F46E5).copy(alpha = 0.14f),
-                            onClick = {
-                                selectedKey = null
-                                selectedSubLabel = null
-                                selectedSubAmount = null
-                            }
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    selectedKey = null
+                                    selectedSubLabel = null
+                                    selectedSubAmount = null
+                                }
                         ) {
                             Text(
                                 text = AppStrings.t("all", language),
@@ -203,7 +205,7 @@ fun BudgetSunburstCard(
                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (isExpanded) "Collapse" else "Expand",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -214,13 +216,13 @@ fun BudgetSunburstCard(
                 exit = fadeOut() + shrinkVertically()
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     if (slices.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 22.dp),
+                                .padding(vertical = 16.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -236,7 +238,7 @@ fun BudgetSunburstCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(236.dp),
+                                .height(220.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             val trackBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
@@ -244,7 +246,7 @@ fun BudgetSunburstCard(
 
                             Canvas(
                                 modifier = Modifier
-                                    .size(224.dp)
+                                    .size(210.dp)
                                     .testTag("budget_sunburst_canvas")
                                     .pointerInput(slices) {
                                         detectTapGestures { offset ->

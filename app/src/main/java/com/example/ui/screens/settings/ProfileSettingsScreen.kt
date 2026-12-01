@@ -788,20 +788,6 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsSwitchRow(
-                        icon = Icons.Default.SubdirectoryArrowRight,
-                        iconColor = Color(0xFF10B981),
-                        title = if (isBangla) "সাবক্যাটাগরি সক্রিয় করুন" else "Enable Subcategories",
-                        checked = extendedSettings.enableSubcategories,
-                        onCheckedChange = { enabled ->
-                            AppHaptics.performToggle(view, hapticsEnabled)
-                            viewModel.setEnableSubcategories(enabled)
-                        },
-                        testTag = "settings_toggle_subcategories"
-                    )
-
-                    SettingsRowDivider(isDark = isDark)
-
-                    SettingsSwitchRow(
                         icon = Icons.Default.Dialpad,
                         iconColor = Color(0xFF6366F1),
                         title = if (isBangla) "স্বয়ংক্রিয়ভাবে অ্যামাউন্ট কীপ্যাড খুলুন" else "Auto-Open Amount Keypad",
@@ -864,6 +850,20 @@ fun SettingsScreen(
                             viewModel.openSubScreen(SubScreen.CATEGORIES_MANAGEMENT)
                         },
                         testTag = SettingsRowItem.CATEGORIES.testTag
+                    )
+
+                    SettingsRowDivider(isDark = isDark)
+
+                    SettingsSwitchRow(
+                        icon = Icons.Default.SubdirectoryArrowRight,
+                        iconColor = Color(0xFF10B981),
+                        title = if (isBangla) "সাবক্যাটাগরি সক্রিয় করুন" else "Enable Subcategories",
+                        checked = extendedSettings.enableSubcategories,
+                        onCheckedChange = { enabled ->
+                            AppHaptics.performToggle(view, hapticsEnabled)
+                            viewModel.setEnableSubcategories(enabled)
+                        },
+                        testTag = "settings_toggle_subcategories"
                     )
 
                     SettingsRowDivider(isDark = isDark)

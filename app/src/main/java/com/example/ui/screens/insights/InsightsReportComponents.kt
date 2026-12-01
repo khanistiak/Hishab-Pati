@@ -582,7 +582,7 @@ fun BudgetStatusCard(
     }
 
     val applicableBudgets = remember(budgets, monthYearStr) {
-        budgets.filter { it.monthYear == "ALL" || it.monthYear == monthYearStr }
+        FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthYearStr)
     }
 
     if (applicableBudgets.isEmpty()) {

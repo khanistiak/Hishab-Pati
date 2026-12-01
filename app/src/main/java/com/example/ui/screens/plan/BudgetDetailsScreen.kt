@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -123,6 +124,7 @@ fun BudgetDetailsScreen(
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
     val pinnedKeys by viewModel.pinnedBudgetKeys.collectAsState()
+    val currentSubScreen by viewModel.currentSubScreen.collectAsState()
 
     val lastValidArgs = remember { mutableStateOf(args) }
     if (args != null) {
@@ -139,13 +141,13 @@ fun BudgetDetailsScreen(
     val isBn = language == AppLanguage.BANGLA
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-    val todayCal = remember { Calendar.getInstance() }
+    val todayCal = remember(currentSubScreen) { FinancialIntegrityValidator.resolveActiveCalendar() }
     val todayYear = todayCal.get(Calendar.YEAR)
     val todayMonth = todayCal.get(Calendar.MONTH)
     val todayDay = todayCal.get(Calendar.DAY_OF_MONTH)
 
-    val presentYear = currentArgs.year
-    val presentMonth = currentArgs.month
+    val presentYear = todayYear
+    val presentMonth = todayMonth
 
     var viewingYear by remember(presentYear, presentMonth, currentArgs.uniqueKey) {
         mutableIntStateOf(presentYear)
@@ -153,18 +155,25 @@ fun BudgetDetailsScreen(
     var viewingMonth by remember(presentYear, presentMonth, currentArgs.uniqueKey) {
         mutableIntStateOf(presentMonth)
     }
+    LaunchedEffect(currentSubScreen, currentArgs.uniqueKey, currentArgs.budgetId) {
+        if (currentSubScreen == SubScreen.BUDGET_DETAILS) {
+            val (nowYear, nowMonth) = FinancialIntegrityValidator.resolveActiveYearMonth()
+            viewingYear = nowYear
+            viewingMonth = nowMonth
+        }
+    }
     var showMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showInsightsSheet by remember { mutableStateOf(false) }
-    var isSpendingHistoryExpanded by rememberSaveable(currentArgs.uniqueKey) { mutableStateOf(true) }
+    var isSpendingHistoryExpanded by rememberSaveable(currentArgs.uniqueKey) { mutableStateOf(false) }
     var selectedTransactionForDetails by remember { mutableStateOf<TransactionEntity?>(null) }
 
     val isViewingHistorical = viewingYear != presentYear || viewingMonth != presentMonth
     val viewingMonthKey = remember(viewingYear, viewingMonth) {
-        String.format(Locale.US, "%04d-%02d", viewingYear, viewingMonth + 1)
+        FinancialIntegrityValidator.formatYearMonthKey(viewingYear, viewingMonth)
     }
     val presentMonthKey = remember(presentYear, presentMonth) {
-        String.format(Locale.US, "%04d-%02d", presentYear, presentMonth + 1)
+        FinancialIntegrityValidator.formatYearMonthKey(presentYear, presentMonth)
     }
 
     // Resolve live budget entity from DB prioritizing exact budgetId (for Manual & custom multi-category budgets)
@@ -173,17 +182,21 @@ fun BudgetDetailsScreen(
         if (byId != null) {
             byId
         } else {
-            val exactViewing = budgets.firstOrNull { b ->
+            val viewingBudgets = FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, viewingMonthKey)
+            val exactViewing = viewingBudgets.firstOrNull { b ->
                 !b.isOverall &&
                     b.categoryName.equals(currentArgs.categoryName, ignoreCase = true) &&
-                    b.subcategoryName.equals(currentArgs.subcategoryName, ignoreCase = true) &&
-                    (b.monthYear == viewingMonthKey || b.monthYear == "ALL")
+                    b.subcategoryName.equals(currentArgs.subcategoryName, ignoreCase = true)
             }
-            exactViewing ?: budgets.firstOrNull { b ->
-                !b.isOverall &&
-                    b.categoryName.equals(currentArgs.categoryName, ignoreCase = true) &&
-                    b.subcategoryName.equals(currentArgs.subcategoryName, ignoreCase = true) &&
-                    (b.monthYear == presentMonthKey || b.monthYear == "ALL")
+            if (exactViewing != null) {
+                exactViewing
+            } else {
+                val presentBudgets = FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, presentMonthKey)
+                presentBudgets.firstOrNull { b ->
+                    !b.isOverall &&
+                        b.categoryName.equals(currentArgs.categoryName, ignoreCase = true) &&
+                        b.subcategoryName.equals(currentArgs.subcategoryName, ignoreCase = true)
+                }
             }
         }
     }
@@ -477,9 +490,9 @@ fun BudgetDetailsScreen(
     )
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
-        defaultHeaderHeight = 72.dp,
-        extraTopGap = 12.dp,
-        bottomNavClearance = 32.dp
+        defaultHeaderHeight = 56.dp,
+        extraTopGap = 6.dp,
+        bottomNavClearance = 16.dp
     )
 
     Box(
@@ -498,26 +511,22 @@ fun BudgetDetailsScreen(
                 )
                 .testTag("budget_details_lazy_column"),
             contentPadding = scrollLayout.contentPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 0. Historical Data Banner
-            item(key = "historical_banner") {
-                AnimatedVisibility(
-                    visible = isViewingHistorical,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
+            // 0. Historical Data Banner (only rendered when viewing a historical period so no phantom spacing is added)
+            if (isViewingHistorical) {
+                item(key = "historical_banner") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(DetailsRoyalIndigo, DetailsElectricViolet)
                                 )
                             )
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
                             .testTag("historical_data_banner")
                     ) {
                         Row(
@@ -533,13 +542,13 @@ fun BudgetDetailsScreen(
                                     imageVector = Icons.Default.History,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
                                         text = AppStrings.t("viewing_historical_data", language),
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
                                     )
@@ -564,10 +573,10 @@ fun BudgetDetailsScreen(
                             ) {
                                 Text(
                                     text = AppStrings.t("back_to_present", language),
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = DetailsRoyalIndigo,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                                 )
                             }
                         }
@@ -588,9 +597,9 @@ fun BudgetDetailsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp)
+                            .padding(horizontal = 14.dp, vertical = 13.dp)
                     ) {
-                        // Header: Icon, Name, Budget Limit, Automatic badge
+                        // Header: Icon, Name, Budget Limit, Automatic/Manual badge
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -598,28 +607,28 @@ fun BudgetDetailsScreen(
                             CategoryIcon(
                                 iconName = iconName,
                                 colorHex = colorHex,
-                                size = 48.dp
+                                size = 42.dp
                             )
 
-                            Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = displayName,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 18.sp,
+                                    fontSize = 17.sp,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(1.dp))
                                 Text(
                                     text = if (hasDefinedBudget) {
                                         "${AppStrings.t("budget", language)}: ${CurrencyFormatter.format(budgetLimit, currencySymbol, language = language)}"
                                     } else {
                                         AppStrings.t("no_limit_active", language)
                                     },
-                                    fontSize = 13.5.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -635,14 +644,14 @@ fun BudgetDetailsScreen(
                                 border = BorderStroke(1.dp, modeAccent.copy(alpha = if (isDark) 0.38f else 0.20f))
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Sync,
                                         contentDescription = null,
                                         tint = if (isDark) Color(0xFFC7D2FE) else modeAccent,
-                                        modifier = Modifier.size(13.dp)
+                                        modifier = Modifier.size(12.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
@@ -651,7 +660,7 @@ fun BudgetDetailsScreen(
                                         } else {
                                             AppStrings.t("automatic_mode", language)
                                         },
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isDark) Color(0xFFC7D2FE) else modeAccent
                                     )
@@ -660,17 +669,17 @@ fun BudgetDetailsScreen(
                         }
 
                         if (!activeBudget?.description.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = activeBudget!!.description,
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         // Remaining / Overspent Callout + Percentage Badge
                         Row(
@@ -685,7 +694,7 @@ fun BudgetDetailsScreen(
                                     else -> "${CurrencyFormatter.format(periodRemaining, currencySymbol, language = language)} ${AppStrings.t("remaining_suffix", language)}"
                                 },
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 17.sp,
+                                fontSize = 16.sp,
                                 color = if (isOverBudget) DetailsCoralRose else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
@@ -707,15 +716,15 @@ fun BudgetDetailsScreen(
                                     Text(
                                         text = CurrencyFormatter.localizeDigits(pctTextRaw, language),
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         color = statusColor,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(7.dp))
 
                         // Semantic Progress Bar
                         LinearProgressIndicator(
@@ -724,69 +733,20 @@ fun BudgetDetailsScreen(
                             trackColor = statusColor.copy(alpha = 0.15f),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .height(7.dp)
+                                .clip(RoundedCornerShape(3.5.dp))
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Date Range • Days Left • Recurrence metadata strip
-                        val daysLeftStr = if (daysRemaining > 0) {
-                            val dNum = CurrencyFormatter.formatNumber(daysRemaining, language)
-                            val unit = if (daysRemaining == 1) AppStrings.t("day_left", language) else AppStrings.t("days_left", language)
-                            "$dNum $unit"
-                        } else {
-                            AppStrings.t("period_ended", language)
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isDark) Color(0xFF151C2F) else Color(0xFFF6F7FE),
-                            border = BentoCardDefaults.borderStroke(isDark),
-                            shadowElevation = 0.dp,
-                            tonalElevation = 0.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = DetailsRoyalIndigo,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                val recurrenceLabel = when (activeBudget?.recurrence?.uppercase(Locale.US)) {
-                                    "WEEKLY" -> AppStrings.t("recurrence_every_week", language)
-                                    "YEARLY" -> AppStrings.t("recurrence_every_year", language)
-                                    "ONE_TIME" -> AppStrings.t("recurrence_one_time", language)
-                                    else -> AppStrings.t("every_month", language)
-                                }
-                                Text(
-                                    text = "$shortPeriodRangeLabel • $daysLeftStr • $recurrenceLabel",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         // Two Compact Tappable Bento Analytics Tiles: Projected Total & Status -> Open Insights Modal Sheet
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             // Left Tile: Projected Total
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = if (isDark) Color(0xFF161D33) else Color(0xFFF3F4FE),
                                 border = BorderStroke(1.dp, DetailsRoyalIndigo.copy(alpha = if (isDark) 0.30f else 0.18f)),
                                 shadowElevation = 0.dp,
@@ -797,7 +757,7 @@ fun BudgetDetailsScreen(
                                     .testTag("budget_projected_total_tile")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -807,8 +767,8 @@ fun BudgetDetailsScreen(
                                         Text(
                                             text = CurrencyFormatter.format(projectedTotal, currencySymbol, language = language),
                                             fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 15.sp,
-                                            lineHeight = 18.sp,
+                                            fontSize = 14.5.sp,
+                                            lineHeight = 17.sp,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -821,11 +781,11 @@ fun BudgetDetailsScreen(
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Spacer(modifier = Modifier.height(1.dp))
                                     Text(
                                         text = AppStrings.t("projected_total", language),
                                         fontSize = 11.sp,
-                                        lineHeight = 14.sp,
+                                        lineHeight = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -836,7 +796,7 @@ fun BudgetDetailsScreen(
 
                             // Right Tile: Status
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = statusTileBg,
                                 border = BorderStroke(1.dp, statusColor.copy(alpha = if (isDark) 0.35f else 0.25f)),
                                 shadowElevation = 0.dp,
@@ -847,7 +807,7 @@ fun BudgetDetailsScreen(
                                     .testTag("budget_status_tile")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -857,8 +817,8 @@ fun BudgetDetailsScreen(
                                         Text(
                                             text = statusLabel,
                                             fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 15.sp,
-                                            lineHeight = 18.sp,
+                                            fontSize = 14.5.sp,
+                                            lineHeight = 17.sp,
                                             color = statusColor,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -871,11 +831,11 @@ fun BudgetDetailsScreen(
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Spacer(modifier = Modifier.height(1.dp))
                                     Text(
                                         text = AppStrings.t("status_label", language),
                                         fontSize = 11.sp,
-                                        lineHeight = 14.sp,
+                                        lineHeight = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -885,10 +845,10 @@ fun BudgetDetailsScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(5.dp))
                         Text(
                             text = AppStrings.t("tap_for_insights", language),
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                             modifier = Modifier.align(Alignment.CenterHorizontally)
                         )
@@ -896,7 +856,7 @@ fun BudgetDetailsScreen(
                 }
             }
 
-            // 2. Collapsible Spending History Card (Past Billing Periods with View toggle)
+            // 2. Collapsible Spending History Card (collapsed by default)
             item(key = "spending_history_card") {
                 TranslucentCard(
                     cornerRadius = BentoCardDefaults.CornerRadius,
@@ -909,36 +869,36 @@ fun BudgetDetailsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp)
+                            .padding(horizontal = 14.dp, vertical = 11.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { isSpendingHistoryExpanded = !isSpendingHistoryExpanded }
-                                .padding(vertical = 2.dp),
+                                .testTag("spending_history_header_toggle"),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(9.dp),
                                     color = DetailsElectricViolet.copy(alpha = if (isDark) 0.22f else 0.11f),
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(30.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.History,
                                             contentDescription = null,
                                             tint = if (isDark) Color(0xFFDDD6FE) else DetailsElectricViolet,
-                                            modifier = Modifier.size(17.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = AppStrings.t("spending_history", language),
-                                    fontSize = 15.5.sp,
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -952,7 +912,7 @@ fun BudgetDetailsScreen(
                                 },
                                 contentDescription = if (isSpendingHistoryExpanded) "Collapse" else "Expand",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
@@ -964,15 +924,15 @@ fun BudgetDetailsScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(top = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 pastBillingPeriods.forEach { period ->
                                     val isSelectedPeriod = viewingYear == period.year && viewingMonth == period.month
                                     val periodOverLimit = hasDefinedBudget && period.spent > budgetLimit
 
                                     Surface(
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(12.dp),
                                         color = if (isSelectedPeriod) {
                                             DetailsRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.10f)
                                         } else if (isDark) {
@@ -992,21 +952,21 @@ fun BudgetDetailsScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                .padding(horizontal = 11.dp, vertical = 8.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = period.shortRangeLabel,
-                                                    fontSize = 13.sp,
+                                                    fontSize = 12.5.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
-                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Spacer(modifier = Modifier.height(1.dp))
                                                 Text(
                                                     text = "${CurrencyFormatter.format(period.spent, currencySymbol, language = language)} ${AppStrings.t("spent_short", language)}",
-                                                    fontSize = 12.sp,
+                                                    fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = if (periodOverLimit) DetailsCoralRose else MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -1040,7 +1000,7 @@ fun BudgetDetailsScreen(
                                                             viewingMonth = period.month
                                                         }
                                                     }
-                                                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                                                    .padding(horizontal = 12.dp, vertical = 5.dp)
                                                     .testTag("history_period_view_${period.year}_${period.month}"),
                                                 contentAlignment = Alignment.Center
                                             ) {
@@ -1050,7 +1010,7 @@ fun BudgetDetailsScreen(
                                                     } else {
                                                         AppStrings.t("view_period", language)
                                                     },
-                                                    fontSize = 12.sp,
+                                                    fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (isSelectedPeriod) {
                                                         Color.White
@@ -1083,16 +1043,16 @@ fun BudgetDetailsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
                         Text(
                             text = AppStrings.t("category_subcat_breakdown", language),
-                            fontSize = 15.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         // Category Total Row
                         Row(
@@ -1107,13 +1067,13 @@ fun BudgetDetailsScreen(
                                 CategoryIcon(
                                     iconName = iconName,
                                     colorHex = colorHex,
-                                    size = 32.dp
+                                    size = 30.dp
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
+                                Spacer(modifier = Modifier.width(9.dp))
                                 Text(
                                     text = displayName,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
+                                    fontSize = 14.5.sp,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1125,25 +1085,25 @@ fun BudgetDetailsScreen(
                             Text(
                                 text = CurrencyFormatter.format(periodSpent, currencySymbol, language = language),
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.5.sp,
+                                fontSize = 15.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
 
                         if (periodTransactions.isEmpty()) {
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = AppStrings.t("no_recorded_spending", language),
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 4.dp)
+                                modifier = Modifier.padding(vertical = 2.dp)
                             )
                         } else if (subcategoryBreakdown.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             val accentColor = remember(colorHex) {
                                 try {
                                     Color(android.graphics.Color.parseColor(colorHex))
@@ -1151,7 +1111,7 @@ fun BudgetDetailsScreen(
                                     DetailsRoyalIndigo
                                 }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 subcategoryBreakdown.forEach { (subcatName, subcatAmount) ->
                                     val share = if (periodSpent > 0.001) {
                                         (subcatAmount / periodSpent).toFloat().coerceIn(0f, 1f)
@@ -1167,7 +1127,7 @@ fun BudgetDetailsScreen(
                                         ) {
                                             Text(
                                                 text = subcatName,
-                                                fontSize = 13.5.sp,
+                                                fontSize = 13.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
@@ -1177,19 +1137,19 @@ fun BudgetDetailsScreen(
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = "${CurrencyFormatter.format(subcatAmount, currencySymbol, language = language)} ($sharePctStr)",
-                                                fontSize = 13.sp,
+                                                fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                         }
-                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Spacer(modifier = Modifier.height(4.dp))
                                         LinearProgressIndicator(
                                             progress = { share },
                                             color = accentColor,
                                             trackColor = accentColor.copy(alpha = 0.14f),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(5.dp)
+                                                .height(4.5.dp)
                                                 .clip(RoundedCornerShape(2.5.dp))
                                         )
                                     }
@@ -1206,19 +1166,19 @@ fun BudgetDetailsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "${AppStrings.t("transactions_label", language)} ($txCountStr)",
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
                         text = shortPeriodRangeLabel,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1236,12 +1196,12 @@ fun BudgetDetailsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(24.dp),
+                                .padding(vertical = 16.dp, horizontal = 14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
                                 text = AppStrings.t("no_transactions_found", language),
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1255,26 +1215,26 @@ fun BudgetDetailsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                                .padding(horizontal = 16.dp, vertical = 1.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(7.dp),
                                 color = DetailsRoyalIndigo.copy(alpha = if (isDark) 0.20f else 0.09f)
                             ) {
                                 Text(
                                     text = dateStr,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isDark) Color(0xFFC7D2FE) else DetailsRoyalIndigo,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
 
                             Text(
                                 text = "-${CurrencyFormatter.format(daySum, currencySymbol, language = language)}",
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1299,7 +1259,7 @@ fun BudgetDetailsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val txCat = remember(categories, tx.category) {
@@ -1310,10 +1270,10 @@ fun BudgetDetailsScreen(
                                 CategoryIcon(
                                     iconName = txIcon,
                                     colorHex = txColor,
-                                    size = 42.dp
+                                    size = 38.dp
                                 )
 
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
 
                                 val categoryMeta = buildString {
                                     append(tx.category)
@@ -1325,7 +1285,7 @@ fun BudgetDetailsScreen(
 
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1334,8 +1294,8 @@ fun BudgetDetailsScreen(
                                     ) {
                                         Text(
                                             text = tx.title.ifBlank { tx.category },
-                                            fontSize = 14.5.sp,
-                                            lineHeight = 19.sp,
+                                            fontSize = 14.sp,
+                                            lineHeight = 18.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 2,
@@ -1343,12 +1303,12 @@ fun BudgetDetailsScreen(
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
 
-                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
 
                                         Text(
                                             text = "- ${CurrencyFormatter.format(tx.amount, currencySymbol, language = language)}",
-                                            fontSize = 14.5.sp,
-                                            lineHeight = 19.sp,
+                                            fontSize = 14.sp,
+                                            lineHeight = 18.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = ExpenseRed,
                                             maxLines = 1,
@@ -1360,11 +1320,11 @@ fun BudgetDetailsScreen(
                                         startText = categoryMeta,
                                         endText = accountName,
                                         startStyle = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 12.sp,
+                                            fontSize = 11.5.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         ),
                                         endStyle = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 11.5.sp,
+                                            fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         ),
                                         horizontalGap = 8.dp
@@ -1377,7 +1337,7 @@ fun BudgetDetailsScreen(
             }
         }
 
-        // Fixed scroll-aware frosted liquid-glass header (matches PlanScreen exactly)
+        // Fixed scroll-aware frosted liquid-glass header
         ScrollAwareFixedHeader(
             layoutState = scrollLayout,
             testTag = "budget_details_fixed_header"
@@ -1385,7 +1345,7 @@ fun BudgetDetailsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1400,7 +1360,7 @@ fun BudgetDetailsScreen(
                         shadowElevation = BentoCardDefaults.DefaultElevation,
                         tonalElevation = 0.dp,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .testTag("budget_details_back_button"),
                         onClick = onBack
@@ -1410,19 +1370,19 @@ fun BudgetDetailsScreen(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = AppStrings.t("back", language),
                                 tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
                     Column {
                         Text(
                             text = AppStrings.t("budget_details", language),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
+                                fontSize = 17.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             ),
                             maxLines = 1,
@@ -1432,7 +1392,7 @@ fun BudgetDetailsScreen(
                             text = viewingMonthName,
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.5.sp
+                                fontSize = 11.sp
                             ),
                             maxLines = 1
                         )
@@ -1441,19 +1401,19 @@ fun BudgetDetailsScreen(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     IconButton(
                         onClick = { viewModel.togglePinnedBudget(effectivePinKey) },
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(38.dp)
                             .testTag("budget_details_favorite_button")
                     ) {
                         Icon(
                             imageVector = if (isPinned) Icons.Default.Star else Icons.Default.StarBorder,
                             contentDescription = AppStrings.t("pinned_badge", language),
                             tint = if (isPinned) DetailsAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(23.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
 
@@ -1461,14 +1421,14 @@ fun BudgetDetailsScreen(
                         IconButton(
                             onClick = { showMenu = true },
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(38.dp)
                                 .testTag("budget_details_more_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
                                 contentDescription = "More Options",
                                 tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 

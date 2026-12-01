@@ -29,9 +29,10 @@ class ExtendedSettingsTest {
         assertEquals(0, defaults.plannedPaymentsReminderMinute)
         assertFalse(defaults.autoOpenAmountKeypad)
         assertEquals("", defaults.defaultWalletId)
-        assertEquals(Calendar.SUNDAY, defaults.startOfWeek)
+        assertEquals(Calendar.SATURDAY, defaults.startOfWeek)
         assertFalse(defaults.useScreenLock)
         assertTrue(defaults.hapticFeedbackEnabled)
+        assertEquals("Saturday", UserSettingsPreferences.dayName(defaults.startOfWeek))
     }
 
     @Test

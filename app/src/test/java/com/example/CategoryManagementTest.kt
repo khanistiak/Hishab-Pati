@@ -371,5 +371,50 @@ class CategoryManagementTest {
             assertNotEquals("Adjacent subcategory dots must have distinct colors", lightDot, nextLightDot)
         }
     }
+
+    @Test
+    fun testCategoryAndBudgetIconCatalogs_NoDuplicateKeysOrIcons() {
+        val categoryCatalog = com.example.ui.screens.settings.CATEGORY_ICON_CATALOG
+        val budgetCatalog = com.example.ui.screens.plan.BUDGET_ICON_CATALOG
+
+        assertTrue("Category icon catalog must not be empty", categoryCatalog.isNotEmpty())
+        assertTrue("Budget icon catalog must not be empty", budgetCatalog.isNotEmpty())
+
+        // 1. No duplicate string keys
+        assertEquals(
+            "Category icon catalog must have unique keys",
+            categoryCatalog.size,
+            categoryCatalog.map { it.lowercase().trim() }.distinct().size
+        )
+        assertEquals(
+            "Budget icon catalog must have unique keys",
+            budgetCatalog.size,
+            budgetCatalog.map { it.lowercase().trim() }.distinct().size
+        )
+
+        // 2. No two keys in the catalog resolve to the same ImageVector
+        val categoryVectors = categoryCatalog.map { com.example.ui.components.getIconForName(it) }
+        assertEquals(
+            "Category icon catalog must not contain duplicate ImageVectors",
+            categoryCatalog.size,
+            categoryVectors.distinct().size
+        )
+
+        val budgetVectors = budgetCatalog.map { com.example.ui.components.getIconForName(it) }
+        assertEquals(
+            "Budget icon catalog must not contain duplicate ImageVectors",
+            budgetCatalog.size,
+            budgetVectors.distinct().size
+        )
+
+        // 3. Alias keys match their canonical icon via isSameCategoryIcon
+        assertTrue(com.example.ui.components.isSameCategoryIcon("shopping", "shopping_bag"))
+        assertTrue(com.example.ui.components.isSameCategoryIcon("fuel", "local_gas_station"))
+        assertTrue(com.example.ui.components.isSameCategoryIcon("phone", "phone_android"))
+        assertTrue(com.example.ui.components.isSameCategoryIcon("wallet", "account_balance_wallet"))
+        assertTrue(com.example.ui.components.isSameCategoryIcon("groceries", "shopping_cart"))
+        assertFalse(com.example.ui.components.isSameCategoryIcon("bike", "directions_bike"))
+    }
 }
+
 
