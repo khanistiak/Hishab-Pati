@@ -2723,9 +2723,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         insertDebt(debt)
     }
 
+    private fun normalizeDebtDueDates(debt: DebtEntity): DebtEntity {
+        val resolvedMillis = debt.resolvedDueDateMillis()
+        val resolvedStr = debt.resolvedDueDateStr(AppLanguage.ENGLISH)
+        return debt.copy(
+            tentativeCloseDate = resolvedMillis,
+            tentativeCloseDateStr = resolvedStr,
+            dueDate = resolvedStr
+        )
+    }
+
     fun insertDebt(debt: DebtEntity) {
         viewModelScope.launch {
-            repository.insertDebt(debt)
+            repository.insertDebt(normalizeDebtDueDates(debt))
         }
     }
 
@@ -2737,10 +2747,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val normalizedTotal = if (debt.totalAmount > 0.0) debt.totalAmount else (debt.amount + debt.paidAmount)
             val newRemaining = (normalizedTotal - debt.paidAmount).coerceAtLeast(0.0)
-            val normalizedDebt = debt.copy(
-                totalAmount = normalizedTotal,
-                amount = newRemaining,
-                isSettled = normalizedTotal > 0.0 && newRemaining <= 0.001
+            val normalizedDebt = normalizeDebtDueDates(
+                debt.copy(
+                    totalAmount = normalizedTotal,
+                    amount = newRemaining,
+                    isSettled = normalizedTotal > 0.0 && newRemaining <= 0.001
+                )
             )
             repository.updateDebt(normalizedDebt)
             if (selectedDebt.value?.id == normalizedDebt.id) {

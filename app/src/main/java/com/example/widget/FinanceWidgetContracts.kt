@@ -22,6 +22,7 @@ object FinanceWidgetContracts {
     const val ACTION_SEE_ALL = "com.example.widget.ACTION_SEE_ALL"
     const val ACTION_OPEN_TRANSACTION = "com.example.widget.ACTION_OPEN_TRANSACTION"
     const val ACTION_TOGGLE_HIDE_BALANCE = "com.example.widget.ACTION_TOGGLE_HIDE_BALANCE"
+    const val ACTION_TOGGLE_CASHFLOW_PERIOD = "com.example.widget.ACTION_TOGGLE_CASHFLOW_PERIOD"
     const val ACTION_OPEN_BUDGETS = "com.example.widget.ACTION_OPEN_BUDGETS"
     const val ACTION_OPEN_DEBTS = "com.example.widget.ACTION_OPEN_DEBTS"
     const val ACTION_OPEN_BILLS = "com.example.widget.ACTION_OPEN_BILLS"
@@ -39,6 +40,8 @@ object FinanceWidgetContracts {
     const val SLOT_COMPACT_ADD = 10
     const val SLOT_EYE_TOGGLE = 11
     const val SLOT_COMPACT_EYE_TOGGLE = 12
+    const val SLOT_CASHFLOW_PERIOD_TOGGLE = 13
+    const val SLOT_COMPACT_CASHFLOW_PERIOD_TOGGLE = 14
     const val SLOT_TX_BASE = 20
     const val SLOT_SECTION_ROW_BASE = 40
 

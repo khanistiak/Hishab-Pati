@@ -453,6 +453,8 @@ object AppStrings {
             "home_style_card_stack_subtitle" -> if (isBn) "স্তরে সাজানো ভার্টিক্যাল কার্ড" else "Layered vertical wallet stack"
             "total_balance_caps" -> if (isBn) "মোট ব্যালেন্স" else "TOTAL BALANCE"
             "spent_this_month_caps" -> if (isBn) "এই মাসের খরচ" else "SPENT THIS MONTH"
+            "spent_today_caps" -> if (isBn) "আজকের খরচ" else "SPENT TODAY"
+            "todays_spent_caps" -> if (isBn) "আজকের খরচ" else "TODAY'S SPENT"
             "this_month_caps" -> if (isBn) "এই মাস" else "THIS MONTH"
             "in_short" -> if (isBn) "আয়" else "in"
             "out_short" -> if (isBn) "ব্যয়" else "out"

@@ -872,24 +872,28 @@ fun generateRealNotifications(
         }
     }
 
-    // 2. Bill Reminders: Triggered when user has Credit Card accounts with outstanding balances and Payment Due Reminder is enabled
-    if (extendedSettings.creditPaymentDueReminderEnabled) {
+    // 2. Bill Reminders: Triggered when user has Credit Card accounts with upcoming due dates or outstanding balances
+    if (extendedSettings.creditPaymentDueReminderEnabled || extendedSettings.overdueAlertsEnabled) {
         val remindMeLabel = extendedSettings.creditPaymentRemindMeOption
         for (acc in accounts) {
             if (!acc.isHidden && acc.type == AccountType.CREDIT_CARD) {
-                val absBal = kotlin.math.abs(acc.balance)
-                if (absBal > 0.0) {
+                val rawOutstanding = if (acc.balance < 0.0) kotlin.math.abs(acc.balance) else acc.minPayment
+                val safeOutstanding = if (rawOutstanding.isFinite() && rawOutstanding > 0.0) rawOutstanding else 0.0
+                val dueStr = acc.paymentDueDate.trim()
+                if (safeOutstanding > 0.0 || dueStr.isNotBlank()) {
                     val notifId = "bill_${acc.id}"
                     if (!dismissedIds.contains(notifId)) {
+                        val dueEn = if (dueStr.isNotBlank()) " • Due: $dueStr" else ""
+                        val dueBn = if (dueStr.isNotBlank()) " • পরিশোধের তারিখ: ${DateFormatter.localizeText(dueStr, AppLanguage.BANGLA)}" else ""
                         results.add(
                             AppNotification(
                                 id = notifId,
                                 title = "${acc.name} Bill Reminder",
                                 titleBn = "${acc.name} বিল অনুস্মারক",
-                                message = "Outstanding balance: ${CurrencyFormatter.format(absBal, currencySymbol)} ($remindMeLabel).",
-                                messageBn = "মোট বকেয়া: ${CurrencyFormatter.format(absBal, currencySymbol, language = AppLanguage.BANGLA)}।",
-                                timeAgo = "Bill Due",
-                                timeAgoBn = "বিল অনুস্মারক",
+                                message = "Payable: ${CurrencyFormatter.format(safeOutstanding, currencySymbol)}$dueEn ($remindMeLabel).",
+                                messageBn = "পরিশোধযোগ্য: ${CurrencyFormatter.format(safeOutstanding, currencySymbol, language = AppLanguage.BANGLA)}$dueBn।",
+                                timeAgo = dueStr.ifBlank { "Bill Due" },
+                                timeAgoBn = if (dueStr.isNotBlank()) DateFormatter.localizeText(dueStr, AppLanguage.BANGLA) else "বিল অনুস্মারক",
                                 group = "TODAY",
                                 groupBn = "আজ",
                                 icon = Icons.Default.CalendarMonth,
@@ -908,24 +912,54 @@ fun generateRealNotifications(
         }
     }
 
-    // 3. Debt / Borrow & Lending Alerts: Triggered for real unsettled debts when enabled
-    if (extendedSettings.borrowLendingAlertsEnabled || extendedSettings.overdueAlertsEnabled) {
+    // 3. Debt, Installment & Borrow/Lending Reminders: Triggered for unsettled debts & installments when bill/debt/overdue reminders are enabled
+    if (
+        extendedSettings.creditPaymentDueReminderEnabled ||
+            extendedSettings.borrowLendingAlertsEnabled ||
+            extendedSettings.overdueAlertsEnabled
+    ) {
+        val nowMs = System.currentTimeMillis()
         for (debt in debts) {
             if (!debt.isSettled) {
-                val remaining = debt.amount - debt.paidAmount
+                val remaining = com.example.ui.screens.plan.calculateDebtRemaining(debt)
                 if (remaining > 0.0) {
+                    val isBorrowed = debt.type == DebtType.BORROWED
+                    if (isBorrowed && !extendedSettings.creditPaymentDueReminderEnabled && !extendedSettings.borrowLendingAlertsEnabled && !extendedSettings.overdueAlertsEnabled) {
+                        continue
+                    }
+                    if (!isBorrowed && !extendedSettings.borrowLendingAlertsEnabled && !extendedSettings.overdueAlertsEnabled) {
+                        continue
+                    }
                     val notifId = "debt_alert_${debt.id}"
                     if (!dismissedIds.contains(notifId)) {
                         val isLent = debt.type == DebtType.LENT
-                        val title = if (isLent) "Upcoming Debt Collection: ${debt.personName}" else "Debt Payment Reminder: ${debt.personName}"
-                        val titleBn = if (isLent) "আসন্ন ঋণ সংগ্রহ: ${debt.personName}" else "ঋণ পরিশোধের অনুস্মারক: ${debt.personName}"
-                        val message = if (debt.dueDate.isNotBlank()) {
-                            "Remaining ${CurrencyFormatter.format(remaining, currencySymbol)} due on ${debt.dueDate}."
-                        } else {
-                            "Outstanding debt of ${CurrencyFormatter.format(remaining, currencySymbol)} with ${debt.personName}."
+                        val dueEn = debt.resolvedDueDateStr(AppLanguage.ENGLISH)
+                        val dueBn = debt.resolvedDueDateStr(AppLanguage.BANGLA)
+                        val dueMillis = debt.resolvedDueDateMillis()
+                        val isOverdue = dueMillis != null && dueMillis < (nowMs - 86_400_000L)
+                        val hasInstallmentProgress = debt.paidAmount > 0.0 && debt.totalAmount > debt.paidAmount
+
+                        val title = when {
+                            isOverdue && !isLent -> "Overdue Installment / Debt: ${debt.personName}"
+                            isOverdue && isLent -> "Overdue Collection: ${debt.personName}"
+                            isLent -> "Upcoming Debt Collection: ${debt.personName}"
+                            hasInstallmentProgress -> "Installment & Bill Reminder: ${debt.personName}"
+                            else -> "Bill & Debt Payment Reminder: ${debt.personName}"
                         }
-                        val messageBn = if (debt.dueDate.isNotBlank()) {
-                            "${debt.dueDate}-এ অবশিষ্ট ${CurrencyFormatter.format(remaining, currencySymbol, language = AppLanguage.BANGLA)} পরিশোধযোগ্য।"
+                        val titleBn = when {
+                            isOverdue && !isLent -> "মেয়াদোত্তীর্ণ কিস্তি ও ঋণ: ${debt.personName}"
+                            isOverdue && isLent -> "মেয়াদোত্তীর্ণ পাওনা সংগ্রহ: ${debt.personName}"
+                            isLent -> "আসন্ন পাওনা সংগ্রহ: ${debt.personName}"
+                            hasInstallmentProgress -> "কিস্তি ও বিল পরিশোধের অনুস্মারক: ${debt.personName}"
+                            else -> "বিল ও ঋণ পরিশোধের অনুস্মারক: ${debt.personName}"
+                        }
+                        val message = if (dueEn.isNotBlank()) {
+                            "Remaining ${CurrencyFormatter.format(remaining, currencySymbol)} due on $dueEn."
+                        } else {
+                            "Outstanding balance of ${CurrencyFormatter.format(remaining, currencySymbol)} with ${debt.personName}."
+                        }
+                        val messageBn = if (dueBn.isNotBlank()) {
+                            "$dueBn তারিখে অবশিষ্ট ${CurrencyFormatter.format(remaining, currencySymbol, language = AppLanguage.BANGLA)} পরিশোধযোগ্য।"
                         } else {
                             "${debt.personName}-এর সাথে ${CurrencyFormatter.format(remaining, currencySymbol, language = AppLanguage.BANGLA)} বকেয়া রয়েছে।"
                         }
@@ -937,14 +971,14 @@ fun generateRealNotifications(
                                 titleBn = titleBn,
                                 message = message,
                                 messageBn = messageBn,
-                                timeAgo = if (debt.dueDate.isNotBlank()) debt.dueDate else "Active",
-                                timeAgoBn = if (debt.dueDate.isNotBlank()) debt.dueDate else "সক্রিয়",
-                                group = "EARLIER",
-                                groupBn = "পূর্বে",
+                                timeAgo = dueEn.ifBlank { "Active" },
+                                timeAgoBn = dueBn.ifBlank { "সক্রিয়" },
+                                group = if (dueEn.isNotBlank()) "TODAY" else "EARLIER",
+                                groupBn = if (dueBn.isNotBlank()) "আজ" else "পূর্বে",
                                 icon = Icons.Default.Payments,
-                                iconColor = Color(0xFF10B981),
-                                iconBgColor = Color(0xFFD1FAE5),
-                                category = NotificationCategory.ALERTS,
+                                iconColor = if (isOverdue) Color(0xFFEF4444) else Color(0xFF10B981),
+                                iconBgColor = if (isOverdue) Color(0xFFFEE2E2) else Color(0xFFD1FAE5),
+                                category = if (isBorrowed) NotificationCategory.BILLS else NotificationCategory.ALERTS,
                                 isRead = readIds.contains(notifId),
                                 destinationType = NotificationDestinationType.DEBT,
                                 targetSearchQuery = debt.personName,

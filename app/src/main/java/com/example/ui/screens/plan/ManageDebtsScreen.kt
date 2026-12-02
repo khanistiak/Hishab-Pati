@@ -1066,6 +1066,7 @@ fun CompactDebtCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
+                val resolvedDueStr = debt.resolvedDueDateStr(effectiveLanguage)
                 when {
                     debt.isSettled -> {
                         Surface(
@@ -1081,27 +1082,13 @@ fun CompactDebtCard(
                             )
                         }
                     }
-                    debt.tentativeCloseDateStr.isNotBlank() -> {
+                    resolvedDueStr.isNotBlank() -> {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                         ) {
                             Text(
-                                text = "Due: ${debt.tentativeCloseDateStr}",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.5.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp)
-                            )
-                        }
-                    }
-                    debt.dueDate.isNotBlank() -> {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                        ) {
-                            Text(
-                                text = "Due: ${debt.dueDate}",
+                                text = if (isBn) "তারিখ: $resolvedDueStr" else "Due: $resolvedDueStr",
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.5.sp,

@@ -158,6 +158,7 @@ internal fun CurrencySearchBottomSheet(
                     c.nameEn.lowercase(Locale.US).contains(q) ||
                     c.nameBn.lowercase(Locale.US).contains(q) ||
                     c.countryKeywords.lowercase(Locale.US).contains(q) ||
+                    c.symbol.lowercase(Locale.US).contains(q) ||
                     ltrDisplaySymbol(c).lowercase(Locale.US).contains(q)
             }
         }
@@ -675,12 +676,18 @@ internal fun SetCustomRateBottomSheet(
     }
 }
 
-internal fun formatConvertedAmount(amount: Double, language: AppLanguage): String {
+internal fun formatConvertedAmount(
+    amount: Double,
+    language: AppLanguage,
+    currencyCode: String = ""
+): String {
+    val isThreeDec = com.example.data.model.SupportedCurrencies.isThreeDecimalCurrency(currencyCode)
     if (amount <= 0.0) {
-        return CurrencyFormatter.localizeDigits("0.00", language)
+        return CurrencyFormatter.localizeDigits(if (isThreeDec) "0.000" else "0.00", language)
     }
     val formatted = when {
         amount >= 100_000.0 -> String.format(Locale.US, "%,.0f", amount)
+        isThreeDec && amount >= 1.0 -> String.format(Locale.US, "%,.3f", amount)
         amount >= 1.0 -> String.format(Locale.US, "%,.2f", amount)
         amount >= 0.01 -> String.format(Locale.US, "%.3f", amount)
         else -> String.format(Locale.US, "%.4f", amount)
@@ -706,7 +713,7 @@ internal fun formatSymbolAmount(
     isRate: Boolean = false
 ): String {
     val prefix = ltrDisplaySymbol(currency)
-    val numberStr = if (isRate) formatRateNumber(amount, language) else formatConvertedAmount(amount, language)
+    val numberStr = if (isRate) formatRateNumber(amount, language) else formatConvertedAmount(amount, language, currency.code)
     return "$prefix $numberStr"
 }
 

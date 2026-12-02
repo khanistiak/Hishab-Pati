@@ -35,11 +35,30 @@ enum class WidgetExpandedSection(val storageKey: String) {
     }
 }
 
+enum class WidgetCashflowPeriod(val storageKey: String) {
+    THIS_MONTH("THIS_MONTH"),
+    TODAY("TODAY");
+
+    fun toggled(): WidgetCashflowPeriod = when (this) {
+        THIS_MONTH -> TODAY
+        TODAY -> THIS_MONTH
+    }
+
+    companion object {
+        fun fromKey(key: String?): WidgetCashflowPeriod {
+            if (key.isNullOrBlank()) return THIS_MONTH
+            return entries.firstOrNull { it.storageKey.equals(key.trim(), ignoreCase = true) }
+                ?: THIS_MONTH
+        }
+    }
+}
+
 data class WidgetSettingsState(
     val balanceSource: WidgetBalanceSource = WidgetBalanceSource.TOTAL_BALANCE,
     val selectedWalletId: String = "",
     val hideBalance: Boolean = false,
-    val expandedSection: WidgetExpandedSection = WidgetExpandedSection.LATEST_TRANSACTIONS
+    val expandedSection: WidgetExpandedSection = WidgetExpandedSection.LATEST_TRANSACTIONS,
+    val cashflowPeriod: WidgetCashflowPeriod = WidgetCashflowPeriod.THIS_MONTH
 )
 
 object WidgetSettingsStore {
@@ -48,6 +67,7 @@ object WidgetSettingsStore {
     private const val KEY_SELECTED_WALLET_ID = "widget_selected_wallet_id"
     private const val KEY_HIDE_BALANCE = "widget_hide_balance"
     private const val KEY_EXPANDED_SECTION = "widget_expanded_section"
+    private const val KEY_CASHFLOW_PERIOD = "widget_cashflow_period"
 
     private val lock = Any()
     private val _stateFlow = MutableStateFlow(WidgetSettingsState())
@@ -70,11 +90,13 @@ object WidgetSettingsStore {
                 val walletId = prefs.getString(KEY_SELECTED_WALLET_ID, "").orEmpty().trim()
                 val hide = prefs.getBoolean(KEY_HIDE_BALANCE, false)
                 val section = WidgetExpandedSection.fromKey(prefs.getString(KEY_EXPANDED_SECTION, null))
+                val period = WidgetCashflowPeriod.fromKey(prefs.getString(KEY_CASHFLOW_PERIOD, null))
                 WidgetSettingsState(
                     balanceSource = source,
                     selectedWalletId = walletId,
                     hideBalance = hide,
-                    expandedSection = section
+                    expandedSection = section,
+                    cashflowPeriod = period
                 )
             }.getOrElse { WidgetSettingsState() }
 
@@ -101,6 +123,7 @@ object WidgetSettingsStore {
                     .putString(KEY_SELECTED_WALLET_ID, sanitized.selectedWalletId)
                     .putBoolean(KEY_HIDE_BALANCE, sanitized.hideBalance)
                     .putString(KEY_EXPANDED_SECTION, sanitized.expandedSection.storageKey)
+                    .putString(KEY_CASHFLOW_PERIOD, sanitized.cashflowPeriod.storageKey)
                 if (commitSync) {
                     editor.commit()
                 } else {
@@ -128,6 +151,12 @@ object WidgetSettingsStore {
     fun toggleHideBalance(context: Context): WidgetSettingsState {
         return update(context, commitSync = true) { current ->
             current.copy(hideBalance = !current.hideBalance)
+        }
+    }
+
+    fun toggleCashflowPeriod(context: Context): WidgetSettingsState {
+        return update(context, commitSync = true) { current ->
+            current.copy(cashflowPeriod = current.cashflowPeriod.toggled())
         }
     }
 

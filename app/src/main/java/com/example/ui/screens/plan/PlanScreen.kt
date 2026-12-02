@@ -818,6 +818,7 @@ fun PlanDebtSummaryCard(
                         color = if (isEffectivelySettled) IncomeGreen else if (isPayable) MaterialTheme.colorScheme.onBackground else IncomeGreen
                     )
                 )
+                val resolvedDueStr = debt.resolvedDueDateStr(language)
                 if (isEffectivelySettled) {
                     Text(
                         text = AppStrings.t("settled", language),
@@ -827,11 +828,11 @@ fun PlanDebtSummaryCard(
                             color = IncomeGreen
                         )
                     )
-                } else if (debt.tentativeCloseDateStr.isNotBlank()) {
+                } else if (resolvedDueStr.isNotBlank()) {
                     val dueText = if (language == AppLanguage.BANGLA) {
-                        "মেয়াদ: ${DateFormatter.localizeText(debt.tentativeCloseDateStr, language)}"
+                        "মেয়াদ: $resolvedDueStr"
                     } else {
-                        "Due: ${debt.tentativeCloseDateStr}"
+                        "Due: $resolvedDueStr"
                     }
                     Text(
                         text = dueText,

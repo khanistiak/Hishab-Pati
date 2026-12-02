@@ -2,7 +2,13 @@ package com.example.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.data.model.AppLanguage
 import com.example.data.model.DebtType
+import com.example.ui.util.CurrencyFormatter
+import com.example.ui.util.DateFormatter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Entity(tableName = "budgets")
 data class BudgetEntity(
@@ -81,7 +87,85 @@ data class DebtEntity(
     val tags: String = "",
     val includeInBalance: Boolean = true,
     val bindToWallet: Boolean = false
-)
+) {
+    fun resolvedDueDateMillis(): Long? {
+        tentativeCloseDate?.takeIf { it > 0L }?.let { return it }
+        val rawStr = tentativeCloseDateStr.trim().ifBlank { dueDate.trim() }
+        if (rawStr.isBlank()) return null
+        return parseFlexibleDebtDateMillis(rawStr)
+    }
+
+    fun resolvedDueDateStr(language: AppLanguage = AppLanguage.ENGLISH): String {
+        val rawStr = tentativeCloseDateStr.trim().ifBlank { dueDate.trim() }
+        val baseFormatted = when {
+            rawStr.isNotBlank() -> {
+                val parsed = parseFlexibleDebtDateMillis(rawStr)
+                if (parsed != null && rawStr.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
+                    SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date(parsed))
+                } else {
+                    rawStr
+                }
+            }
+            tentativeCloseDate != null && tentativeCloseDate > 0L -> {
+                SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date(tentativeCloseDate))
+            }
+            else -> ""
+        }
+        if (baseFormatted.isBlank()) return ""
+        return DateFormatter.localizeText(baseFormatted, language)
+    }
+
+    companion object {
+        fun parseFlexibleDebtDateMillis(raw: String): Long? {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return null
+            val ascii = CurrencyFormatter.convertToEnglishDigits(trimmed)
+                .replace("জানুয়ারি", "January")
+                .replace("ফেব্রুয়ারি", "February")
+                .replace("মার্চ", "March")
+                .replace("এপ্রিল", "April")
+                .replace("মে", "May")
+                .replace("জুন", "June")
+                .replace("জুলাই", "July")
+                .replace("আগস্ট", "August")
+                .replace("সেপ্টেম্বর", "September")
+                .replace("অক্টোবর", "October")
+                .replace("নভেম্বর", "November")
+                .replace("ডিসেম্বর", "December")
+                .replace("জানু", "Jan")
+                .replace("ফেব্রু", "Feb")
+                .replace("সেপ্টে", "Sep")
+                .replace("অক্টো", "Oct")
+                .replace("নভে", "Nov")
+                .replace("ডিসে", "Dec")
+                .trim()
+
+            ascii.toLongOrNull()?.takeIf { it > 100_000_000_000L }?.let { return it }
+
+            val patterns = listOf(
+                "MMM dd, yyyy",
+                "MMM d, yyyy",
+                "MMMM dd, yyyy",
+                "MMMM d, yyyy",
+                "yyyy-MM-dd",
+                "dd MMM yyyy",
+                "d MMM yyyy",
+                "dd/MM/yyyy",
+                "d/M/yyyy",
+                "yyyy/MM/dd"
+            )
+            for (pattern in patterns) {
+                try {
+                    val sdf = SimpleDateFormat(pattern, Locale.US).apply { isLenient = true }
+                    val parsed = sdf.parse(ascii)
+                    if (parsed != null) return parsed.time
+                } catch (_: Exception) {
+                }
+            }
+            return null
+        }
+    }
+}
 
 @Entity(tableName = "savings_goals")
 data class SavingsGoalEntity(

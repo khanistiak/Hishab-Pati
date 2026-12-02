@@ -613,8 +613,9 @@ fun FinancialCalendarSheet(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
             }
 
-            val tentativeDebts = debts.filter { it.tentativeCloseDateStr.isNotBlank() && !it.isSettled }
+            val tentativeDebts = debts.filter { !it.isSettled && it.resolvedDueDateStr().isNotBlank() }
             tentativeDebts.forEach { debt ->
+                val resolvedDueStr = debt.resolvedDueDateStr()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -631,7 +632,7 @@ fun FinancialCalendarSheet(
                         )
                     }
                     Text(
-                        debt.tentativeCloseDateStr,
+                        resolvedDueStr,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 13.sp

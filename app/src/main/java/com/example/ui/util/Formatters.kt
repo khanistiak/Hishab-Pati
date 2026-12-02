@@ -19,8 +19,9 @@ object CurrencyFormatter {
     ): String {
         val isNegative = amount < 0
         val absAmount = kotlin.math.abs(amount)
+        val maxDecimals = com.example.data.model.SupportedCurrencies.decimalPlacesFor(symbol)
 
-        val formattedNumber = formatSouthAsian(absAmount)
+        val formattedNumber = formatSouthAsian(absAmount, maxDecimals)
         val localizedNumber = if (language == AppLanguage.BANGLA) {
             convertToBanglaDigits(formattedNumber)
         } else {
@@ -34,9 +35,11 @@ object CurrencyFormatter {
         }
     }
 
-    private fun formatSouthAsian(amount: Double): String {
-        val whole = amount.toLong()
-        val frac = Math.round((amount - whole) * 100.0).toInt()
+    private fun formatSouthAsian(amount: Double, maxDecimals: Int = 2): String {
+        val scaleFactor = if (maxDecimals >= 3) 1000L else 100L
+        val scaled = Math.round(amount * scaleFactor.toDouble())
+        val whole = scaled / scaleFactor
+        val frac = (scaled % scaleFactor).toInt()
 
         val wholeStr = whole.toString()
         val len = wholeStr.length
@@ -64,7 +67,13 @@ object CurrencyFormatter {
         }
 
         if (frac > 0) {
-            sb.append('.').append(if (frac < 10) "0$frac" else frac.toString())
+            val fracStr = if (maxDecimals >= 3) {
+                val threeDigits = String.format(Locale.US, "%03d", frac)
+                if (threeDigits.endsWith("0")) threeDigits.dropLast(1) else threeDigits
+            } else {
+                if (frac < 10) "0$frac" else frac.toString()
+            }
+            sb.append('.').append(fracStr)
         }
 
         return sb.toString()
@@ -111,7 +120,47 @@ object CurrencyFormatter {
         val english = convertToEnglishDigits(input.trim())
             .replace(",", "")
             .replace("৳", "")
+            .replace("ر.ع.", "")
+            .replace("ر.ع", "")
+            .replace("ر.ق", "")
+            .replace("د.ك", "")
+            .replace("د.ب", "")
+            .replace("د.ا", "")
+            .replace("ر.س", "")
+            .replace("ر.স", "")
+            .replace("د.إ", "")
+            .replace("﷼", "")
+            .replace("CHF", "")
+            .replace("Mex$", "")
+            .replace("HK$", "")
+            .replace("NT$", "")
+            .replace("NZ$", "")
+            .replace("KSh", "")
+            .replace("RM", "")
+            .replace("Rp", "")
+            .replace("Rf", "")
+            .replace("Rs", "")
+            .replace("रू", "")
+            .replace("₨", "")
+            .replace("kr", "")
+            .replace("zł", "")
+            .replace("E£", "")
+            .replace("S$", "")
+            .replace("A$", "")
+            .replace("C$", "")
+            .replace("R$", "")
             .replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .replace("₹", "")
+            .replace("¥", "")
+            .replace("฿", "")
+            .replace("₩", "")
+            .replace("₱", "")
+            .replace("₫", "")
+            .replace("₺", "")
+            .replace("₽", "")
+            .replace("₦", "")
             .trim()
         return english.toDoubleOrNull()
     }

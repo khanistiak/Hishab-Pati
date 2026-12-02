@@ -392,11 +392,11 @@ fun NotificationManagerScreen(
                         NotificationCategoryRow(
                             icon = Icons.Default.CreditCard,
                             iconTint = primaryIndigo,
-                            title = if (isBangla) "বিল ও পেমেন্ট" else "Bills & Payments",
+                            title = if (isBangla) "বিল ও কিস্তি পেমেন্ট" else "Bills & Installments",
                             subtitle = if (isBangla) {
-                                "আসন্ন বিল ও ক্রেডিট কার্ড পরিশোধের অনুস্মারক"
+                                "আসন্ন বিল, কিস্তি ও ক্রেডিট কার্ড পরিশোধের অনুস্মারক"
                             } else {
-                                "Upcoming bill & credit card payment reminders"
+                                "Upcoming bill, installment & credit card due-date reminders"
                             },
                             checked = billsEnabled,
                             enabled = areNotificationsActive,
@@ -454,9 +454,9 @@ fun NotificationManagerScreen(
                             iconTint = overdueRose,
                             title = if (isBangla) "বকেয়া সতর্কতা" else "Overdue Alerts",
                             subtitle = if (isBangla) {
-                                "বিল, কার্ড বা ধারের তারিখ পার হলে সতর্কতা"
+                                "বিল, কিস্তি, কার্ড বা ধারের তারিখ পার হলে সতর্কতা"
                             } else {
-                                "Alert when a bill, card, or borrowed due date is overdue"
+                                "Alert when a bill, installment, card, or borrowed due date is overdue"
                             },
                             checked = areNotificationsActive && extendedSettings.overdueAlertsEnabled,
                             enabled = areNotificationsActive,
@@ -515,11 +515,11 @@ fun NotificationManagerScreen(
                         NotificationCategoryRow(
                             icon = Icons.Default.Payments,
                             iconTint = borrowViolet,
-                            title = if (isBangla) "ধার ও পাওনা" else "Borrow & Lending",
+                            title = if (isBangla) "ধার, কিস্তি ও পাওনা" else "Borrow, Installments & Lending",
                             subtitle = if (isBangla) {
-                                "ধার পরিশোধ ও পাওনা ফেরতের তারিখের অনুস্মারক"
+                                "ধার পরিশোধ, কিস্তি ও পাওনা ফেরতের তারিখের অনুস্মারক"
                             } else {
-                                "Reminders for borrowed money due or lent returns"
+                                "Due-date reminders for borrowed loans, installments, and lent returns"
                             },
                             checked = areNotificationsActive && extendedSettings.borrowLendingAlertsEnabled,
                             enabled = areNotificationsActive,

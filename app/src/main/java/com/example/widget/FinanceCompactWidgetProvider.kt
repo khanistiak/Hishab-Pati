@@ -26,13 +26,20 @@ class FinanceCompactWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val safeContext = context ?: return
         val safeIntent = intent ?: return
-        if (safeIntent.action == FinanceWidgetContracts.ACTION_TOGGLE_HIDE_BALANCE) {
+        if (safeIntent.action == FinanceWidgetContracts.ACTION_TOGGLE_HIDE_BALANCE ||
+            safeIntent.action == FinanceWidgetContracts.ACTION_TOGGLE_CASHFLOW_PERIOD
+        ) {
+            val action = safeIntent.action
             val appContext = safeContext.applicationContext ?: safeContext
             val pendingResult = goAsync()
             widgetScope.launch {
                 try {
                     withTimeoutOrNull(8_000L) {
-                        WidgetSettingsStore.toggleHideBalance(appContext)
+                        if (action == FinanceWidgetContracts.ACTION_TOGGLE_CASHFLOW_PERIOD) {
+                            WidgetSettingsStore.toggleCashflowPeriod(appContext)
+                        } else {
+                            WidgetSettingsStore.toggleHideBalance(appContext)
+                        }
                         FinanceWidgetUpdater.refreshAllSync(appContext)
                     }
                 } catch (_: Throwable) {
@@ -55,7 +62,24 @@ class FinanceCompactWidgetProvider : AppWidgetProvider() {
         val safeManager = appWidgetManager ?: return
         val ids = appWidgetIds?.takeIf { it.isNotEmpty() } ?: return
         val appContext = safeContext.applicationContext ?: safeContext
-        val pendingResult = goAsync()
+
+        // Immediately push a valid RemoteViews using cached or default snapshot so launcher preview/placement never fails
+        val initialSnapshot = FinanceWidgetDataLoader.getFreshCachedSnapshot(maxAgeMs = 60_000L)
+            ?: FinanceWidgetSnapshot()
+        for (appWidgetId in ids) {
+            runCatching {
+                val options = runCatching { safeManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
+                val views = FinanceCompactWidgetRenderer.buildRemoteViews(
+                    context = appContext,
+                    appWidgetId = appWidgetId,
+                    options = options,
+                    snapshot = initialSnapshot
+                )
+                safeManager.updateAppWidget(appWidgetId, views)
+            }
+        }
+
+        val pendingResult = runCatching { goAsync() }.getOrNull()
         widgetScope.launch {
             try {
                 withTimeoutOrNull(8_000L) {
@@ -76,7 +100,7 @@ class FinanceCompactWidgetProvider : AppWidgetProvider() {
             } catch (_: Throwable) {
                 // Guard against launcher or database exceptions
             } finally {
-                runCatching { pendingResult.finish() }
+                runCatching { pendingResult?.finish() }
             }
         }
     }
@@ -108,7 +132,7 @@ class FinanceCompactWidgetProvider : AppWidgetProvider() {
             }
             if (FinanceWidgetDataLoader.isCacheFresh(maxAgeMs = 2_000L)) return
         }
-        val pendingResult = goAsync()
+        val pendingResult = runCatching { goAsync() }.getOrNull()
         widgetScope.launch {
             try {
                 withTimeoutOrNull(8_000L) {
@@ -130,7 +154,7 @@ class FinanceCompactWidgetProvider : AppWidgetProvider() {
             } catch (_: Throwable) {
                 // Guard against launcher resize race conditions
             } finally {
-                runCatching { pendingResult.finish() }
+                runCatching { pendingResult?.finish() }
             }
         }
     }
@@ -156,130 +180,145 @@ internal object FinanceCompactWidgetRenderer {
         defaultBalanceTitle: String? = null
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_compact_finance)
-        val isBn = snapshot.language == AppLanguage.BANGLA
-        val symbol = snapshot.currencySymbol.ifBlank { "৳" }
+        return try {
+            val isBn = snapshot.language == AppLanguage.BANGLA
+            val symbol = snapshot.currencySymbol.ifBlank { "৳" }
 
-        val (effectiveWidthDp, effectiveHeightDp) = FinanceWidgetRenderer.resolveEffectiveWidgetSizeDp(
-            context = context,
-            options = options,
-            defaultWidthDp = 156,
-            defaultHeightDp = 162
-        )
-
-        val device = FinanceWidgetRenderer.resolveDeviceMetrics(context)
-        val density = device.density
-        val typo = FinanceWidgetRenderer.computeCompactTypography(
-            widthDp = effectiveWidthDp,
-            heightDp = effectiveHeightDp,
-            device = device
-        )
-
-        // 1. Dynamic Settings Theme Color Sync
-        val themeVisual = FinanceWidgetRenderer.resolveThemeVisual(snapshot.themeColor)
-        runCatching {
-            views.setInt(R.id.widget_compact_root, "setBackgroundResource", themeVisual.heroCompactBgRes)
-        }
-
-        // 2. Height-aware padding & pill breathing room so vertical space distributes evenly
-        runCatching {
-            views.setViewPadding(
-                R.id.widget_compact_content,
-                (typo.padHorizDp * density).toInt(),
-                (typo.padVertDp * density).toInt(),
-                (typo.padHorizDp * density).toInt(),
-                (typo.padVertDp * density).toInt()
+            val (rawWidthDp, rawHeightDp) = FinanceWidgetRenderer.resolveEffectiveWidgetSizeDp(
+                context = context,
+                options = options,
+                defaultWidthDp = 156,
+                defaultHeightDp = 162
             )
-            views.setViewPadding(
-                R.id.widget_compact_income_row,
-                (typo.pillPadHorizDp * density).toInt(),
-                (typo.pillPadVertDp * density).toInt(),
-                (typo.pillPadHorizDp * density).toInt(),
-                (typo.pillPadVertDp * density).toInt()
+            val effectiveWidthDp = rawWidthDp.coerceIn(105, 600)
+            val effectiveHeightDp = rawHeightDp.coerceIn(105, 600)
+
+            val device = FinanceWidgetRenderer.resolveDeviceMetrics(context)
+            val density = device.density.takeIf { it.isFinite() && it > 0f } ?: 1f
+            val typo = FinanceWidgetRenderer.computeCompactTypography(
+                widthDp = effectiveWidthDp,
+                heightDp = effectiveHeightDp,
+                device = device
             )
-            views.setViewPadding(
-                R.id.widget_compact_expense_row,
-                (typo.pillPadHorizDp * density).toInt(),
-                (typo.pillPadVertDp * density).toInt(),
-                (typo.pillPadHorizDp * density).toInt(),
-                (typo.pillPadVertDp * density).toInt()
-            )
-        }
 
-        // 3. Upper Section: BALANCE / Wallet Label + Dynamic Inline Eye Toggle + Prominent Balance Value
-        val balanceLabelText = if (!snapshot.selectedWalletName.isNullOrBlank()) {
-            val clean = snapshot.selectedWalletName.trim()
-            if (isBn) clean else clean.uppercase(Locale.US)
-        } else {
-            defaultBalanceTitle ?: if (isBn) "ব্যালেন্স" else "BALANCE"
-        }
-        val maxLabelWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - 28 - 10 - 27)
-            .coerceAtLeast(48)
-            .toFloat()
-        val headerLabelDp = FinanceWidgetRenderer.fitHeaderTitleForEye(
-            titleText = balanceLabelText,
-            maxLabelWidthDp = maxLabelWidthDp,
-            density = density,
-            preferredDp = typo.headerLabelPreferredDp,
-            minDp = typo.headerLabelMinDp
-        )
+            // 1. Dynamic Settings Theme Color Sync
+            val themeVisual = FinanceWidgetRenderer.resolveThemeVisual(snapshot.themeColor)
+            runCatching {
+                views.setInt(R.id.widget_compact_root, "setBackgroundResource", themeVisual.heroCompactBgRes)
+            }
 
-        views.setTextViewText(R.id.widget_compact_balance_label, balanceLabelText)
-        views.setTextViewTextSize(
-            R.id.widget_compact_balance_label,
-            TypedValue.COMPLEX_UNIT_DIP,
-            headerLabelDp
-        )
-        runCatching {
-            val maxLabelWidthPx = (maxLabelWidthDp * density).toInt().coerceAtLeast(1)
-            views.setInt(R.id.widget_compact_balance_label, "setMaxWidth", maxLabelWidthPx)
-        }
+            // 2. Height-aware padding & pill breathing room so vertical space distributes evenly without bottom clipping
+            runCatching {
+                val padH = (typo.padHorizDp * density).toInt().coerceAtLeast(0)
+                val padTop = (typo.padVertDp * density).toInt().coerceAtLeast(0)
+                val padBottom = ((typo.padVertDp + 1.5f) * density).toInt().coerceAtLeast(0)
+                views.setViewPadding(
+                    R.id.widget_compact_content,
+                    padH,
+                    padTop,
+                    padH,
+                    padBottom
+                )
+                val pillPadH = (typo.pillPadHorizDp * density).toInt().coerceAtLeast(0)
+                val pillPadV = (typo.pillPadVertDp * density).toInt().coerceAtLeast(0)
+                views.setViewPadding(
+                    R.id.widget_compact_income_row,
+                    pillPadH,
+                    pillPadV,
+                    pillPadH,
+                    pillPadV
+                )
+                views.setViewPadding(
+                    R.id.widget_compact_expense_row,
+                    pillPadH,
+                    pillPadV,
+                    pillPadH,
+                    pillPadV
+                )
+            }
 
-        runCatching {
-            views.setImageViewResource(
-                R.id.widget_compact_eye_icon,
-                if (snapshot.hideBalance) R.drawable.ic_widget_visibility_off else R.drawable.ic_widget_visibility
-            )
-        }
-
-        val balanceAvailWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - 4).coerceAtLeast(82).toFloat()
-        val (balanceText, balanceDp) = if (snapshot.hideBalance) {
-            val masked = "${symbol}••••••"
-            masked to FinanceWidgetRenderer.fitTextForWidth(
-                text = masked,
-                availableWidthDp = balanceAvailWidthDp,
+            // 3. Upper Section: BALANCE / Wallet Label + Dynamic Inline Eye Toggle + Prominent Bold Balance Value
+            val balanceLabelText = if (!snapshot.selectedWalletName.isNullOrBlank()) {
+                val clean = snapshot.selectedWalletName.trim()
+                if (isBn) clean else clean.uppercase(Locale.US)
+            } else {
+                defaultBalanceTitle ?: if (isBn) "ব্যালেন্স" else "BALANCE"
+            }
+            val maxLabelWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - 28 - 10 - 27)
+                .coerceAtLeast(48)
+                .toFloat()
+            val headerLabelDp = FinanceWidgetRenderer.fitHeaderTitleForEye(
+                titleText = balanceLabelText,
+                maxLabelWidthDp = maxLabelWidthDp,
                 density = density,
-                preferredDp = typo.balancePreferredDp,
-                minDp = typo.balanceMinFullDp,
-                isBold = true
-            )
-        } else {
-            FinanceWidgetRenderer.fitAmountForWidth(
-                amount = snapshot.totalBalance,
-                symbol = symbol,
-                language = snapshot.language,
-                suffix = "",
-                availableWidthDp = balanceAvailWidthDp,
-                density = density,
-                preferredDp = typo.balancePreferredDp,
-                minFullDp = typo.balanceMinFullDp
-            )
-        }
-        views.setTextViewText(R.id.widget_compact_balance_value, balanceText)
-        views.setTextViewTextSize(R.id.widget_compact_balance_value, TypedValue.COMPLEX_UNIT_DIP, balanceDp)
+                preferredDp = typo.headerLabelPreferredDp,
+                minDp = typo.headerLabelMinDp
+            ).takeIf { it.isFinite() && it > 0f } ?: 11f
 
-        // 4. Lower Section: THIS MONTH + Income & Expense Pills
-        views.setTextViewText(
-            R.id.widget_compact_this_month_label,
+            views.setTextViewText(R.id.widget_compact_balance_label, balanceLabelText)
+            views.setTextViewTextSize(
+                R.id.widget_compact_balance_label,
+                TypedValue.COMPLEX_UNIT_DIP,
+                headerLabelDp
+            )
+            runCatching {
+                val maxLabelWidthPx = (maxLabelWidthDp * density).toInt().coerceAtLeast(1)
+                views.setInt(R.id.widget_compact_balance_label, "setMaxWidth", maxLabelWidthPx)
+            }
+
+            runCatching {
+                views.setImageViewResource(
+                    R.id.widget_compact_eye_icon,
+                    if (snapshot.hideBalance) R.drawable.ic_widget_visibility_off else R.drawable.ic_widget_visibility
+                )
+            }
+
+            val balanceAvailWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - 4).coerceAtLeast(82).toFloat()
+            val (balanceText, rawBalanceDp) = if (snapshot.hideBalance) {
+                val masked = "${symbol}••••••"
+                masked to FinanceWidgetRenderer.fitTextForWidth(
+                    text = masked,
+                    availableWidthDp = balanceAvailWidthDp,
+                    density = density,
+                    preferredDp = typo.balancePreferredDp,
+                    minDp = typo.balanceMinFullDp,
+                    isBold = true
+                )
+            } else {
+                FinanceWidgetRenderer.fitAmountForWidth(
+                    amount = snapshot.totalBalance,
+                    symbol = symbol,
+                    language = snapshot.language,
+                    suffix = "",
+                    availableWidthDp = balanceAvailWidthDp,
+                    density = density,
+                    preferredDp = typo.balancePreferredDp,
+                    minFullDp = typo.balanceMinFullDp
+                )
+            }
+            val balanceDp = rawBalanceDp.takeIf { it.isFinite() && it > 0f } ?: 22f
+            views.setTextViewText(R.id.widget_compact_balance_value, FinanceWidgetRenderer.boldText(balanceText))
+            views.setTextViewTextSize(R.id.widget_compact_balance_value, TypedValue.COMPLEX_UNIT_DIP, balanceDp)
+
+        // 4. Lower Section: Clickable THIS MONTH / TODAY toggle + Income & Expense Pills
+        val isTodayPeriod = snapshot.cashflowPeriod == WidgetCashflowPeriod.TODAY
+        val periodHeaderText = if (isTodayPeriod) {
+            if (isBn) "আজ" else "TODAY"
+        } else {
             if (isBn) "এই মাস" else "THIS MONTH"
-        )
+        }
+        views.setTextViewText(R.id.widget_compact_this_month_label, periodHeaderText)
         views.setTextViewTextSize(
             R.id.widget_compact_this_month_label,
             TypedValue.COMPLEX_UNIT_DIP,
             typo.thisMonthDp
         )
+        views.setViewVisibility(R.id.widget_compact_today_expense_label, android.view.View.GONE)
 
         val incomeLabelText = if (isBn) "আয়" else "Income"
         val expenseLabelText = if (isBn) "ব্যয়" else "Expense"
+        val activeIncomeAmount = if (isTodayPeriod) snapshot.todayIncome else snapshot.monthIncome
+        val activeExpenseAmount = if (isTodayPeriod) snapshot.todayExpense else snapshot.monthExpense
 
         val innerRowWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - typo.pillPadHorizDp * 2 - 21)
             .coerceAtLeast(40)
@@ -299,7 +338,7 @@ internal object FinanceCompactWidgetRenderer {
         } else {
             FinanceWidgetRenderer.fitCashflowRow(
                 prefixSign = "",
-                amount = snapshot.monthIncome,
+                amount = activeIncomeAmount,
                 symbol = symbol,
                 language = snapshot.language,
                 labelText = incomeLabelText,
@@ -325,7 +364,7 @@ internal object FinanceCompactWidgetRenderer {
         } else {
             FinanceWidgetRenderer.fitCashflowRow(
                 prefixSign = "",
-                amount = snapshot.monthExpense,
+                amount = activeExpenseAmount,
                 symbol = symbol,
                 language = snapshot.language,
                 labelText = expenseLabelText,
@@ -338,41 +377,58 @@ internal object FinanceCompactWidgetRenderer {
             )
         }
 
-        val uniformRowLabelDp = minOf(inSpec.labelSp, outSpec.labelSp)
-        val uniformRowValueDp = minOf(inSpec.valueSp, outSpec.valueSp)
-        views.setTextViewText(R.id.widget_compact_income_label, inSpec.labelText)
-        views.setTextViewTextSize(R.id.widget_compact_income_label, TypedValue.COMPLEX_UNIT_DIP, uniformRowLabelDp)
-        views.setTextViewText(R.id.widget_compact_income_value, inSpec.valueText)
-        views.setTextViewTextSize(R.id.widget_compact_income_value, TypedValue.COMPLEX_UNIT_DIP, uniformRowValueDp)
+            val uniformRowLabelDp = minOf(inSpec.labelSp, outSpec.labelSp).takeIf { it.isFinite() && it > 0f } ?: 11f
+            val uniformRowValueDp = minOf(inSpec.valueSp, outSpec.valueSp).takeIf { it.isFinite() && it > 0f } ?: 11.5f
+            views.setTextViewText(R.id.widget_compact_income_label, inSpec.labelText)
+            views.setTextViewTextSize(R.id.widget_compact_income_label, TypedValue.COMPLEX_UNIT_DIP, uniformRowLabelDp)
+            views.setTextViewText(R.id.widget_compact_income_value, inSpec.valueText)
+            views.setTextViewTextSize(R.id.widget_compact_income_value, TypedValue.COMPLEX_UNIT_DIP, uniformRowValueDp)
 
-        views.setTextViewText(R.id.widget_compact_expense_label, outSpec.labelText)
-        views.setTextViewTextSize(R.id.widget_compact_expense_label, TypedValue.COMPLEX_UNIT_DIP, uniformRowLabelDp)
-        views.setTextViewText(R.id.widget_compact_expense_value, outSpec.valueText)
-        views.setTextViewTextSize(R.id.widget_compact_expense_value, TypedValue.COMPLEX_UNIT_DIP, uniformRowValueDp)
+            views.setTextViewText(R.id.widget_compact_expense_label, outSpec.labelText)
+            views.setTextViewTextSize(R.id.widget_compact_expense_label, TypedValue.COMPLEX_UNIT_DIP, uniformRowLabelDp)
+            views.setTextViewText(R.id.widget_compact_expense_value, outSpec.valueText)
+            views.setTextViewTextSize(R.id.widget_compact_expense_value, TypedValue.COMPLEX_UNIT_DIP, uniformRowValueDp)
 
-        // 5. Working Tap PendingIntents (Card -> Home, Eye -> Toggle Hide, Top-Right + -> Add Transaction)
-        FinanceWidgetContracts.createLaunchPendingIntent(
-            context = context,
-            appWidgetId = appWidgetId,
-            slot = FinanceWidgetContracts.SLOT_COMPACT_ROOT,
-            widgetAction = FinanceWidgetContracts.ACTION_OPEN_HOME
-        )?.let { views.setOnClickPendingIntent(R.id.widget_compact_root, it) }
+            // 5. Working Tap PendingIntents (Card -> Home, Eye -> Toggle Hide, Top-Right + -> Add Transaction)
+            FinanceWidgetContracts.createLaunchPendingIntent(
+                context = context,
+                appWidgetId = appWidgetId,
+                slot = FinanceWidgetContracts.SLOT_COMPACT_ROOT,
+                widgetAction = FinanceWidgetContracts.ACTION_OPEN_HOME
+            )?.let { views.setOnClickPendingIntent(R.id.widget_compact_root, it) }
 
-        FinanceWidgetContracts.createBroadcastPendingIntent(
-            context = context,
-            providerClass = providerClass,
-            appWidgetId = appWidgetId,
-            slot = FinanceWidgetContracts.SLOT_COMPACT_EYE_TOGGLE,
-            widgetAction = FinanceWidgetContracts.ACTION_TOGGLE_HIDE_BALANCE
-        )?.let { views.setOnClickPendingIntent(R.id.widget_compact_eye_button, it) }
+            FinanceWidgetContracts.createBroadcastPendingIntent(
+                context = context,
+                providerClass = providerClass,
+                appWidgetId = appWidgetId,
+                slot = FinanceWidgetContracts.SLOT_COMPACT_EYE_TOGGLE,
+                widgetAction = FinanceWidgetContracts.ACTION_TOGGLE_HIDE_BALANCE
+            )?.let { views.setOnClickPendingIntent(R.id.widget_compact_eye_button, it) }
 
-        FinanceWidgetContracts.createLaunchPendingIntent(
-            context = context,
-            appWidgetId = appWidgetId,
-            slot = FinanceWidgetContracts.SLOT_COMPACT_ADD,
-            widgetAction = FinanceWidgetContracts.ACTION_ADD_TRANSACTION
-        )?.let { views.setOnClickPendingIntent(R.id.widget_compact_add_button, it) }
+            FinanceWidgetContracts.createBroadcastPendingIntent(
+                context = context,
+                providerClass = providerClass,
+                appWidgetId = appWidgetId,
+                slot = FinanceWidgetContracts.SLOT_COMPACT_CASHFLOW_PERIOD_TOGGLE,
+                widgetAction = FinanceWidgetContracts.ACTION_TOGGLE_CASHFLOW_PERIOD
+            )?.let { togglePeriodPi ->
+                views.setOnClickPendingIntent(R.id.widget_compact_bottom_section, togglePeriodPi)
+                views.setOnClickPendingIntent(R.id.widget_compact_this_month_header_row, togglePeriodPi)
+                views.setOnClickPendingIntent(R.id.widget_compact_this_month_label, togglePeriodPi)
+                views.setOnClickPendingIntent(R.id.widget_compact_income_row, togglePeriodPi)
+                views.setOnClickPendingIntent(R.id.widget_compact_expense_row, togglePeriodPi)
+            }
 
-        return views
+            FinanceWidgetContracts.createLaunchPendingIntent(
+                context = context,
+                appWidgetId = appWidgetId,
+                slot = FinanceWidgetContracts.SLOT_COMPACT_ADD,
+                widgetAction = FinanceWidgetContracts.ACTION_ADD_TRANSACTION
+            )?.let { views.setOnClickPendingIntent(R.id.widget_compact_add_button, it) }
+
+            views
+        } catch (_: Throwable) {
+            views
+        }
     }
 }

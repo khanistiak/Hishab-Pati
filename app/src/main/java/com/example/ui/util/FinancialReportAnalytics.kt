@@ -750,10 +750,17 @@ object FinancialReportAnalytics {
                 it.type == AccountType.CREDIT_CARD &&
                     (it.billingDate.toIntOrNull() == dayNum || it.paymentDueDate.toIntOrNull() == dayNum)
             } || debts.any { debt ->
-                if (!debt.isSettled && debt.dueDate.isNotBlank()) {
-                    val dateStr = debt.dueDate
+                if (!debt.isSettled) {
+                    val dueMillis = debt.resolvedDueDateMillis()
+                    val matchesMillis = if (dueMillis != null) {
+                        val dCal = Calendar.getInstance().apply { timeInMillis = dueMillis }
+                        dCal.get(Calendar.YEAR) == year &&
+                            dCal.get(Calendar.MONTH) == month &&
+                            dCal.get(Calendar.DAY_OF_MONTH) == dayNum
+                    } else false
+                    val dateStr = debt.resolvedDueDateStr()
                     val expectedDayStr = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, dayNum)
-                    dateStr.startsWith(expectedDayStr) || dateStr.toIntOrNull() == dayNum
+                    matchesMillis || (dateStr.isNotBlank() && (dateStr.startsWith(expectedDayStr) || dateStr.toIntOrNull() == dayNum))
                 } else false
             }
 

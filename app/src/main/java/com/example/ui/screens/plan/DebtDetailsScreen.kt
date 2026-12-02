@@ -607,9 +607,10 @@ fun DebtDetailsScreen(
                                 )
                             }
 
-                            if (debt.tentativeCloseDateStr.isNotBlank()) {
+                            val resolvedDueStr = debt.resolvedDueDateStr(language)
+                            if (resolvedDueStr.isNotBlank()) {
                                 Text(
-                                    text = "${if (isBn) "মেয়াদ" else "Due"}: ${debt.tentativeCloseDateStr}",
+                                    text = "${if (isBn) "মেয়াদ" else "Due"}: $resolvedDueStr",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary

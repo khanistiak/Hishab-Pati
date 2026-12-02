@@ -80,25 +80,32 @@ fun CurrencySelectionScreen(
     val currentCode = settings?.currencyCode ?: "BDT"
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
+    val allUniqueCurrencies = remember {
+        SupportedCurrencies.allCurrencies.distinctBy { it.code.trim().uppercase() }
+    }
+
     var searchQuery by remember { mutableStateOf("") }
-    var selectedOption by remember(currentCode) {
+    var selectedOption by remember(currentCode, allUniqueCurrencies) {
         mutableStateOf(
-            SupportedCurrencies.allCurrencies.find { it.code.equals(currentCode, ignoreCase = true) }
-                ?: SupportedCurrencies.allCurrencies.first()
+            allUniqueCurrencies.find { it.code.equals(currentCode, ignoreCase = true) }
+                ?: allUniqueCurrencies.first()
         )
     }
 
-    val filteredCurrencies = remember(searchQuery) {
-        if (searchQuery.isBlank()) {
-            SupportedCurrencies.allCurrencies
+    val filteredCurrencies = remember(searchQuery, allUniqueCurrencies) {
+        val query = searchQuery.trim()
+        val matched = if (query.isEmpty()) {
+            allUniqueCurrencies
         } else {
-            SupportedCurrencies.allCurrencies.filter {
-                it.code.contains(searchQuery, ignoreCase = true) ||
-                it.name.contains(searchQuery, ignoreCase = true) ||
-                it.nameBn.contains(searchQuery, ignoreCase = true) ||
-                it.symbol.contains(searchQuery, ignoreCase = true)
+            allUniqueCurrencies.filter {
+                it.code.contains(query, ignoreCase = true) ||
+                it.name.contains(query, ignoreCase = true) ||
+                it.nameBn.contains(query, ignoreCase = true) ||
+                it.symbol.contains(query, ignoreCase = true) ||
+                it.symbol.replace(".", "").contains(query.replace(".", ""), ignoreCase = true)
             }
         }
+        matched.distinctBy { it.code.trim().uppercase() }
     }
 
     val listState = viewModel.rememberScreenLazyListState(
@@ -331,13 +338,6 @@ private fun CurrencyRowItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .background(
-                if (isSelected) {
-                    if (isDark) Color(0xFF263354).copy(alpha = 0.45f) else Color(0xFFEFF6FF)
-                } else {
-                    Color.Transparent
-                }
-            )
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

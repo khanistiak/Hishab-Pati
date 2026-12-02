@@ -28,6 +28,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,17 +38,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
@@ -61,8 +69,10 @@ import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.screens.home.resolveAccountCardColor
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.CurrencyFormatter
+import com.example.ui.util.DateFormatter
 import kotlin.math.abs
 
 private val RoyalIndigo = Color(0xFF3B38F5)
@@ -81,10 +91,13 @@ fun UpcomingBillsScreen(
     val accounts by viewModel.accounts.collectAsState(initial = emptyList())
     val debts by viewModel.debts.collectAsState(initial = emptyList())
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val currencySymbol = settings?.currencySymbol?.takeIf { it.isNotBlank() } ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBn = language == AppLanguage.BANGLA
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    val remindersActive = extendedSettings.notificationsEnabled &&
+        (extendedSettings.creditPaymentDueReminderEnabled || extendedSettings.borrowLendingAlertsEnabled)
 
     val screenBg = if (isDark) MaterialTheme.colorScheme.background else LightCanvasBg
     val indigoAccent = if (isDark) RoyalIndigoLight else RoyalIndigo
@@ -99,7 +112,7 @@ fun UpcomingBillsScreen(
     )
 
     // Filter credit cards with bills / dues safely
-    val creditCardBills = remember(accounts, isBn) {
+    val creditCardBills = remember(accounts, language, isBn) {
         runCatching {
             accounts.filter { cc ->
                 !cc.isHidden &&
@@ -108,7 +121,10 @@ fun UpcomingBillsScreen(
             }.map { cc ->
                 val rawOutstanding = if (cc.balance < 0.0) abs(cc.balance) else cc.minPayment
                 val safeOutstanding = if (rawOutstanding.isFinite() && rawOutstanding > 0.0) rawOutstanding else 0.0
-                val dueLabel = cc.paymentDueDate.trim().ifBlank {
+                val rawDue = cc.paymentDueDate.trim()
+                val dueLabel = if (rawDue.isNotBlank()) {
+                    DateFormatter.localizeText(rawDue, language)
+                } else {
                     if (isBn) "পরিশোধযোগ্য" else "Due soon"
                 }
                 Triple(cc, safeOutstanding, dueLabel)
@@ -117,13 +133,13 @@ fun UpcomingBillsScreen(
     }
 
     // Filter active borrowed debts (to pay) safely
-    val borrowedDebts = remember(debts, isBn) {
+    val borrowedDebts = remember(debts, language, isBn) {
         runCatching {
             debts.filter { it.type == DebtType.BORROWED && !it.isSettled && it.amount > 0.0 }
                 .map { debt ->
                     val rawRemaining = runCatching { calculateDebtRemaining(debt) }.getOrDefault(0.0)
                     val safeRemaining = if (rawRemaining.isFinite() && rawRemaining > 0.0) rawRemaining else 0.0
-                    val dueStr = debt.tentativeCloseDateStr.trim().ifBlank { debt.dueDate.trim() }
+                    val dueStr = debt.resolvedDueDateStr(language)
                     val dueLabel = dueStr.ifBlank {
                         if (isBn) "নির্ধারিত তারিখ নেই" else "No due date"
                     }
@@ -362,9 +378,88 @@ fun UpcomingBillsScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (remindersActive) {
+                        RoyalIndigo.copy(alpha = if (isDark) 0.24f else 0.10f)
+                    } else {
+                        if (isDark) Color(0xFF1E293B).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.90f)
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (remindersActive) {
+                            indigoAccent.copy(alpha = if (isDark) 0.36f else 0.22f)
+                        } else {
+                            if (isDark) Color(0x33FFFFFF) else Color(0xFFE2E8F0)
+                        }
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            runCatching { viewModel.openSubScreen(SubScreen.NOTIFICATION_MANAGER) }
+                        }
+                        .testTag("upcoming_bills_reminders_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (remindersActive) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,
+                            contentDescription = if (isBn) "রিমাইন্ডার" else "Reminders",
+                            tint = if (remindersActive) indigoAccent else (if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (isBn) "রিমাইন্ডার" else "Reminders",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (remindersActive) indigoAccent else (if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569))
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun AutoFitSingleLineCurrencyText(
+    text: String,
+    baseFontSize: TextUnit,
+    minFontSize: TextUnit,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign? = null
+) {
+    var currentFontSize by remember(text, baseFontSize) { mutableStateOf(baseFontSize) }
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        textAlign = textAlign,
+        style = style.copy(
+            fontSize = currentFontSize,
+            lineHeight = (currentFontSize.value * 1.18f).sp
+        ),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        onTextLayout = { layoutResult ->
+            if (layoutResult.hasVisualOverflow && currentFontSize.value > minFontSize.value) {
+                val nextSize = (currentFontSize.value - 0.75f).coerceAtLeast(minFontSize.value)
+                if (nextSize < currentFontSize.value) {
+                    currentFontSize = nextSize.sp
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -440,18 +535,17 @@ private fun TotalUpcomingPayableCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Hero Figure
-            Text(
+            // Hero Figure (auto-fits cleanly in Bangla and English without ellipsis)
+            AutoFitSingleLineCurrencyText(
                 text = safeFormatCurrency(grandTotal, currencySymbol, language),
+                baseFontSize = 27.sp,
+                minFontSize = 18.sp,
                 style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = 27.sp,
-                    lineHeight = 32.sp,
                     letterSpacing = (-0.6).sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+                    fontWeight = FontWeight.ExtraBold
                 ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A),
+                modifier = Modifier.fillMaxWidth()
             )
 
             // Subtle proportional split indicator bar
@@ -493,7 +587,7 @@ private fun TotalUpcomingPayableCard(
             // Split Bento Sub-Tiles: Credit Cards & Borrowed Dues
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SummarySplitTile(
                     label = if (isBn) "ক্রেডিট কার্ড" else "Credit Cards",
@@ -534,7 +628,7 @@ private fun SummarySplitTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .padding(horizontal = 10.dp, vertical = 9.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -558,16 +652,16 @@ private fun SummarySplitTile(
                 )
             }
             Spacer(modifier = Modifier.height(3.dp))
-            Text(
+            AutoFitSingleLineCurrencyText(
                 text = amountText,
+                baseFontSize = 15.5.sp,
+                minFontSize = 11.sp,
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.2).sp,
-                    color = accentColor
+                    letterSpacing = (-0.3).sp
                 ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = accentColor,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
@@ -673,6 +767,14 @@ private fun CreditCardBillItemCard(
     modifier: Modifier = Modifier
 ) {
     val hasActiveBalance = amount > 0.0
+    val cardAccentColor = remember(account.id, account.name, account.colorHex, isDark) {
+        val rawColor = resolveAccountCardColor(account)
+        if (isDark && rawColor.luminance() < 0.08f) {
+            lerp(rawColor, Color.White, 0.35f)
+        } else {
+            rawColor
+        }
+    }
 
     TranslucentCard(
         modifier = modifier.testTag("upcoming_cc_card_${account.id}"),
@@ -688,9 +790,9 @@ private fun CreditCardBillItemCard(
         ) {
             RoyalIndigoFrostedIconBadge(
                 icon = Icons.Default.CreditCard,
-                isActive = hasActiveBalance,
+                isActive = true,
                 isDark = isDark,
-                indigoAccent = indigoAccent
+                indigoAccent = cardAccentColor
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -715,7 +817,7 @@ private fun CreditCardBillItemCard(
                 DueDateChip(
                     label = if (isBn) "বিল তারিখ: $dueText" else "Due: $dueText",
                     highlighted = hasActiveBalance,
-                    accentColor = indigoAccent,
+                    accentColor = cardAccentColor,
                     isDark = isDark
                 )
             }
@@ -726,18 +828,18 @@ private fun CreditCardBillItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
+                AutoFitSingleLineCurrencyText(
                     text = safeFormatCurrency(amount, currencySymbol, language),
+                    baseFontSize = 15.5.sp,
+                    minFontSize = 11.5.sp,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.5.sp,
-                        fontWeight = if (hasActiveBalance) FontWeight.Bold else FontWeight.SemiBold,
-                        color = when {
-                            hasActiveBalance -> indigoAccent
-                            isDark -> Color(0xFF64748B)
-                            else -> Color(0xFF94A3B8)
-                        }
+                        fontWeight = if (hasActiveBalance) FontWeight.Bold else FontWeight.SemiBold
                     ),
-                    maxLines = 1
+                    color = when {
+                        hasActiveBalance -> indigoAccent
+                        isDark -> Color(0xFF64748B)
+                        else -> Color(0xFF94A3B8)
+                    }
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
@@ -819,18 +921,19 @@ private fun BorrowedDueItemCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(
+                    AutoFitSingleLineCurrencyText(
                         text = safeFormatCurrency(remaining, currencySymbol, language),
+                        baseFontSize = 15.5.sp,
+                        minFontSize = 11.5.sp,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 15.5.sp,
-                            fontWeight = if (hasActiveBalance) FontWeight.Bold else FontWeight.SemiBold,
-                            color = when {
-                                hasActiveBalance -> borrowedAccent
-                                isDark -> Color(0xFF64748B)
-                                else -> Color(0xFF94A3B8)
-                            }
+                            fontWeight = if (hasActiveBalance) FontWeight.Bold else FontWeight.SemiBold
                         ),
-                        maxLines = 1
+                        color = when {
+                            hasActiveBalance -> borrowedAccent
+                            isDark -> Color(0xFF64748B)
+                            else -> Color(0xFF94A3B8)
+                        },
+                        textAlign = TextAlign.End
                     )
                     Text(
                         text = if (isBn) "পরিশোধযোগ্য" else "Payable",
@@ -864,22 +967,22 @@ private fun RoyalIndigoFrostedIconBadge(
     val badgeBrush = if (isActive) {
         Brush.linearGradient(
             colors = listOf(
-                RoyalIndigo.copy(alpha = if (isDark) 0.30f else 0.14f),
-                RoyalIndigoLight.copy(alpha = if (isDark) 0.16f else 0.07f)
+                indigoAccent.copy(alpha = if (isDark) 0.28f else 0.16f),
+                indigoAccent.copy(alpha = if (isDark) 0.14f else 0.08f)
             )
         )
     } else {
         Brush.linearGradient(
             colors = listOf(
-                RoyalIndigo.copy(alpha = if (isDark) 0.14f else 0.06f),
-                RoyalIndigo.copy(alpha = if (isDark) 0.08f else 0.03f)
+                indigoAccent.copy(alpha = if (isDark) 0.14f else 0.07f),
+                indigoAccent.copy(alpha = if (isDark) 0.08f else 0.04f)
             )
         )
     }
     val borderColor = if (isActive) {
-        indigoAccent.copy(alpha = if (isDark) 0.36f else 0.24f)
+        indigoAccent.copy(alpha = if (isDark) 0.38f else 0.26f)
     } else {
-        indigoAccent.copy(alpha = if (isDark) 0.16f else 0.10f)
+        indigoAccent.copy(alpha = if (isDark) 0.18f else 0.12f)
     }
 
     Box(
@@ -893,7 +996,7 @@ private fun RoyalIndigoFrostedIconBadge(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (isActive) indigoAccent else indigoAccent.copy(alpha = 0.55f),
+            tint = if (isActive) indigoAccent else indigoAccent.copy(alpha = 0.65f),
             modifier = Modifier.size(20.dp)
         )
     }

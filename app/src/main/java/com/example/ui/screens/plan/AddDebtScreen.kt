@@ -107,17 +107,18 @@ fun AddDebtScreen(
     val settings by viewModel.settings.collectAsState()
     val currencySymbol = settings?.currencySymbol ?: "৳"
 
-    var debtType by remember { mutableStateOf(debtToEdit?.type ?: initialType) }
-    var personName by remember { mutableStateOf(debtToEdit?.personName ?: "") }
-    var reason by remember { mutableStateOf(debtToEdit?.reason ?: "") }
-    var initialAmountStr by remember {
+    val editKey = debtToEdit?.id ?: "new"
+    var debtType by remember(editKey) { mutableStateOf(debtToEdit?.type ?: initialType) }
+    var personName by remember(editKey) { mutableStateOf(debtToEdit?.personName ?: "") }
+    var reason by remember(editKey) { mutableStateOf(debtToEdit?.reason ?: "") }
+    var initialAmountStr by remember(editKey) {
         mutableStateOf(if (debtToEdit != null) debtToEdit!!.totalAmount.toString() else "")
     }
-    var notes by remember { mutableStateOf(debtToEdit?.notes ?: "") }
-    var bindToWallet by remember { mutableStateOf(debtToEdit?.bindToWallet ?: false) }
+    var notes by remember(editKey) { mutableStateOf(debtToEdit?.notes ?: "") }
+    var bindToWallet by remember(editKey) { mutableStateOf(debtToEdit?.bindToWallet ?: false) }
 
     // Selected wallet ID
-    var selectedWalletId by remember {
+    var selectedWalletId by remember(editKey) {
         val initialWallet = debtToEdit?.accountId?.takeIf { it.isNotBlank() }
             ?: accounts.firstOrNull()?.id
             ?: ""
@@ -132,14 +133,32 @@ fun AddDebtScreen(
         Color(0xFFF97316) to "#F97316",
         Color(0xFFF59E0B) to "#F59E0B"
     )
-    var selectedColorIndex by remember {
+    var selectedColorIndex by remember(editKey) {
         val idx = colorOptions.indexOfFirst { it.second.equals(debtToEdit?.colorHex, ignoreCase = true) }
         mutableIntStateOf(if (idx >= 0) idx else 0)
     }
 
     val dateFormatter = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
-    var createdDateMillis by remember { mutableStateOf(debtToEdit?.createdAt ?: System.currentTimeMillis()) }
-    var tentativeCloseMillis by remember { mutableStateOf(debtToEdit?.tentativeCloseDate) }
+    var createdDateMillis by remember(editKey) {
+        val initialCreated = debtToEdit?.createdAt?.takeIf { it > 0L }
+            ?: debtToEdit?.createdDateStr?.let { DebtEntity.parseFlexibleDebtDateMillis(it) }
+            ?: System.currentTimeMillis()
+        mutableStateOf(initialCreated)
+    }
+    var tentativeCloseMillis by remember(editKey) {
+        mutableStateOf(debtToEdit?.resolvedDueDateMillis())
+    }
+
+    fun startOfDayMillis(millis: Long): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = millis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
 
     fun calculateClosing(startMillis: Long, preset: DebtDurationPreset): Long {
         val cal = Calendar.getInstance().apply {
@@ -151,13 +170,13 @@ fun AddDebtScreen(
     }
 
     // Determine initial active preset if tentativeCloseDate matches
-    var activePreset by remember {
-        val initialPreset: DebtDurationPreset? = if (debtToEdit?.tentativeCloseDate != null) {
-            val close = debtToEdit!!.tentativeCloseDate!!
-            val start = debtToEdit!!.createdAt
+    var activePreset by remember(editKey) {
+        val resolvedClose = debtToEdit?.resolvedDueDateMillis()
+        val initialPreset: DebtDurationPreset? = if (resolvedClose != null) {
+            val start = debtToEdit?.createdAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
             val matching = DebtDurationPreset.entries.filter { it != DebtDurationPreset.CUSTOM }.find {
                 val expected = calculateClosing(start, it)
-                kotlin.math.abs(expected - close) <= 86400000L * 2
+                kotlin.math.abs(expected - resolvedClose) <= 86400000L * 2
             }
             matching ?: DebtDurationPreset.CUSTOM
         } else null
@@ -167,15 +186,13 @@ fun AddDebtScreen(
     var showCreatedDatePicker by remember { mutableStateOf(false) }
     var showTentativeDatePicker by remember { mutableStateOf(false) }
 
-    val createdDateState = rememberDatePickerState(initialSelectedDateMillis = createdDateMillis)
-    val tentativeDateState = rememberDatePickerState(initialSelectedDateMillis = tentativeCloseMillis ?: createdDateMillis)
-
     val isPayable = debtType == DebtType.BORROWED
     val activeColor = colorOptions[selectedColorIndex].first
     val activeColorHex = colorOptions[selectedColorIndex].second
 
     // Start Date Picker
     if (showCreatedDatePicker) {
+        val createdDateState = rememberDatePickerState(initialSelectedDateMillis = createdDateMillis)
         DatePickerDialog(
             onDismissRequest = { showCreatedDatePicker = false },
             confirmButton = {
@@ -187,7 +204,10 @@ fun AddDebtScreen(
                             activePreset?.let { p ->
                                 if (p != DebtDurationPreset.CUSTOM) {
                                     tentativeCloseMillis = calculateClosing(newStart, p)
-                                } else if (tentativeCloseMillis != null && tentativeCloseMillis!! < newStart) {
+                                } else if (
+                                    tentativeCloseMillis != null &&
+                                    startOfDayMillis(tentativeCloseMillis!!) < startOfDayMillis(newStart)
+                                ) {
                                     tentativeCloseMillis = newStart
                                 }
                             }
@@ -208,16 +228,22 @@ fun AddDebtScreen(
         }
     }
 
-    // Custom Date Picker for Closing Date
+    // Custom Date Picker for Closing / Due Date
     if (showTentativeDatePicker) {
+        val tentativeDateState = rememberDatePickerState(
+            initialSelectedDateMillis = tentativeCloseMillis ?: createdDateMillis
+        )
         DatePickerDialog(
             onDismissRequest = { showTentativeDatePicker = false },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val chosen = tentativeDateState.selectedDateMillis ?: createdDateMillis
-                        // Validation: closing date cannot be earlier than start date
-                        tentativeCloseMillis = if (chosen < createdDateMillis) createdDateMillis else chosen
+                        val chosen = tentativeDateState.selectedDateMillis ?: (tentativeCloseMillis ?: createdDateMillis)
+                        tentativeCloseMillis = if (startOfDayMillis(chosen) < startOfDayMillis(createdDateMillis)) {
+                            createdDateMillis
+                        } else {
+                            chosen
+                        }
                         activePreset = DebtDurationPreset.CUSTOM
                         showTentativeDatePicker = false
                     }
@@ -303,6 +329,7 @@ fun AddDebtScreen(
                                     isSettled = amt > 0.0 && newRemaining <= 0.001,
                                     type = debtType,
                                     reason = reason,
+                                    dueDate = tentativeStr,
                                     colorHex = activeColorHex,
                                     createdAt = createdDateMillis,
                                     createdDateStr = createdStr,
@@ -323,6 +350,7 @@ fun AddDebtScreen(
                                     paidAmount = 0.0,
                                     type = debtType,
                                     reason = reason,
+                                    dueDate = tentativeStr,
                                     colorHex = activeColorHex,
                                     createdAt = createdDateMillis,
                                     createdDateStr = createdStr,
@@ -517,16 +545,22 @@ fun AddDebtScreen(
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Start Date & Closing Date Summary
+                        // Start Date & Due / Closing Date Summary (independently tappable)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { showCreatedDatePicker = true }
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showCreatedDatePicker = true }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .testTag("debt_start_date_selector"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.CalendarMonth,
                                     contentDescription = null,
@@ -548,22 +582,27 @@ fun AddDebtScreen(
                                 }
                             }
 
-                            tentativeCloseMillis?.let { closeDate ->
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "Tentative Close",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                        )
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showTentativeDatePicker = true }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .testTag("debt_due_date_selector"),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Text(
+                                    text = "Due / Target Date",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                                     )
-                                    Text(
-                                        text = dateFormatter.format(Date(closeDate)),
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                )
+                                Text(
+                                    text = tentativeCloseMillis?.let { dateFormatter.format(Date(it)) } ?: "Set Date",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
-                                }
+                                )
                             }
                         }
 

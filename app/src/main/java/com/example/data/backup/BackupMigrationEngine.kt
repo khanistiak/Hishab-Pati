@@ -1680,27 +1680,40 @@ object BackupMigrationEngine {
             val isSettled = d.optBoolean("isSettled", d.optBoolean("settled", amount <= 0.0 && totalAmount > 0.0))
             val tags = extractTagsString(d)
 
+            val rawDueDateStr = d.optString("dueDate", "").trim()
+            val rawTentativeStr = d.optString("tentativeCloseDateStr", "").trim()
+            val parsedTentativeMillis = parseOptionalTimestampMillis(
+                d,
+                listOf("tentativeCloseDate", "tentativeCloseDateStr", "dueDate")
+            )
+            val rawDebtEntity = DebtEntity(
+                id = id,
+                personName = personName,
+                amount = amount,
+                totalAmount = totalAmount,
+                paidAmount = paidAmount,
+                type = debtType,
+                dueDate = rawDueDateStr.ifBlank { rawTentativeStr },
+                notes = d.optString("notes", d.optString("description", "")),
+                isSettled = isSettled,
+                accountId = resolvedAcc,
+                createdAt = parseOptionalTimestampMillis(d, listOf("createdAt", "createdDateStr", "date")) ?: System.currentTimeMillis(),
+                createdDateStr = d.optString("createdDateStr", ""),
+                reason = d.optString("reason", d.optString("notes", "")),
+                colorHex = normalizeColorHex(d.optString("colorHex", "#4F46E5"), "#4F46E5"),
+                tentativeCloseDate = parsedTentativeMillis,
+                tentativeCloseDateStr = rawTentativeStr.ifBlank { rawDueDateStr },
+                tags = tags,
+                includeInBalance = d.optBoolean("includeInBalance", true),
+                bindToWallet = d.optBoolean("bindToWallet", false)
+            )
+            val resolvedDueMillis = rawDebtEntity.resolvedDueDateMillis()
+            val resolvedDueStr = rawDebtEntity.resolvedDueDateStr(com.example.data.model.AppLanguage.ENGLISH)
             tempDebts.add(
-                DebtEntity(
-                    id = id,
-                    personName = personName,
-                    amount = amount,
-                    totalAmount = totalAmount,
-                    paidAmount = paidAmount,
-                    type = debtType,
-                    dueDate = d.optString("dueDate", ""),
-                    notes = d.optString("notes", d.optString("description", "")),
-                    isSettled = isSettled,
-                    accountId = resolvedAcc,
-                    createdAt = parseOptionalTimestampMillis(d, listOf("createdAt", "createdDateStr", "date")) ?: System.currentTimeMillis(),
-                    createdDateStr = d.optString("createdDateStr", ""),
-                    reason = d.optString("reason", d.optString("notes", "")),
-                    colorHex = normalizeColorHex(d.optString("colorHex", "#4F46E5"), "#4F46E5"),
-                    tentativeCloseDate = parseOptionalTimestampMillis(d, listOf("tentativeCloseDate", "tentativeCloseDateStr")),
-                    tentativeCloseDateStr = d.optString("tentativeCloseDateStr", ""),
-                    tags = tags,
-                    includeInBalance = d.optBoolean("includeInBalance", true),
-                    bindToWallet = d.optBoolean("bindToWallet", false)
+                rawDebtEntity.copy(
+                    dueDate = resolvedDueStr,
+                    tentativeCloseDate = resolvedDueMillis,
+                    tentativeCloseDateStr = resolvedDueStr
                 )
             )
         }
