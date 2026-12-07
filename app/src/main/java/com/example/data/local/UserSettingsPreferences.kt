@@ -382,9 +382,11 @@ object UserSettingsPreferences {
     private const val KEY_LAST_UPDATE_CHECK_MS = "lastUpdateCheckTimestamp"
     private const val KEY_SKIPPED_UPDATE_VERSION = "skippedUpdateVersion"
     private const val KEY_LAST_UPDATE_POPUP_MS = "lastUpdatePopupTimestamp"
+    private const val KEY_LAST_UPDATE_POPUP_VERSION = "lastUpdatePopupVersion"
     private const val KEY_LAST_NOTIFIED_UPDATE_VERSION = "lastNotifiedUpdateVersion"
     private const val KEY_CACHED_AVAILABLE_UPDATE_JSON = "cachedAvailableUpdateJson"
-    const val UPDATE_CHECK_THROTTLE_MS = 12L * 60L * 60L * 1000L
+    private const val KEY_LAST_SEEN_WHATS_NEW_VERSION = "lastSeenWhatsNewVersion"
+    const val UPDATE_CHECK_THROTTLE_MS = 60L * 1000L
     const val DAILY_UPDATE_POPUP_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
     fun getLastUpdateCheckTimestamp(context: Context): Long {
@@ -413,6 +415,20 @@ object UserSettingsPreferences {
         }.apply()
     }
 
+    fun isVersionSkipped(context: Context, candidateVersionOrTag: String): Boolean {
+        val skipped = getSkippedUpdateVersion(context) ?: return false
+        val normalizedSkipped = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(skipped)
+        val normalizedCandidate = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(candidateVersionOrTag)
+        if (normalizedCandidate.isNotBlank() && normalizedSkipped.isNotBlank()) {
+            // If the candidate release is strictly newer than the skipped version, never block it
+            if (com.example.data.update.GitHubUpdateManager.isNewerVersion(normalizedCandidate, normalizedSkipped)) {
+                return false
+            }
+            return normalizedSkipped == normalizedCandidate
+        }
+        return skipped.equals(candidateVersionOrTag.trim(), ignoreCase = true)
+    }
+
     fun shouldRunAutoUpdateCheck(
         context: Context,
         nowMillis: Long = System.currentTimeMillis(),
@@ -420,6 +436,7 @@ object UserSettingsPreferences {
     ): Boolean {
         val lastChecked = getLastUpdateCheckTimestamp(context)
         if (lastChecked <= 0L) return true
+        if (nowMillis < lastChecked) return true
         return (nowMillis - lastChecked) >= throttleMs
     }
 
@@ -428,18 +445,47 @@ object UserSettingsPreferences {
         return prefs.getLong(KEY_LAST_UPDATE_POPUP_MS, 0L)
     }
 
-    fun setLastUpdatePopupTimestamp(context: Context, timestampMillis: Long) {
+    fun setLastUpdatePopupTimestamp(context: Context, timestampMillis: Long, version: String? = null) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putLong(KEY_LAST_UPDATE_POPUP_MS, timestampMillis).apply()
+        prefs.edit().apply {
+            putLong(KEY_LAST_UPDATE_POPUP_MS, timestampMillis)
+            if (version != null) {
+                val normalized = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(version)
+                    .ifBlank { version.trim() }
+                if (normalized.isBlank()) {
+                    remove(KEY_LAST_UPDATE_POPUP_VERSION)
+                } else {
+                    putString(KEY_LAST_UPDATE_POPUP_VERSION, normalized)
+                }
+            }
+        }.apply()
+    }
+
+    fun getLastUpdatePopupVersion(context: Context): String? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_LAST_UPDATE_POPUP_VERSION, null)?.takeIf { it.isNotBlank() }
     }
 
     fun shouldShowDailyUpdatePopup(
         context: Context,
         nowMillis: Long = System.currentTimeMillis(),
-        intervalMs: Long = DAILY_UPDATE_POPUP_INTERVAL_MS
+        intervalMs: Long = DAILY_UPDATE_POPUP_INTERVAL_MS,
+        candidateVersion: String? = null
     ): Boolean {
+        if (!candidateVersion.isNullOrBlank()) {
+            val normalizedCandidate = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(candidateVersion)
+                .ifBlank { candidateVersion.trim() }
+            val lastPopupVersion = getLastUpdatePopupVersion(context)
+            if (lastPopupVersion.isNullOrBlank() ||
+                (!lastPopupVersion.equals(normalizedCandidate, ignoreCase = true) &&
+                    com.example.data.update.GitHubUpdateManager.isNewerVersion(normalizedCandidate, lastPopupVersion))
+            ) {
+                return true
+            }
+        }
         val lastPopup = getLastUpdatePopupTimestamp(context)
         if (lastPopup <= 0L) return true
+        if (nowMillis < lastPopup) return true
         return (nowMillis - lastPopup) >= intervalMs
     }
 
@@ -483,6 +529,45 @@ object UserSettingsPreferences {
     fun clearCachedAvailableUpdate(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().remove(KEY_CACHED_AVAILABLE_UPDATE_JSON).apply()
+    }
+
+    fun getLastSeenWhatsNewVersion(context: Context): String? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_LAST_SEEN_WHATS_NEW_VERSION, null)?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    fun setLastSeenWhatsNewVersion(context: Context, version: String) {
+        val normalized = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(version)
+            .ifBlank { version.trim() }
+        if (normalized.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_LAST_SEEN_WHATS_NEW_VERSION, normalized).apply()
+    }
+
+    /**
+     * Compares [currentVersion] against the previously seen version in SharedPreferences.
+     * - Fresh install (no prior stored version): records [currentVersion] silently and returns false.
+     * - Same version: returns false.
+     * - Updated to a different version: returns true so the one-time launch What's New dialog is shown
+     *   (caller persists [currentVersion] via [setLastSeenWhatsNewVersion] upon dismissal).
+     */
+    fun evaluateLaunchWhatsNewStatus(
+        context: Context,
+        currentVersion: String = com.example.BuildConfig.VERSION_NAME
+    ): Boolean {
+        val normalizedCurrent = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(currentVersion)
+            .ifBlank { currentVersion.trim() }
+        if (normalizedCurrent.isBlank()) return false
+
+        val stored = getLastSeenWhatsNewVersion(context)
+        if (stored == null) {
+            setLastSeenWhatsNewVersion(context, normalizedCurrent)
+            return false
+        }
+
+        val normalizedStored = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(stored)
+            .ifBlank { stored.trim() }
+        return !normalizedStored.equals(normalizedCurrent, ignoreCase = true)
     }
 
     private const val HOME_CUSTOMIZATION_PREFS_NAME = "hishab_pati_home_customization"
@@ -826,6 +911,68 @@ object UserSettingsPreferences {
             array.put(obj)
         }
         prefs.edit().putString(KEY_SAVINGS_GOAL_CONTRIBUTIONS, array.toString()).apply()
+    }
+
+    private const val KEY_RECURRING_COMMITMENT_RULES = "recurring_commitment_rules_json"
+
+    fun loadRecurringRules(context: Context): List<com.example.ui.screens.plan.RecurringCommitmentRule> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_RECURRING_COMMITMENT_RULES, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val array = org.json.JSONArray(raw)
+            val result = mutableListOf<com.example.ui.screens.plan.RecurringCommitmentRule>()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").trim()
+                val title = obj.optString("title", "").trim()
+                val amount = obj.optDouble("amount", 0.0)
+                if (id.isNotEmpty() && title.isNotEmpty() && amount > 0.0) {
+                    val type = runCatching {
+                        com.example.data.model.TransactionType.valueOf(obj.optString("type", "EXPENSE"))
+                    }.getOrDefault(com.example.data.model.TransactionType.EXPENSE)
+                    result.add(
+                        com.example.ui.screens.plan.RecurringCommitmentRule(
+                            id = id,
+                            title = title,
+                            amount = amount,
+                            type = type,
+                            category = obj.optString("category", "Rent & Utilities"),
+                            subcategory = obj.optString("subcategory", ""),
+                            accountId = obj.optString("accountId", ""),
+                            dayOfMonth = obj.optInt("dayOfMonth", 1).coerceIn(1, 31),
+                            notes = obj.optString("notes", "")
+                        )
+                    )
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveRecurringRules(
+        context: Context,
+        rules: List<com.example.ui.screens.plan.RecurringCommitmentRule>
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val array = org.json.JSONArray()
+        rules.forEach { rule ->
+            val obj = org.json.JSONObject().apply {
+                put("id", rule.id)
+                put("title", rule.title)
+                put("amount", rule.amount)
+                put("type", rule.type.name)
+                put("category", rule.category)
+                put("subcategory", rule.subcategory)
+                put("accountId", rule.accountId)
+                put("dayOfMonth", rule.dayOfMonth)
+                put("notes", rule.notes)
+            }
+            array.put(obj)
+        }
+        prefs.edit().putString(KEY_RECURRING_COMMITMENT_RULES, array.toString()).apply()
     }
 }
 

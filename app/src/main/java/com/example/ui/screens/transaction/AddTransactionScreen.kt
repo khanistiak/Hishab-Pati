@@ -848,7 +848,7 @@ fun AddTransactionScreen(
             scrollState = scrollState,
             defaultHeaderHeight = 56.dp,
             extraTopGap = 4.dp,
-            bottomNavClearance = 24.dp,
+            bottomNavClearance = 96.dp,
             isActive = isBackdropActive
         )
         val headerPillBg = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.72f else 0.78f)
@@ -1429,8 +1429,8 @@ fun AddTransactionScreen(
                     TransactionType.TRANSFER -> TransferBlue
                     else -> MaterialTheme.colorScheme.primary
                 }
-                val indigoAccent = Color(0xFF4F46E5)
-                val violetAccent = Color(0xFF7C3AED)
+                val primaryBadgeAccent = MaterialTheme.colorScheme.primary
+                val secondaryBadgeAccent = MaterialTheme.colorScheme.secondary
 
                 // 6. Transaction Name (Elevated Tactile Bento Input)
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -1452,9 +1452,9 @@ fun AddTransactionScreen(
                         },
                         placeholder = AppStrings.t("enter_transaction_name", language),
                         leadingIcon = Icons.Rounded.EditNote,
-                        iconTint = if (isDarkTheme) Color(0xFFA5B4FC) else indigoAccent,
-                        badgeBackgroundColor = indigoAccent.copy(alpha = if (isDarkTheme) 0.22f else 0.11f),
-                        badgeBorderColor = indigoAccent.copy(alpha = if (isDarkTheme) 0.32f else 0.20f),
+                        iconTint = if (isDarkTheme) androidx.compose.ui.graphics.lerp(primaryBadgeAccent, Color.White, 0.28f) else primaryBadgeAccent,
+                        badgeBackgroundColor = primaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.22f else 0.11f),
+                        badgeBorderColor = primaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.32f else 0.20f),
                         activeAccentColor = activeTypeAccent,
                         interactionSource = titleInteractionSource,
                         singleLine = true,
@@ -1488,9 +1488,9 @@ fun AddTransactionScreen(
                     },
                     placeholder = AppStrings.t("note_optional", language),
                     leadingIcon = Icons.Rounded.Notes,
-                    iconTint = if (isDarkTheme) Color(0xFFC4B5FD) else violetAccent,
-                    badgeBackgroundColor = violetAccent.copy(alpha = if (isDarkTheme) 0.20f else 0.10f),
-                    badgeBorderColor = violetAccent.copy(alpha = if (isDarkTheme) 0.30f else 0.18f),
+                    iconTint = if (isDarkTheme) androidx.compose.ui.graphics.lerp(secondaryBadgeAccent, Color.White, 0.28f) else secondaryBadgeAccent,
+                    badgeBackgroundColor = secondaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.20f else 0.10f),
+                    badgeBorderColor = secondaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.30f else 0.18f),
                     activeAccentColor = activeTypeAccent,
                     interactionSource = notesInteractionSource,
                     singleLine = false,
@@ -1519,90 +1519,104 @@ fun AddTransactionScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // 9. Save Button
-                val finalAmountToSave = if (liveEvaluatedAmount > 0) liveEvaluatedAmount else CalculatorEvaluator.evaluate(expression)
-                val isDebtLinked = !linkedDebtId.isNullOrBlank()
-                val isValidAccountSelection = if (selectedType == TransactionType.TRANSFER) {
-                    selectedAccountId.isNotBlank() && selectedToAccountId.isNotBlank() && selectedAccountId != selectedToAccountId
-                } else {
-                    selectedAccountId.isNotBlank() || isDebtLinked
-                }
-                val saveButtonEnabled = finalAmountToSave > 0 && isValidAccountSelection
-
-                Button(
-                    onClick = {
-                        if (isExiting) return@Button
-                        isExiting = true
-                        isCalculatorVisible = false
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                        val effectiveSubcategoryToSave = if (
-                            selectedType == TransactionType.TRANSFER || !extendedSettings.enableSubcategories
-                        ) {
-                            ""
-                        } else {
-                            selectedSubcategoryName
-                        }
-                        val cleanTitle = title.ifBlank {
-                            if (selectedType == TransactionType.TRANSFER) "Transfer to ${selectedToAccount?.name ?: "Account"}"
-                            else "$selectedCategoryName ${if (effectiveSubcategoryToSave.isNotBlank()) "($effectiveSubcategoryToSave)" else ""}".trim()
-                        }
-                        viewModel.saveTransaction(
-                            id = txToEdit?.id,
-                            type = selectedType,
-                            amount = finalAmountToSave,
-                            title = cleanTitle,
-                            category = if (selectedType == TransactionType.TRANSFER) "Transfer" else selectedCategoryName,
-                            subcategory = effectiveSubcategoryToSave,
-                            accountId = selectedAccountId,
-                            toAccountId = if (selectedType == TransactionType.TRANSFER) selectedToAccountId else null,
-                            timestamp = selectedDateTimestamp,
-                            notes = notes,
-                            debtId = linkedDebtId,
-                            excludeFromBudgets = if (selectedType == TransactionType.EXPENSE) excludeFromBudgets else false,
-                            assignedBudgetIds = if (selectedType == TransactionType.EXPENSE && !excludeFromBudgets) assignedBudgetIds else emptySet()
-                        )
-                        viewModel.clearTransactionDraft()
-                        onBack()
-                    },
-                    enabled = saveButtonEnabled,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = when (selectedType) {
-                            TransactionType.EXPENSE -> Color(0xFF6366F1)
-                            TransactionType.INCOME -> Color(0xFF10B981)
-                            TransactionType.TRANSFER -> Color(0xFF3B82F6)
-                            else -> MaterialTheme.colorScheme.primary
-                        }
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("save_transaction_button")
-                ) {
-                    val saveButtonText = if (txToEdit != null) {
-                        if (isBn) "লেনদেন আপডেট করুন" else "Update transaction"
-                    } else {
-                        when (selectedType) {
-                            TransactionType.EXPENSE -> if (isBn) "ব্যয় সংরক্ষণ করুন" else "Save expense"
-                            TransactionType.INCOME -> if (isBn) "আয় সংরক্ষণ করুন" else "Save income"
-                            TransactionType.TRANSFER -> if (isBn) "স্থানান্তর সম্পন্ন করুন" else "Save transfer"
-                            else -> if (isBn) "সংরক্ষণ করুন" else "Save transaction"
-                        }
-                    }
-                    Text(
-                        text = saveButtonText,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 16.sp
-                        )
-                    )
-                }
-
                 Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            // 9. Fixed Save Pill Button (No Surrounding Box, Border, or Bottom Bar Container)
+            val finalAmountToSave = if (liveEvaluatedAmount > 0) liveEvaluatedAmount else CalculatorEvaluator.evaluate(expression)
+            val isDebtLinked = !linkedDebtId.isNullOrBlank()
+            val isValidAccountSelection = if (selectedType == TransactionType.TRANSFER) {
+                selectedAccountId.isNotBlank() && selectedToAccountId.isNotBlank() && selectedAccountId != selectedToAccountId
+            } else {
+                selectedAccountId.isNotBlank() || isDebtLinked
+            }
+            val saveButtonEnabled = finalAmountToSave > 0 && isValidAccountSelection
+            val activeSaveColor = when (selectedType) {
+                TransactionType.EXPENSE -> MaterialTheme.colorScheme.primary
+                TransactionType.INCOME -> Color(0xFF10B981)
+                TransactionType.TRANSFER -> Color(0xFF3B82F6)
+                else -> MaterialTheme.colorScheme.primary
+            }
+            val disabledSaveContainerColor = if (isDark) Color(0xFF282D3E) else Color(0xFFE2E6EF)
+            val disabledSaveContentColor = if (isDark) Color.White.copy(alpha = 0.45f) else Color(0xFF64748B)
+
+            Button(
+                onClick = {
+                    if (isExiting) return@Button
+                    isExiting = true
+                    isCalculatorVisible = false
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    val effectiveSubcategoryToSave = if (
+                        selectedType == TransactionType.TRANSFER || !extendedSettings.enableSubcategories
+                    ) {
+                        ""
+                    } else {
+                        selectedSubcategoryName
+                    }
+                    val cleanTitle = title.ifBlank {
+                        if (selectedType == TransactionType.TRANSFER) "Transfer to ${selectedToAccount?.name ?: "Account"}"
+                        else "$selectedCategoryName ${if (effectiveSubcategoryToSave.isNotBlank()) "($effectiveSubcategoryToSave)" else ""}".trim()
+                    }
+                    viewModel.saveTransaction(
+                        id = txToEdit?.id,
+                        type = selectedType,
+                        amount = finalAmountToSave,
+                        title = cleanTitle,
+                        category = if (selectedType == TransactionType.TRANSFER) "Transfer" else selectedCategoryName,
+                        subcategory = effectiveSubcategoryToSave,
+                        accountId = selectedAccountId,
+                        toAccountId = if (selectedType == TransactionType.TRANSFER) selectedToAccountId else null,
+                        timestamp = selectedDateTimestamp,
+                        notes = notes,
+                        debtId = linkedDebtId,
+                        excludeFromBudgets = if (selectedType == TransactionType.EXPENSE) excludeFromBudgets else false,
+                        assignedBudgetIds = if (selectedType == TransactionType.EXPENSE && !excludeFromBudgets) assignedBudgetIds else emptySet()
+                    )
+                    viewModel.clearTransactionDraft()
+                    onBack()
+                },
+                enabled = saveButtonEnabled,
+                shape = RoundedCornerShape(26.dp),
+                elevation = ButtonDefaults.buttonElevation(
+                    defaultElevation = 6.dp,
+                    pressedElevation = 2.dp,
+                    disabledElevation = 0.dp
+                ),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = activeSaveColor,
+                    contentColor = Color.White,
+                    disabledContainerColor = disabledSaveContainerColor,
+                    disabledContentColor = disabledSaveContentColor
+                ),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(3f)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("save_transaction_button")
+            ) {
+                val saveButtonText = if (txToEdit != null) {
+                    if (isBn) "লেনদেন আপডেট করুন" else "Update transaction"
+                } else {
+                    when (selectedType) {
+                        TransactionType.EXPENSE -> if (isBn) "ব্যয় সংরক্ষণ করুন" else "Save expense"
+                        TransactionType.INCOME -> if (isBn) "আয় সংরক্ষণ করুন" else "Save income"
+                        TransactionType.TRANSFER -> if (isBn) "স্থানান্তর সম্পন্ন করুন" else "Save transfer"
+                        else -> if (isBn) "সংরক্ষণ করুন" else "Save transaction"
+                    }
+                }
+                Text(
+                    text = saveButtonText,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = if (saveButtonEnabled) Color.White else disabledSaveContentColor,
+                        fontSize = 16.sp
+                    )
+                )
             }
 
             // 1. Pinned Top Header Row: Seamless Transparent at rest, Soft Feathered Frosted Glass on scroll

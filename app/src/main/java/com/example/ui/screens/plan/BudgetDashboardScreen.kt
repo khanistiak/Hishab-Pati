@@ -414,6 +414,15 @@ fun BudgetDashboardScreen(
         unbudgetedModels.filter { it.spent <= 0.001 }
     }
 
+    val isRoyalIndigoTheme = com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.ROYAL_INDIGO ||
+        com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.INDIGO_NIGHT
+    val themePrimary = if (isRoyalIndigoTheme) BudgetRoyalIndigo else MaterialTheme.colorScheme.primary
+    val themeSecondary = if (isRoyalIndigoTheme) BudgetElectricViolet else MaterialTheme.colorScheme.secondary
+    val themePrimaryDarkText = if (isRoyalIndigoTheme) {
+        Color(0xFFC7D2FE)
+    } else {
+        androidx.compose.ui.graphics.lerp(themePrimary, Color.White, 0.38f)
+    }
     val cardColor = BentoCardDefaults.containerColor(isDark)
     val cardBorderColor = BentoCardDefaults.borderColor(isDark)
     val listState = viewModel.rememberScreenLazyListState(
@@ -524,7 +533,7 @@ fun BudgetDashboardScreen(
                     TranslucentCard(
                         cornerRadius = 999.dp,
                         border = if (isCurrentCalendarMonth) {
-                            BorderStroke(1.dp, BudgetRoyalIndigo.copy(alpha = 0.45f))
+                            BorderStroke(1.dp, themePrimary.copy(alpha = 0.45f))
                         } else {
                             null
                         },
@@ -538,7 +547,7 @@ fun BudgetDashboardScreen(
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(
                                     if (isCurrentCalendarMonth) {
-                                        BudgetRoyalIndigo.copy(alpha = if (isDark) 0.24f else 0.12f)
+                                        themePrimary.copy(alpha = if (isDark) 0.24f else 0.12f)
                                     } else {
                                         Color.Transparent
                                     }
@@ -555,7 +564,7 @@ fun BudgetDashboardScreen(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 color = if (isCurrentCalendarMonth) {
-                                    if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo
+                                    if (isDark) themePrimaryDarkText else themePrimary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 }
@@ -659,8 +668,8 @@ fun BudgetDashboardScreen(
                                     .background(
                                         Brush.linearGradient(
                                             listOf(
-                                                BudgetRoyalIndigo.copy(alpha = 0.16f),
-                                                BudgetElectricViolet.copy(alpha = 0.16f)
+                                                themePrimary.copy(alpha = 0.16f),
+                                                themeSecondary.copy(alpha = 0.16f)
                                             )
                                         )
                                     ),
@@ -669,7 +678,7 @@ fun BudgetDashboardScreen(
                                 Icon(
                                     imageVector = Icons.Default.PieChart,
                                     contentDescription = null,
-                                    tint = BudgetRoyalIndigo,
+                                    tint = themePrimary,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -693,7 +702,7 @@ fun BudgetDashboardScreen(
                                     .clip(CircleShape)
                                     .background(
                                         Brush.horizontalGradient(
-                                            listOf(BudgetRoyalIndigo, BudgetElectricViolet)
+                                            listOf(themePrimary, themeSecondary)
                                         )
                                     )
                                     .clickable {
@@ -980,7 +989,7 @@ fun BudgetDashboardScreen(
             }
         }
 
-        // Bottom-right Royal Indigo-to-Electric Violet circular + FAB
+        // Bottom-right circular + FAB matching active theme gradient
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -989,14 +998,14 @@ fun BudgetDashboardScreen(
                 .shadow(
                     elevation = 8.dp,
                     shape = CircleShape,
-                    ambientColor = BudgetRoyalIndigo,
-                    spotColor = BudgetElectricViolet
+                    ambientColor = themePrimary,
+                    spotColor = themeSecondary
                 )
                 .size(56.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.linearGradient(
-                        listOf(BudgetRoyalIndigo, BudgetElectricViolet)
+                        listOf(themePrimary, themeSecondary)
                     )
                 )
                 .clickable {
@@ -1032,6 +1041,20 @@ private fun OverallBudgetHeroCard(
     modifier: Modifier = Modifier
 ) {
     val isBn = language == AppLanguage.BANGLA
+    val isRoyalIndigoTheme = com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.ROYAL_INDIGO ||
+        com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.INDIGO_NIGHT
+    val themePrimary = if (isRoyalIndigoTheme) BudgetRoyalIndigo else MaterialTheme.colorScheme.primary
+    val themeSecondary = if (isRoyalIndigoTheme) BudgetElectricViolet else MaterialTheme.colorScheme.secondary
+    val themePrimaryDarkText = if (isRoyalIndigoTheme) {
+        Color(0xFFC7D2FE)
+    } else {
+        androidx.compose.ui.graphics.lerp(themePrimary, Color.White, 0.38f)
+    }
+    val themeSecondaryDarkText = if (isRoyalIndigoTheme) {
+        Color(0xFFDDD6FE)
+    } else {
+        androidx.compose.ui.graphics.lerp(themeSecondary, Color.White, 0.38f)
+    }
     val hasLimit = totalBudgetLimit > 0.0
     val rawPct = if (hasLimit) (budgetedSpent / totalBudgetLimit) * 100.0 else 0.0
     val pctInt = rawPct.roundToInt()
@@ -1044,7 +1067,7 @@ private fun OverallBudgetHeroCard(
     }
 
     val statusColor = when {
-        !hasLimit -> BudgetRoyalIndigo
+        !hasLimit -> themePrimary
         rawPct > 100.0 -> BudgetCoralRose
         rawPct >= 80.0 -> BudgetAmber
         else -> IncomeGreen
@@ -1093,7 +1116,7 @@ private fun OverallBudgetHeroCard(
                 if (!hasLimit) {
                     Surface(
                         shape = CircleShape,
-                        color = BudgetRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.12f),
+                        color = themePrimary.copy(alpha = if (isDark) 0.22f else 0.12f),
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable(onClick = onEditOverallBudget)
@@ -1103,7 +1126,7 @@ private fun OverallBudgetHeroCard(
                             text = AppStrings.t("set_overall_limit", language),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo,
+                            color = if (isDark) themePrimaryDarkText else themePrimary,
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                         )
                     }
@@ -1245,10 +1268,14 @@ private fun OverallBudgetHeroCard(
                 Spacer(modifier = Modifier.height(9.dp))
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isDark) Color(0xFF161E34) else Color(0xFFF4F3FE),
+                    color = if (isRoyalIndigoTheme) {
+                        if (isDark) Color(0xFF161E34) else Color(0xFFF4F3FE)
+                    } else {
+                        themeSecondary.copy(alpha = if (isDark) 0.16f else 0.08f)
+                    },
                     border = BorderStroke(
                         1.dp,
-                        BudgetElectricViolet.copy(alpha = if (isDark) 0.30f else 0.18f)
+                        themeSecondary.copy(alpha = if (isDark) 0.30f else 0.18f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1265,7 +1292,7 @@ private fun OverallBudgetHeroCard(
                             Icon(
                                 imageVector = Icons.Default.Info,
                                 contentDescription = null,
-                                tint = if (isDark) Color(0xFFC4B5FD) else BudgetElectricViolet,
+                                tint = if (isDark) themeSecondaryDarkText else themeSecondary,
                                 modifier = Modifier.size(13.5.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -1280,7 +1307,7 @@ private fun OverallBudgetHeroCard(
                             text = CurrencyFormatter.format(unbudgetedSpent, currencySymbol, language = language),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isDark) Color(0xFFDDD6FE) else BudgetElectricViolet
+                            color = if (isDark) themeSecondaryDarkText else themeSecondary
                         )
                     }
                 }
@@ -1311,7 +1338,7 @@ private fun OverallBudgetHeroCard(
 
                 Surface(
                     shape = CircleShape,
-                    color = BudgetRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.11f),
+                    color = themePrimary.copy(alpha = if (isDark) 0.22f else 0.11f),
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable(onClick = onEditOverallBudget)
@@ -1324,7 +1351,7 @@ private fun OverallBudgetHeroCard(
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = null,
-                            tint = if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo,
+                            tint = if (isDark) themePrimaryDarkText else themePrimary,
                             modifier = Modifier.size(12.5.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
@@ -1336,7 +1363,7 @@ private fun OverallBudgetHeroCard(
                             },
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo
+                            color = if (isDark) themePrimaryDarkText else themePrimary
                         )
                     }
                 }
@@ -1357,11 +1384,15 @@ private fun ActiveBudgetBentoTile(
     modifier: Modifier = Modifier
 ) {
     val isBn = language == AppLanguage.BANGLA
-    val categoryAccent = remember(model.categoryColorHex) {
+    val isRoyalIndigoTheme = com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.ROYAL_INDIGO ||
+        com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.INDIGO_NIGHT
+    val themePrimary = if (isRoyalIndigoTheme) BudgetRoyalIndigo else MaterialTheme.colorScheme.primary
+    val themeSecondary = if (isRoyalIndigoTheme) BudgetElectricViolet else MaterialTheme.colorScheme.secondary
+    val categoryAccent = remember(model.categoryColorHex, themePrimary) {
         try {
             Color(android.graphics.Color.parseColor(model.categoryColorHex))
         } catch (_: Exception) {
-            BudgetRoyalIndigo
+            themePrimary
         }
     }
 
@@ -1377,7 +1408,7 @@ private fun ActiveBudgetBentoTile(
     TranslucentCard(
         cornerRadius = BentoCardDefaults.CompactCornerRadius,
         border = if (isPinned) {
-            BorderStroke(1.25.dp, BudgetRoyalIndigo.copy(alpha = if (isDark) 0.55f else 0.35f))
+            BorderStroke(1.25.dp, themePrimary.copy(alpha = if (isDark) 0.55f else 0.35f))
         } else {
             null
         },
@@ -1443,13 +1474,17 @@ private fun ActiveBudgetBentoTile(
                 if (model.budget?.isManual == true) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = BudgetElectricViolet.copy(alpha = if (isDark) 0.24f else 0.12f)
+                        color = themeSecondary.copy(alpha = if (isDark) 0.24f else 0.12f)
                     ) {
                         Text(
                             text = AppStrings.t("manual_badge_short", language),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFFDDD6FE) else BudgetElectricViolet,
+                            color = if (isDark) {
+                                if (isRoyalIndigoTheme) Color(0xFFDDD6FE) else androidx.compose.ui.graphics.lerp(themeSecondary, Color.White, 0.38f)
+                            } else {
+                                themeSecondary
+                            },
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
                             maxLines = 1
                         )
@@ -1533,11 +1568,14 @@ private fun UnbudgetedCategoryCard(
     onSetLimit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val categoryAccent = remember(model.categoryColorHex) {
+    val isRoyalIndigoTheme = com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.ROYAL_INDIGO ||
+        com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.INDIGO_NIGHT
+    val themePrimary = if (isRoyalIndigoTheme) BudgetRoyalIndigo else MaterialTheme.colorScheme.primary
+    val categoryAccent = remember(model.categoryColorHex, themePrimary) {
         try {
             Color(android.graphics.Color.parseColor(model.categoryColorHex))
         } catch (_: Exception) {
-            BudgetRoyalIndigo
+            themePrimary
         }
     }
 
@@ -1595,14 +1633,18 @@ private fun UnbudgetedCategoryCard(
 
             Surface(
                 shape = CircleShape,
-                color = BudgetRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.10f),
+                color = themePrimary.copy(alpha = if (isDark) 0.22f else 0.10f),
                 onClick = onSetLimit
             ) {
                 Text(
                     text = AppStrings.t("set_limit", language),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isDark) Color(0xFFC7D2FE) else BudgetRoyalIndigo,
+                    color = if (isDark) {
+                        if (isRoyalIndigoTheme) Color(0xFFC7D2FE) else androidx.compose.ui.graphics.lerp(themePrimary, Color.White, 0.38f)
+                    } else {
+                        themePrimary
+                    },
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                 )
             }

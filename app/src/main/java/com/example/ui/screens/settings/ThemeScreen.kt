@@ -153,6 +153,34 @@ val ColourThemesList = listOf(
         subtitle = "Monochrome and quiet",
         gradient = listOf(Color(0xFF1E293B), Color(0xFF334155), Color(0xFF475569)),
         primaryColor = Color(0xFF334155)
+    ),
+    AppColourTheme(
+        option = ThemeColorOption.MIDNIGHT_ROSE,
+        name = "Midnight Rose",
+        subtitle = "Berry velvet to crimson",
+        gradient = listOf(Color(0xFF4C0519), Color(0xFF9F1239), Color(0xFFDB2777)),
+        primaryColor = Color(0xFF9F1239)
+    ),
+    AppColourTheme(
+        option = ThemeColorOption.TEAL_AURORA,
+        name = "Teal Aurora",
+        subtitle = "Arctic teal to cyan mist",
+        gradient = listOf(Color(0xFF0F766E), Color(0xFF0891B2), Color(0xFF22D3EE)),
+        primaryColor = Color(0xFF0891B2)
+    ),
+    AppColourTheme(
+        option = ThemeColorOption.WARM_TERRACOTTA,
+        name = "Warm Terracotta",
+        subtitle = "Earthy clay to amber dusk",
+        gradient = listOf(Color(0xFF7C2D12), Color(0xFFC2410C), Color(0xFFD97706)),
+        primaryColor = Color(0xFFC2410C)
+    ),
+    AppColourTheme(
+        option = ThemeColorOption.NORDIC_SLATE,
+        name = "Nordic Slate",
+        subtitle = "Fjord steel to slate blue",
+        gradient = listOf(Color(0xFF1E3A5F), Color(0xFF2B4C7E), Color(0xFF64748B)),
+        primaryColor = Color(0xFF2B4C7E)
     )
 )
 
@@ -225,8 +253,7 @@ fun ThemeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 6.dp),
-                    cornerRadius = 24.dp,
-                    elevation = 2.dp
+                    cornerRadius = 24.dp
                 ) {
                 Column(
                     modifier = Modifier
@@ -501,6 +528,7 @@ fun ThemeScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
                 shape = RoundedCornerShape(16.dp),
+                shadowElevation = 2.dp,
                 color = if (isDarkAppearance) Color(0xFF1E293B) else Color(0xFFF1F5F9)
             ) {
                 Row(
@@ -527,7 +555,7 @@ fun ThemeScreen(
                             } else {
                                 Color.Transparent
                             },
-                            shadowElevation = if (isSelected) 2.dp else 0.dp,
+                            shadowElevation = if (isSelected) 3.5.dp else 0.dp,
                             onClick = { viewModel.setThemeMode(mode) }
                         ) {
                             Row(
@@ -540,9 +568,9 @@ fun ThemeScreen(
                                     contentDescription = label,
                                     tint = if (isSelected) {
                                         when (mode) {
-                                            ThemeMode.AUTO -> Color(0xFF6366F1)
+                                            ThemeMode.AUTO -> MaterialTheme.colorScheme.primary
                                             ThemeMode.LIGHT -> Color(0xFFF59E0B)
-                                            ThemeMode.DARK -> Color(0xFF818CF8)
+                                            ThemeMode.DARK -> MaterialTheme.colorScheme.secondary
                                         }
                                     } else {
                                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
@@ -634,8 +662,8 @@ fun ThemeScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
                 shape = RoundedCornerShape(18.dp),
-                color = Color(0xFF3B82F6).copy(alpha = 0.08f),
-                border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.2f))
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
             ) {
                 Row(
                     modifier = Modifier
@@ -646,7 +674,7 @@ fun ThemeScreen(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = "Info",
-                        tint = Color(0xFF2563EB),
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )
 
@@ -742,11 +770,11 @@ private fun ColourThemeCard(
             .clickable { onClick() },
         shape = RoundedCornerShape(22.dp),
         color = if (isDark) Color(0xFF1E293B) else Color.White,
-        shadowElevation = if (isSelected) 3.dp else 1.dp,
+        shadowElevation = if (isSelected) 6.dp else 3.dp,
         border = if (isSelected) {
             BorderStroke(2.dp, theme.primaryColor)
         } else {
-            BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f))
+            BorderStroke(1.dp, if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f))
         }
     ) {
         Column(

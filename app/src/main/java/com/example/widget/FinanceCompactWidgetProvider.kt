@@ -4,9 +4,12 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.util.SizeF
 import android.util.TypedValue
 import android.widget.RemoteViews
+import kotlin.math.roundToInt
 import com.example.R
 import com.example.data.model.AppLanguage
 import java.util.Locale
@@ -179,25 +182,71 @@ internal object FinanceCompactWidgetRenderer {
         providerClass: Class<*> = FinanceCompactWidgetProvider::class.java,
         defaultBalanceTitle: String? = null
     ): RemoteViews {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val validSizes = FinanceWidgetRenderer.extractValidWidgetSizes(options)
+            if (validSizes.size >= 2) {
+                val sizeMap = linkedMapOf<SizeF, RemoteViews>()
+                for (size in validSizes) {
+                    val wDp = size.width.roundToInt().coerceIn(105, 600)
+                    val hDp = size.height.roundToInt().coerceIn(105, 600)
+                    sizeMap[size] = buildSingleSizeRemoteViews(
+                        context = context,
+                        appWidgetId = appWidgetId,
+                        effectiveWidthDp = wDp,
+                        effectiveHeightDp = hDp,
+                        snapshot = snapshot,
+                        providerClass = providerClass,
+                        defaultBalanceTitle = defaultBalanceTitle
+                    )
+                }
+                if (sizeMap.isNotEmpty()) {
+                    return runCatching { RemoteViews(sizeMap) }.getOrElse {
+                        val (w, h) = FinanceWidgetRenderer.resolveEffectiveWidgetSizeDp(context, options, 156, 162)
+                        buildSingleSizeRemoteViews(context, appWidgetId, w, h, snapshot, providerClass, defaultBalanceTitle)
+                    }
+                }
+            }
+        }
+
+        val (rawWidthDp, rawHeightDp) = FinanceWidgetRenderer.resolveEffectiveWidgetSizeDp(
+            context = context,
+            options = options,
+            defaultWidthDp = 156,
+            defaultHeightDp = 162
+        )
+        return buildSingleSizeRemoteViews(
+            context = context,
+            appWidgetId = appWidgetId,
+            effectiveWidthDp = rawWidthDp,
+            effectiveHeightDp = rawHeightDp,
+            snapshot = snapshot,
+            providerClass = providerClass,
+            defaultBalanceTitle = defaultBalanceTitle
+        )
+    }
+
+    internal fun buildSingleSizeRemoteViews(
+        context: Context,
+        appWidgetId: Int,
+        effectiveWidthDp: Int,
+        effectiveHeightDp: Int,
+        snapshot: FinanceWidgetSnapshot,
+        providerClass: Class<*> = FinanceCompactWidgetProvider::class.java,
+        defaultBalanceTitle: String? = null
+    ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_compact_finance)
         return try {
             val isBn = snapshot.language == AppLanguage.BANGLA
             val symbol = snapshot.currencySymbol.ifBlank { "৳" }
 
-            val (rawWidthDp, rawHeightDp) = FinanceWidgetRenderer.resolveEffectiveWidgetSizeDp(
-                context = context,
-                options = options,
-                defaultWidthDp = 156,
-                defaultHeightDp = 162
-            )
-            val effectiveWidthDp = rawWidthDp.coerceIn(105, 600)
-            val effectiveHeightDp = rawHeightDp.coerceIn(105, 600)
+            val safeWidthDp = effectiveWidthDp.coerceIn(105, 600)
+            val safeHeightDp = effectiveHeightDp.coerceIn(105, 600)
 
             val device = FinanceWidgetRenderer.resolveDeviceMetrics(context)
             val density = device.density.takeIf { it.isFinite() && it > 0f } ?: 1f
             val typo = FinanceWidgetRenderer.computeCompactTypography(
-                widthDp = effectiveWidthDp,
-                heightDp = effectiveHeightDp,
+                widthDp = safeWidthDp,
+                heightDp = safeHeightDp,
                 device = device
             )
 
@@ -244,7 +293,7 @@ internal object FinanceCompactWidgetRenderer {
             } else {
                 defaultBalanceTitle ?: if (isBn) "ব্যালেন্স" else "BALANCE"
             }
-            val maxLabelWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - 28 - 10 - 27)
+            val maxLabelWidthDp = (safeWidthDp - typo.padHorizDp * 2 - 28 - 10 - 27)
                 .coerceAtLeast(48)
                 .toFloat()
             val headerLabelDp = FinanceWidgetRenderer.fitHeaderTitleForEye(
@@ -273,7 +322,7 @@ internal object FinanceCompactWidgetRenderer {
                 )
             }
 
-            val balanceAvailWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - 4).coerceAtLeast(82).toFloat()
+            val balanceAvailWidthDp = (safeWidthDp - typo.padHorizDp * 2 - 4).coerceAtLeast(82).toFloat()
             val (balanceText, rawBalanceDp) = if (snapshot.hideBalance) {
                 val masked = "${symbol}••••••"
                 masked to FinanceWidgetRenderer.fitTextForWidth(
@@ -298,7 +347,14 @@ internal object FinanceCompactWidgetRenderer {
             }
             val balanceDp = rawBalanceDp.takeIf { it.isFinite() && it > 0f } ?: 22f
             views.setTextViewText(R.id.widget_compact_balance_value, FinanceWidgetRenderer.boldText(balanceText))
-            views.setTextViewTextSize(R.id.widget_compact_balance_value, TypedValue.COMPLEX_UNIT_DIP, balanceDp)
+            FinanceWidgetRenderer.applyAutoSizedTextBox(
+                views = views,
+                viewId = R.id.widget_compact_balance_value,
+                desiredTextDp = balanceDp,
+                density = density,
+                lineHeightFactor = 1.24f,
+                minBoxDp = 20f
+            )
 
         // 4. Lower Section: Clickable THIS MONTH / TODAY toggle + Income & Expense Pills
         val isTodayPeriod = snapshot.cashflowPeriod == WidgetCashflowPeriod.TODAY
@@ -320,7 +376,7 @@ internal object FinanceCompactWidgetRenderer {
         val activeIncomeAmount = if (isTodayPeriod) snapshot.todayIncome else snapshot.monthIncome
         val activeExpenseAmount = if (isTodayPeriod) snapshot.todayExpense else snapshot.monthExpense
 
-        val innerRowWidthDp = (effectiveWidthDp - typo.padHorizDp * 2 - typo.pillPadHorizDp * 2 - 21)
+        val innerRowWidthDp = (safeWidthDp - typo.padHorizDp * 2 - typo.pillPadHorizDp * 2 - 21)
             .coerceAtLeast(40)
             .toFloat()
 
@@ -378,16 +434,30 @@ internal object FinanceCompactWidgetRenderer {
         }
 
             val uniformRowLabelDp = minOf(inSpec.labelSp, outSpec.labelSp).takeIf { it.isFinite() && it > 0f } ?: 11f
-            val uniformRowValueDp = minOf(inSpec.valueSp, outSpec.valueSp).takeIf { it.isFinite() && it > 0f } ?: 11.5f
+            val uniformRowValueDp = minOf(inSpec.valueSp, outSpec.valueSp).takeIf { it.isFinite() && it > 0f } ?: 12f
             views.setTextViewText(R.id.widget_compact_income_label, inSpec.labelText)
             views.setTextViewTextSize(R.id.widget_compact_income_label, TypedValue.COMPLEX_UNIT_DIP, uniformRowLabelDp)
             views.setTextViewText(R.id.widget_compact_income_value, inSpec.valueText)
-            views.setTextViewTextSize(R.id.widget_compact_income_value, TypedValue.COMPLEX_UNIT_DIP, uniformRowValueDp)
+            FinanceWidgetRenderer.applyAutoSizedTextBox(
+                views = views,
+                viewId = R.id.widget_compact_income_value,
+                desiredTextDp = uniformRowValueDp,
+                density = density,
+                lineHeightFactor = 1.28f,
+                minBoxDp = 15f
+            )
 
             views.setTextViewText(R.id.widget_compact_expense_label, outSpec.labelText)
             views.setTextViewTextSize(R.id.widget_compact_expense_label, TypedValue.COMPLEX_UNIT_DIP, uniformRowLabelDp)
             views.setTextViewText(R.id.widget_compact_expense_value, outSpec.valueText)
-            views.setTextViewTextSize(R.id.widget_compact_expense_value, TypedValue.COMPLEX_UNIT_DIP, uniformRowValueDp)
+            FinanceWidgetRenderer.applyAutoSizedTextBox(
+                views = views,
+                viewId = R.id.widget_compact_expense_value,
+                desiredTextDp = uniformRowValueDp,
+                density = density,
+                lineHeightFactor = 1.28f,
+                minBoxDp = 15f
+            )
 
             // 5. Working Tap PendingIntents (Card -> Home, Eye -> Toggle Hide, Top-Right + -> Add Transaction)
             FinanceWidgetContracts.createLaunchPendingIntent(

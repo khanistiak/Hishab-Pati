@@ -223,7 +223,7 @@ fun ManageDebtsScreen(
     )
 
     val cardColor = if (isDark) CardBackgroundDark else MaterialTheme.colorScheme.surfaceContainerLowest
-    val cardBorderColor = if (isDark) Color(0x22FFFFFF) else Color(0x146366F1)
+    val cardBorderColor = if (isDark) Color(0x22FFFFFF) else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -723,7 +723,7 @@ private fun DebtSegmentedTabPill(
     val trackBorderColor = if (isDark) {
         Color.White.copy(alpha = 0.14f)
     } else {
-        Color(0x186366F1)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
     }
     val activePillColor = if (isDark) CardBackgroundDark else CardBackgroundLight
     val activeAccent by animateColorAsState(
@@ -898,7 +898,7 @@ fun CompactDebtCard(
     language: AppLanguage = AppLanguage.ENGLISH,
     isBn: Boolean = language == AppLanguage.BANGLA,
     cardColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    borderColor: Color = Color(0x146366F1),
+    borderColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
     onClick: () -> Unit,
     onRecordPayment: (() -> Unit)? = null,
     modifier: Modifier = Modifier

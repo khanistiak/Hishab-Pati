@@ -46,8 +46,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.isRoyalIndigoSignature
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -168,14 +171,28 @@ internal fun BalanceCardHero(
     val language = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH
     val cardShape = RoundedCornerShape(24.dp)
 
-    // Multi-stop diagonal Royal Indigo -> Deep Royal Violet -> Electric Violet gradient
-    val indigoVioletGradientColors = remember {
-        listOf(
-            Color(0xFF4F46E5),
-            Color(0xFF6D28D9),
-            Color(0xFF7C3AED)
-        )
+    val themeOption = LocalThemeColorOption.current
+    val isRoyalIndigo = themeOption.isRoyalIndigoSignature()
+
+    // Keep Royal Indigo's exact signature 3-stop gradient; adapt smoothly to active theme for other palettes
+    val heroGradientColors = remember(themeOption, isRoyalIndigo) {
+        if (isRoyalIndigo) {
+            listOf(
+                Color(0xFF4F46E5),
+                Color(0xFF6D28D9),
+                Color(0xFF7C3AED)
+            )
+        } else {
+            val basePrimary = Color(themeOption.primaryHex)
+            val baseSecondary = Color(themeOption.secondaryHex)
+            listOf(
+                lerp(basePrimary, Color.Black, 0.14f),
+                basePrimary,
+                baseSecondary
+            )
+        }
     }
+    val heroShadowColor = if (isRoyalIndigo) Color(0xFF4F46E5) else Color(themeOption.primaryHex)
 
     // Crisp 1.2.dp white specular bevel border (55% top-left -> 15% bottom-right)
     val specularBevelBorderBrush = remember {
@@ -216,13 +233,13 @@ internal fun BalanceCardHero(
             .shadow(
                 elevation = 10.dp,
                 shape = cardShape,
-                ambientColor = Color(0xFF4F46E5).copy(alpha = 0.22f),
-                spotColor = Color(0xFF4F46E5).copy(alpha = 0.34f)
+                ambientColor = heroShadowColor.copy(alpha = 0.22f),
+                spotColor = heroShadowColor.copy(alpha = 0.34f)
             )
             .clip(cardShape)
             .background(
                 brush = Brush.linearGradient(
-                    colors = indigoVioletGradientColors,
+                    colors = heroGradientColors,
                     start = Offset(0f, 0f),
                     end = Offset(940f, 700f)
                 )
@@ -433,15 +450,35 @@ private fun BalanceFlowCapsulePill(
     contentDescription: String,
     modifier: Modifier = Modifier
 ) {
+    val pillGlassFill = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.20f)
+            )
+        )
+    }
+    val pillRimBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.62f),
+                Color.White.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.36f)
+            )
+        )
+    }
+
     Row(
         modifier = modifier
             .wrapContentWidth()
             .animateContentSize(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.16f), CircleShape)
+            .background(Color(0xFF0F172A).copy(alpha = 0.08f), CircleShape)
+            .background(pillGlassFill, CircleShape)
             .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = 0.24f),
+                width = 0.9.dp,
+                brush = pillRimBrush,
                 shape = CircleShape
             )
             .padding(horizontal = 10.dp, vertical = 5.dp),

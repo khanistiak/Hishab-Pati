@@ -1,7 +1,14 @@
 package com.example.ui.screens.activity
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +70,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -105,7 +115,7 @@ data class ActivityDateGroup(
     val transactions: List<TransactionEntity>
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ActivityScreen(
     viewModel: MainViewModel,
@@ -131,6 +141,12 @@ fun ActivityScreen(
 
     var selectedTxForDetails by remember { mutableStateOf<TransactionEntity?>(null) }
     var txToDelete by remember { mutableStateOf<TransactionEntity?>(null) }
+    var selectedTxIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var showBulkCategorySheet by remember { mutableStateOf(false) }
+    var showBulkWalletSheet by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val isSelectionMode = selectedTxIds.isNotEmpty()
 
     val vmCategoryFilter by viewModel.activitySelectedCategory.collectAsState()
     val vmAccountFilter by viewModel.activitySelectedAccount.collectAsState()
@@ -172,6 +188,10 @@ fun ActivityScreen(
             customDateRange = viewModel.activityCustomDateRange.value
             customDateRangeLabel = viewModel.activityDateRangeLabel.value
         }
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        selectedTxIds = emptySet()
     }
 
     BackHandler(enabled = isFilteredReportMode) {
@@ -380,6 +400,16 @@ fun ActivityScreen(
     }
 
     val accountsById = remember(accounts) { accounts.associateBy { it.id } }
+
+    LaunchedEffect(filteredList) {
+        if (selectedTxIds.isNotEmpty()) {
+            val validIds = filteredList.map { it.id }.toSet()
+            val pruned = selectedTxIds.intersect(validIds)
+            if (pruned.size != selectedTxIds.size) {
+                selectedTxIds = pruned
+            }
+        }
+    }
 
     BackHandler(enabled = isFilteredReportMode) {
         isFilteredReportMode = false
@@ -832,14 +862,51 @@ fun ActivityScreen(
                                         else -> ""
                                     }
 
+                                    val isRowSelected = tx.id in selectedTxIds
+
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { selectedTxForDetails = tx }
-                                            .padding(vertical = 10.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                if (isRowSelected) {
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+                                                } else {
+                                                    Color.Transparent
+                                                }
+                                            )
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (isSelectionMode) {
+                                                        selectedTxIds = if (isRowSelected) {
+                                                            selectedTxIds - tx.id
+                                                        } else {
+                                                            selectedTxIds + tx.id
+                                                        }
+                                                    } else {
+                                                        selectedTxForDetails = tx
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    selectedTxIds = if (isRowSelected) {
+                                                        selectedTxIds - tx.id
+                                                    } else {
+                                                        selectedTxIds + tx.id
+                                                    }
+                                                }
+                                            )
+                                            .padding(horizontal = if (isRowSelected) 6.dp else 0.dp, vertical = 10.dp)
                                             .testTag("tx_item_${tx.id}"),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        if (isSelectionMode) {
+                                            SelectionCheckBadge(
+                                                isSelected = isRowSelected,
+                                                modifier = Modifier.padding(end = 10.dp)
+                                            )
+                                        }
+
                                         // Category Icon
                                         val (rowIconName, rowColorHex) = remember(tx, categories) {
                                             resolveTransactionCategoryVisuals(tx, categories)
@@ -922,130 +989,156 @@ fun ActivityScreen(
             }
             }
 
-            // Shared Fixed Scroll-Aware Frosted Header for Activity Tab (combined title and search bar)
+            // Shared Fixed Scroll-Aware Frosted Header for Activity Tab (switches to Bulk Selection Bar when multi-selecting)
             ScrollAwareFixedHeader(
                 layoutState = scrollLayout,
                 testTag = "activity_fixed_header"
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    // Title and Filter Button Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isBn) "সকল লেনদেন" else "All Transactions",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 22.sp
-                            )
+                AnimatedContent(
+                    targetState = isSelectionMode,
+                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                    label = "activity_header_selection_transition"
+                ) { selecting ->
+                    if (selecting) {
+                        BulkSelectionHeaderBar(
+                            selectedCount = selectedTxIds.size,
+                            totalVisibleCount = filteredList.size,
+                            language = language,
+                            onClearSelection = { selectedTxIds = emptySet() },
+                            onToggleSelectAll = {
+                                val allVisibleIds = filteredList.map { it.id }.toSet()
+                                selectedTxIds = if (selectedTxIds.size >= allVisibleIds.size && allVisibleIds.isNotEmpty()) {
+                                    emptySet()
+                                } else {
+                                    allVisibleIds
+                                }
+                            },
+                            onBulkCategoryClick = { showBulkCategorySheet = true },
+                            onBulkWalletClick = { showBulkWalletSheet = true },
+                            onBulkDeleteClick = { showBulkDeleteConfirm = true }
                         )
-
-                        IconButton(
-                            onClick = {
-                                if (selectedFilter == ActivityFilterType.ALL) {
-                                    viewModel.activityFilter.value = ActivityFilterType.EXPENSES
-                                }
-                                if (selectedTimeRange == "ALL" && customDateRange == null) {
-                                    selectedTimeRange = "THIS_MONTH"
-                                }
-                                isFilteredReportMode = true
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .testTag("activity_top_filter_button")
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.FilterAlt,
-                                contentDescription = "Filter",
-                                tint = if (hasActiveFilters) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-
-                    // Fixed Search Field and Sort Control
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { viewModel.activitySearchQuery.value = it },
-                            placeholder = {
+                            // Title and Filter Button Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = if (isBn) "কীওয়ার্ড খুঁজুন..." else "Search Keywords",
-                                    fontSize = 13.5.sp
+                                    text = if (isBn) "সকল লেনদেন" else "All Transactions",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        fontSize = 22.sp
+                                    )
                                 )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Search,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                                )
-                            },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = { viewModel.activitySearchQuery.value = "" },
-                                        modifier = Modifier.testTag("activity_search_clear_button")
-                                    ) {
+
+                                IconButton(
+                                    onClick = {
+                                        if (selectedFilter == ActivityFilterType.ALL) {
+                                            viewModel.activityFilter.value = ActivityFilterType.EXPENSES
+                                        }
+                                        if (selectedTimeRange == "ALL" && customDateRange == null) {
+                                            selectedTimeRange = "THIS_MONTH"
+                                        }
+                                        isFilteredReportMode = true
+                                    },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("activity_top_filter_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FilterAlt,
+                                        contentDescription = "Filter",
+                                        tint = if (hasActiveFilters) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
+                            // Fixed Search Field and Sort Control
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { viewModel.activitySearchQuery.value = it },
+                                    placeholder = {
+                                        Text(
+                                            text = if (isBn) "কীওয়ার্ড খুঁজুন..." else "Search Keywords",
+                                            fontSize = 13.5.sp
+                                        )
+                                    },
+                                    leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Clear search",
-                                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(18.dp)
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (searchQuery.isNotEmpty()) {
+                                            IconButton(
+                                                onClick = { viewModel.activitySearchQuery.value = "" },
+                                                modifier = Modifier.testTag("activity_search_clear_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Clear search",
+                                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("activity_search_field")
+                                )
+
+                                Spacer(modifier = Modifier.width(10.dp))
+
+                                // Distinct sort control immediately to the right of search field
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = BentoCardDefaults.containerColor(isDark),
+                                    border = BentoCardDefaults.borderStroke(isDark),
+                                    shadowElevation = BentoCardDefaults.DefaultElevation,
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .testTag("activity_search_sort_button"),
+                                    onClick = { showSortBottomSheet = true }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.SwapVert,
+                                            contentDescription = "Sort",
+                                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(24.dp)
                                         )
                                     }
                                 }
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                focusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("activity_search_field")
-                        )
-
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        // Distinct sort control immediately to the right of search field
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = BentoCardDefaults.containerColor(isDark),
-                            border = BentoCardDefaults.borderStroke(isDark),
-                            shadowElevation = BentoCardDefaults.DefaultElevation,
-                            modifier = Modifier
-                                .size(50.dp)
-                                .testTag("activity_search_sort_button"),
-                            onClick = { showSortBottomSheet = true }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.SwapVert,
-                                    contentDescription = "Sort",
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(24.dp)
-                                )
                             }
                         }
                     }
@@ -1223,6 +1316,57 @@ fun ActivityScreen(
                 selectedAccountIdFilter = accId
                 isFilteredReportMode = true
                 showFilterBottomSheet = false
+            }
+        )
+    }
+
+    // Bulk Delete Confirmation Dialog
+    if (showBulkDeleteConfirm && selectedTxIds.isNotEmpty()) {
+        BulkDeleteConfirmDialog(
+            selectedCount = selectedTxIds.size,
+            language = language,
+            onDismiss = { showBulkDeleteConfirm = false },
+            onConfirm = {
+                val idsToDelete = selectedTxIds
+                showBulkDeleteConfirm = false
+                selectedTxIds = emptySet()
+                viewModel.bulkDeleteTransactions(idsToDelete)
+            }
+        )
+    }
+
+    // Bulk Change Category Bottom Sheet
+    if (showBulkCategorySheet && selectedTxIds.isNotEmpty()) {
+        val selectedTxs = remember(selectedTxIds, filteredList) {
+            filteredList.filter { it.id in selectedTxIds }
+        }
+        BulkCategoryPickerSheet(
+            selectedTransactions = selectedTxs,
+            categories = categories,
+            language = language,
+            onDismiss = { showBulkCategorySheet = false },
+            onSelectCategory = { newCategory ->
+                val idsToUpdate = selectedTxIds
+                showBulkCategorySheet = false
+                selectedTxIds = emptySet()
+                viewModel.bulkUpdateTransactionCategory(idsToUpdate, newCategory)
+            }
+        )
+    }
+
+    // Bulk Change Wallet Bottom Sheet
+    if (showBulkWalletSheet && selectedTxIds.isNotEmpty()) {
+        BulkWalletPickerSheet(
+            selectedCount = selectedTxIds.size,
+            accounts = accounts,
+            currencySymbol = currencySymbol,
+            language = language,
+            onDismiss = { showBulkWalletSheet = false },
+            onSelectWallet = { newAccountId ->
+                val idsToUpdate = selectedTxIds
+                showBulkWalletSheet = false
+                selectedTxIds = emptySet()
+                viewModel.bulkUpdateTransactionWallet(idsToUpdate, newAccountId)
             }
         )
     }

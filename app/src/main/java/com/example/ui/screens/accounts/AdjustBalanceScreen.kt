@@ -34,8 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -462,13 +461,11 @@ fun AdjustBalanceScreen(
                             )
                         }
 
-                        Switch(
+                        CompactSwitch(
                             checked = recordAsTransaction,
                             onCheckedChange = { recordAsTransaction = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary
-                            ),
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("record_adjustment_transaction_switch")
                         )
                     }

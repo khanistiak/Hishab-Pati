@@ -2,6 +2,7 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -102,6 +103,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -120,6 +122,7 @@ import com.example.ui.theme.CrystalSkyCyan
 import com.example.ui.theme.CrystalSkyCyanBright
 import com.example.ui.theme.CrystalSkyCyanDeep
 import com.example.ui.theme.CrystalSkyCyanLightText
+import com.example.ui.theme.isRoyalIndigoSignature
 import com.example.data.model.BackgroundTextureOption
 import com.example.data.model.ThemeColorOption
 import com.example.data.model.ThemeMode
@@ -129,6 +132,7 @@ import com.example.ui.SubScreen
 import com.example.ui.navigation.rememberScreenLazyListState
 import com.example.ui.components.CrystalLiquidSnackbarHost
 import com.example.ui.components.VoiceTransactionDialog
+import com.example.ui.components.WhatsNewLaunchDialog
 import com.example.ui.screens.accounts.AccountDetailScreen
 import com.example.ui.screens.accounts.AccountsScreen
 import com.example.ui.screens.accounts.EditAccountScreen
@@ -161,6 +165,7 @@ import com.example.ui.screens.settings.ProfileScreen
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.ThemeScreen
 import com.example.ui.screens.settings.NotificationManagerScreen
+import com.example.ui.screens.settings.WhatsNewScreen
 import com.example.ui.screens.settings.WidgetSettingsScreen
 import com.example.ui.screens.notifications.NotificationsScreen
 import com.example.ui.screens.transaction.AddTransactionScreen
@@ -264,12 +269,35 @@ class MainActivity : ComponentActivity() {
             val themeMode = settings?.themeMode ?: ThemeMode.AUTO
             val themeColor = settings?.themeColor ?: ThemeColorOption.ROYAL_INDIGO
             val backgroundTexture = settings?.backgroundTexture ?: BackgroundTextureOption.AURORA
+            val language = settings?.language ?: AppLanguage.ENGLISH
+            val isDark = when (themeMode) {
+                ThemeMode.AUTO -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+
+            DisposableEffect(isDark) {
+                val barStyle = if (isDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+                onDispose {}
+            }
 
             val user = currentUser
             if (user == null && !hasSkippedAuth) {
                 MyWalletTheme(
                     themeMode = themeMode,
-                    themeColor = themeColor
+                    themeColor = themeColor,
+                    language = language
                 ) {
                     AuthScreen(
                         onAuthSuccess = {
@@ -283,15 +311,10 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             } else {
-                val isDark = when (themeMode) {
-                    ThemeMode.AUTO -> isSystemInDarkTheme()
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.DARK -> true
-                }
-
                 MyWalletTheme(
                     themeMode = themeMode,
-                    themeColor = themeColor
+                    themeColor = themeColor,
+                    language = language
                 ) {
                     MyWalletBackground(
                         texture = backgroundTexture,
@@ -410,6 +433,8 @@ fun MyWalletApp(viewModel: MainViewModel) {
     }
 
     LaunchedEffect(Unit) {
+        viewModel.checkForUpdatesOnLaunch(forceRemoteCheck = false)
+        viewModel.checkWhatsNewOnLaunch()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(
                     context,
@@ -666,41 +691,10 @@ fun MyWalletApp(viewModel: MainViewModel) {
                             LocalNavAnimatedVisibilityScope provides this@AnimatedContent
                         ) {
                             if (hostKey == "MAIN_TABS") {
-                                AnimatedContent(
-                                    targetState = currentTab,
-                                    transitionSpec = {
-                                        if (reducedMotion) {
-                                            ContentTransform(
-                                                targetContentEnter = fadeIn(tween(1)),
-                                                initialContentExit = fadeOut(tween(1)),
-                                                targetContentZIndex = 1f,
-                                                sizeTransform = null
-                                            )
-                                        } else {
-                                            ContentTransform(
-                                                targetContentEnter = fadeIn(
-                                                    animationSpec = tween(
-                                                        durationMillis = 130,
-                                                        easing = FastOutSlowInEasing
-                                                    )
-                                                ),
-                                                initialContentExit = fadeOut(
-                                                    animationSpec = tween(
-                                                        durationMillis = 110,
-                                                        easing = LinearOutSlowInEasing
-                                                    )
-                                                ),
-                                                targetContentZIndex = 1f,
-                                                sizeTransform = null
-                                            )
-                                        }
-                                    },
-                                    label = "main_tab_directional_transition",
-                                    modifier = Modifier.fillMaxSize()
-                                ) { tab ->
-                                    val tabScopeKey = "TAB:${tab.name}"
+                                val tabScopeKey = "TAB:${currentTab.name}"
+                                Box(modifier = Modifier.fillMaxSize()) {
                                     navSaveableStateHolder.SaveableStateProvider(tabScopeKey) {
-                                        when (tab) {
+                                        when (currentTab) {
                                             MainTab.HOME -> HomeScreen(
                                                 viewModel = viewModel
                                             )
@@ -918,6 +912,12 @@ fun MyWalletApp(viewModel: MainViewModel) {
                         onBack = { viewModel.closeSubScreen() }
                     )
                 }
+                SubScreen.WHATS_NEW -> {
+                    WhatsNewScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen() }
+                    )
+                }
                 SubScreen.NOTIFICATION_MANAGER -> {
                     NotificationManagerScreen(
                         viewModel = viewModel,
@@ -989,18 +989,23 @@ fun MyWalletApp(viewModel: MainViewModel) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            // Refined Frosted Ring Lock Badge with Solid Royal Indigo and Crisp White Icon
+                            // Refined Frosted Ring Lock Badge with Theme Primary (Royal Indigo signature when Royal Indigo is active)
+                            val lockAccent = if (com.example.ui.theme.LocalThemeColorOption.current.isRoyalIndigoSignature()) {
+                                Color(0xFF3B38F5)
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(96.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF3B38F5).copy(alpha = 0.15f))
+                                    .background(lockAccent.copy(alpha = 0.15f))
                                     .border(
                                         width = 1.5.dp,
                                         brush = Brush.linearGradient(
                                             colors = listOf(
-                                                Color(0xFF3B38F5).copy(alpha = 0.4f),
-                                                Color(0xFF3B38F5).copy(alpha = 0.1f)
+                                                lockAccent.copy(alpha = 0.4f),
+                                                lockAccent.copy(alpha = 0.1f)
                                             )
                                         ),
                                         shape = CircleShape
@@ -1009,7 +1014,7 @@ fun MyWalletApp(viewModel: MainViewModel) {
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color(0xFF3B38F5),
+                                    color = lockAccent,
                                     modifier = Modifier.size(72.dp),
                                     shadowElevation = 6.dp
                                 ) {
@@ -1156,6 +1161,16 @@ fun MyWalletApp(viewModel: MainViewModel) {
         onRetryCheck = { viewModel.checkForUpdatesManually() },
         onDismiss = { viewModel.dismissUpdateDialog() }
     )
+
+    // One-Time Liquid Glass "What's New" Launch Popup (Current Version Only, after app update)
+    val launchWhatsNewRelease by viewModel.launchWhatsNewRelease.collectAsState()
+    if (launchWhatsNewRelease != null && !isLocked && !isUpdateDialogVisible) {
+        WhatsNewLaunchDialog(
+            entry = launchWhatsNewRelease,
+            language = settings?.language ?: AppLanguage.ENGLISH,
+            onDismiss = { viewModel.dismissLaunchWhatsNewDialog() }
+        )
+    }
 }
 
 private data class NavItem(
@@ -1182,35 +1197,136 @@ internal fun MyWalletBottomNavigationBar(
     }
 
     val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
     val surfaceColor = MaterialTheme.colorScheme.surface
-    val isDark = surfaceColor.luminance() < 0.5f
+    val surfaceContainerHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+    val isDark = LocalIsDarkTheme.current ?: (surfaceColor.luminance() < 0.5f)
     val view = LocalView.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val reducedMotion = rememberReducedMotionEnabled()
+    val supportsRenderEffectBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    // Frosted Crystal Liquid floating capsule (CircleShape, 0.88f translucent surface, 1.dp specular rim)
-    val capsuleTintColor = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-    } else {
-        Color.White.copy(alpha = 0.88f)
+    val themeColorOption = com.example.ui.theme.LocalThemeColorOption.current
+    val isRoyalIndigoTheme = themeColorOption == ThemeColorOption.ROYAL_INDIGO ||
+        themeColorOption == ThemeColorOption.INDIGO_NIGHT
+
+    // Stable frosted Crystal Liquid floating capsule styling (remembered to prevent brush churn or blink on tab switches)
+    val capsuleTintColor = remember(isDark, surfaceContainerHigh, primary, isRoyalIndigoTheme) {
+        if (isDark) {
+            val darkBase = if (isRoyalIndigoTheme) {
+                surfaceContainerHigh
+            } else {
+                androidx.compose.ui.graphics.lerp(surfaceContainerHigh, primary, 0.06f)
+            }
+            darkBase.copy(alpha = 0.88f)
+        } else {
+            val lightBase = if (isRoyalIndigoTheme) {
+                Color.White
+            } else {
+                androidx.compose.ui.graphics.lerp(Color.White, primary, 0.035f)
+            }
+            lightBase.copy(alpha = 0.88f)
+        }
     }
-    val capsuleOverlayBrush = Brush.verticalGradient(
-        listOf(
-            if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f),
-            if (isDark) Color.Transparent else primary.copy(alpha = 0.04f)
-        )
-    )
-    val capsuleBorder = BorderStroke(
-        width = 1.dp,
-        brush = Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (isDark) 0.24f else 0.85f),
-                primary.copy(alpha = if (isDark) 0.16f else 0.18f)
+    val capsuleOverlayBrush = remember(isDark, primary, surfaceContainerHigh, supportsRenderEffectBlur, isRoyalIndigoTheme) {
+        if (isDark) {
+            val darkGlass = if (isRoyalIndigoTheme) {
+                surfaceContainerHigh
+            } else {
+                androidx.compose.ui.graphics.lerp(surfaceContainerHigh, primary, 0.06f)
+            }
+            if (supportsRenderEffectBlur) {
+                Brush.verticalGradient(
+                    listOf(
+                        darkGlass.copy(alpha = 0.78f),
+                        darkGlass.copy(alpha = 0.70f)
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        darkGlass.copy(alpha = 0.92f),
+                        darkGlass.copy(alpha = 0.88f)
+                    )
+                )
+            }
+        } else {
+            val lightTop = if (isRoyalIndigoTheme) {
+                Color.White
+            } else {
+                androidx.compose.ui.graphics.lerp(Color.White, primary, 0.035f)
+            }
+            val lightBottom = if (isRoyalIndigoTheme) {
+                Color(0xFFF8FAFC)
+            } else {
+                androidx.compose.ui.graphics.lerp(Color(0xFFF8FAFC), primary, 0.045f)
+            }
+            if (supportsRenderEffectBlur) {
+                Brush.verticalGradient(
+                    listOf(
+                        lightTop.copy(alpha = 0.74f),
+                        lightBottom.copy(alpha = 0.64f)
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        lightTop.copy(alpha = 0.92f),
+                        lightBottom.copy(alpha = 0.88f)
+                    )
+                )
+            }
+        }
+    }
+    val capsuleBorder = remember(isDark, primary) {
+        BorderStroke(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (isDark) 0.24f else 0.85f),
+                    primary.copy(alpha = if (isDark) 0.16f else 0.18f)
+                )
             )
         )
-    )
-    val capsuleOuterShadowColor = Color.Black.copy(
-        alpha = if (isDark) 0.28f else 0.10f
+    }
+    val capsuleOuterShadowColor = remember(isDark) {
+        Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f)
+    }
+
+    // Stable frosted glass styling & spring spec for the active tab's sliding pill indicator
+    val pillFillBrush = remember(isDark, primary) {
+        Brush.verticalGradient(
+            listOf(
+                primary.copy(alpha = if (isDark) 0.24f else 0.17f),
+                primary.copy(alpha = if (isDark) 0.16f else 0.11f)
+            )
+        )
+    }
+    val pillBorder = remember(isDark, primary) {
+        BorderStroke(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (isDark) 0.20f else 0.65f),
+                    primary.copy(alpha = if (isDark) 0.34f else 0.26f)
+                )
+            )
+        )
+    }
+    val pillIndexSpec = remember(reducedMotion) {
+        if (reducedMotion) {
+            snap<Float>()
+        } else {
+            spring(
+                dampingRatio = 0.82f,
+                stiffness = 460f
+            )
+        }
+    }
+    val animatedTabIndex = animateFloatAsState(
+        targetValue = currentTab.ordinal.toFloat(),
+        animationSpec = pillIndexSpec,
+        label = "aura_sliding_pill_index"
     )
 
     Row(
@@ -1221,7 +1337,7 @@ internal fun MyWalletBottomNavigationBar(
             .testTag("bottom_nav_container"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Floating Crystal Liquid capsule with continuous Aura Player-style sliding pill underlay
+        // Floating Crystal Liquid capsule with continuous GPU-accelerated sliding pill underlay
         FrostedGlassSurface(
             modifier = Modifier
                 .weight(1f)
@@ -1241,42 +1357,25 @@ internal fun MyWalletBottomNavigationBar(
             glassProgressOverride = 1f,
             border = capsuleBorder
         ) {
-            BoxWithConstraints(
+            val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+                androidx.compose.ui.unit.LayoutDirection.Rtl
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 5.dp, vertical = 5.dp)
             ) {
-                val tabWidth = maxWidth / items.size.toFloat()
-                val selectedIndex = currentTab.ordinal
-                val pillSpringSpec = spring<androidx.compose.ui.unit.Dp>(
-                    dampingRatio = 0.78f,
-                    stiffness = 420f
-                )
-
-                val indicatorOffsetX by animateDpAsState(
-                    targetValue = tabWidth * selectedIndex.toFloat(),
-                    animationSpec = if (reducedMotion) snap() else pillSpringSpec,
-                    label = "aura_sliding_pill_offset"
-                )
-                val animatedPillWidth by animateDpAsState(
-                    targetValue = tabWidth,
-                    animationSpec = if (reducedMotion) snap() else pillSpringSpec,
-                    label = "aura_sliding_pill_width"
-                )
-
-                // Single continuous sliding pill underlay behind all 4 tabs
+                // Single continuous sliding pill underlay behind all 4 tabs (zero-recomposition GPU translation)
                 Box(
                     modifier = Modifier
-                        .offset(x = indicatorOffsetX)
-                        .width(animatedPillWidth)
+                        .align(Alignment.CenterStart)
+                        .fillMaxWidth(1f / items.size.toFloat())
                         .fillMaxHeight()
+                        .graphicsLayer {
+                            translationX = (if (isRtl) -1f else 1f) * size.width * animatedTabIndex.value
+                        }
                         .clip(CircleShape)
-                        .background(primary.copy(alpha = 0.14f))
-                        .border(
-                            width = 1.dp,
-                            color = primary.copy(alpha = 0.25f),
-                            shape = CircleShape
-                        )
+                        .background(pillFillBrush)
+                        .border(pillBorder, CircleShape)
                         .testTag("bottom_nav_selected_indicator")
                 )
 
@@ -1293,7 +1392,7 @@ internal fun MyWalletBottomNavigationBar(
                         }
                         val contentTint by animateColorAsState(
                             targetValue = targetTint,
-                            animationSpec = if (reducedMotion) snap() else tween(durationMillis = 220),
+                            animationSpec = if (reducedMotion) snap() else tween(durationMillis = 180),
                             label = "aura_tab_tint_${item.tab.name}"
                         )
 
@@ -1328,7 +1427,7 @@ internal fun MyWalletBottomNavigationBar(
                                 .clip(CircleShape)
                                 .clickable(
                                     interactionSource = tabInteractionSource,
-                                    indication = ripple(bounded = true, color = primary),
+                                    indication = ripple(bounded = true, color = primary.copy(alpha = 0.14f)),
                                     onClick = {
                                         if (item.tab != currentTab) {
                                             AppHaptics.performTap(view, hapticsEnabled)
@@ -1373,7 +1472,7 @@ internal fun MyWalletBottomNavigationBar(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Circular 56.dp "+" quick-add FAB with opaque Royal Indigo frosted glass texture (zero bleed-through)
+        // Circular 56.dp "+" quick-add FAB adapting dynamically to the active theme color with frosted glass texture
         val fabInteractionSource = remember { MutableInteractionSource() }
         val isFabPressed by fabInteractionSource.collectIsPressedAsState()
         val fabScale by animateFloatAsState(
@@ -1384,40 +1483,54 @@ internal fun MyWalletBottomNavigationBar(
             ),
             label = "quick_add_fab_press_scale"
         )
-        val royalIndigoTop = Color(0xFF514EFF)
-        val royalIndigoCore = Color(0xFF3B38F5)
-        val royalIndigoDeep = Color(0xFF2824C9)
-        val fabBaseBrush = remember {
-            Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to royalIndigoTop,
-                    0.48f to royalIndigoCore,
-                    1.0f to royalIndigoDeep
+        val fabColorSpec = remember(reducedMotion) {
+            if (reducedMotion) snap<Color>() else tween<Color>(durationMillis = 260)
+        }
+        val animatedFabPrimary by animateColorAsState(
+            targetValue = primary,
+            animationSpec = fabColorSpec,
+            label = "quick_add_fab_primary"
+        )
+        val animatedFabSecondary by animateColorAsState(
+            targetValue = secondary,
+            animationSpec = fabColorSpec,
+            label = "quick_add_fab_secondary"
+        )
+        val fabTopColor = lerp(lerp(animatedFabPrimary, animatedFabSecondary, 0.45f), Color.White, 0.14f)
+        val fabCoreColor = animatedFabPrimary
+        val fabDeepColor = lerp(animatedFabPrimary, Color.Black, 0.30f)
+        val fabHighlightTint = lerp(animatedFabSecondary, Color.White, 0.56f)
+        val fabShadeTint = lerp(animatedFabPrimary, Color.Black, 0.62f)
+        val fabIconTint by animateColorAsState(
+            targetValue = if (fabCoreColor.luminance() > 0.55f) Color(0xFF0F172A) else Color.White,
+            animationSpec = fabColorSpec,
+            label = "quick_add_fab_icon_tint"
+        )
+        val fabBaseBrush = Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to fabTopColor,
+                0.48f to fabCoreColor,
+                1.0f to fabDeepColor
+            )
+        )
+        val fabFrostedSheenBrush = Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = 0.28f),
+                0.38f to fabHighlightTint.copy(alpha = 0.11f),
+                0.68f to Color.Transparent,
+                1.0f to fabShadeTint.copy(alpha = 0.28f)
+            )
+        )
+        val fabRimBorder = BorderStroke(
+            width = 1.25.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (isDark) 0.50f else 0.68f),
+                    fabHighlightTint.copy(alpha = 0.34f),
+                    Color.White.copy(alpha = if (isDark) 0.16f else 0.22f)
                 )
             )
-        }
-        val fabFrostedSheenBrush = remember {
-            Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = 0.28f),
-                    0.38f to Color(0xFFC7D2FE).copy(alpha = 0.11f),
-                    0.68f to Color.Transparent,
-                    1.0f to Color(0xFF14116E).copy(alpha = 0.28f)
-                )
-            )
-        }
-        val fabRimBorder = remember(isDark) {
-            BorderStroke(
-                width = 1.25.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.50f else 0.68f),
-                        Color(0xFFA5B4FC).copy(alpha = 0.34f),
-                        Color.White.copy(alpha = if (isDark) 0.16f else 0.22f)
-                    )
-                )
-            )
-        }
+        )
         val fabInnerRingBorder = remember {
             BorderStroke(
                 width = 0.75.dp,
@@ -1440,15 +1553,15 @@ internal fun MyWalletBottomNavigationBar(
                 .shadow(
                     elevation = 10.dp,
                     shape = CircleShape,
-                    ambientColor = royalIndigoCore.copy(alpha = 0.38f),
-                    spotColor = royalIndigoDeep.copy(alpha = 0.48f)
+                    ambientColor = fabCoreColor.copy(alpha = 0.38f),
+                    spotColor = fabDeepColor.copy(alpha = 0.48f)
                 )
                 .clip(CircleShape)
                 .background(fabBaseBrush)
                 .border(fabRimBorder, CircleShape)
                 .clickable(
                     interactionSource = fabInteractionSource,
-                    indication = ripple(bounded = true, color = Color.White),
+                    indication = ripple(bounded = true, color = fabIconTint),
                     onClick = {
                         AppHaptics.performTap(view, hapticsEnabled)
                         onAddClick()
@@ -1467,7 +1580,7 @@ internal fun MyWalletBottomNavigationBar(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
                                         Color.White.copy(alpha = 0.26f),
-                                        Color(0xFFA5B4FC).copy(alpha = 0.09f),
+                                        fabHighlightTint.copy(alpha = 0.09f),
                                         Color.Transparent
                                     ),
                                     center = Offset(size.width * 0.30f, size.height * 0.22f),
@@ -1483,7 +1596,7 @@ internal fun MyWalletBottomNavigationBar(
             Icon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = "Add Transaction",
-                tint = Color.White,
+                tint = fabIconTint,
                 modifier = Modifier.size(26.dp)
             )
         }

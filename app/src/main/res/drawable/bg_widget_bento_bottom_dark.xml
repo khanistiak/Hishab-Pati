@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- Ultra-light dark smoked base + 24dp bottom rounded outline for clipToOutline (main ~20% frost rendered by WidgetGlassBitmapHelper) -->
+    <solid android:color="#0C0F172A" />
+    <corners
+        android:bottomLeftRadius="24dp"
+        android:bottomRightRadius="24dp"
+        android:topLeftRadius="0dp"
+        android:topRightRadius="0dp" />
+</shape>

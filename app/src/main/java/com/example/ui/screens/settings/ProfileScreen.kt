@@ -90,6 +90,7 @@ import androidx.credentials.CredentialManager
 import com.example.ui.auth.AuthManager
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.getIconForName
+import com.example.ui.theme.resolveThemeAwareAvatarColor
 import com.example.ui.util.AppStrings
 import kotlinx.coroutines.launch
 
@@ -143,11 +144,10 @@ fun ProfileScreen(
     val avatarColorHex = settings?.profileAvatarColorHex ?: "#4F46E5"
     val avatarSymbol = settings?.profileAvatarSymbol ?: "person"
 
-    val avatarBgColor = try {
-        Color(android.graphics.Color.parseColor(avatarColorHex))
-    } catch (_: Exception) {
-        Color(0xFF4F46E5)
-    }
+    val avatarBgColor = resolveThemeAwareAvatarColor(
+        colorHex = settings?.profileAvatarColorHex,
+        themePrimary = MaterialTheme.colorScheme.primary
+    )
 
     val userInitials = userDisplayName.split(" ")
         .mapNotNull { it.firstOrNull()?.toString() }
@@ -899,7 +899,7 @@ private fun ProfilePictureBottomSheet(
                     .fillMaxWidth()
                     .height(48.dp),
                 shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5))
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Icon(
                     imageVector = Icons.Default.PhotoCamera,
@@ -1004,12 +1004,9 @@ private fun ProfilePictureBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val themePrimary = MaterialTheme.colorScheme.primary
                 AVATAR_PALETTE.forEach { colorHex ->
-                    val color = try {
-                        Color(android.graphics.Color.parseColor(colorHex))
-                    } catch (_: Exception) {
-                        Color(0xFF4F46E5)
-                    }
+                    val color = resolveThemeAwareAvatarColor(colorHex, themePrimary)
                     val isSelected = selectedColorHex.equals(colorHex, ignoreCase = true)
 
                     Surface(
@@ -1038,11 +1035,7 @@ private fun ProfilePictureBottomSheet(
 
             // Tab Content: Initials Preview OR 16 Symbols Grid
             if (selectedTab == "Initials") {
-                val previewColor = try {
-                    Color(android.graphics.Color.parseColor(selectedColorHex))
-                } catch (_: Exception) {
-                    Color(0xFF4F46E5)
-                }
+                val previewColor = resolveThemeAwareAvatarColor(selectedColorHex, MaterialTheme.colorScheme.primary)
 
                 Box(
                     modifier = Modifier
@@ -1080,11 +1073,7 @@ private fun ProfilePictureBottomSheet(
                 ) {
                     items(AVATAR_SYMBOLS) { sym ->
                         val isSelected = selectedSymbol == sym
-                        val tintColor = try {
-                            Color(android.graphics.Color.parseColor(selectedColorHex))
-                        } catch (_: Exception) {
-                            Color(0xFF4F46E5)
-                        }
+                        val tintColor = resolveThemeAwareAvatarColor(selectedColorHex, MaterialTheme.colorScheme.primary)
 
                         Surface(
                             modifier = Modifier

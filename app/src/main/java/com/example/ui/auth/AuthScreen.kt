@@ -34,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +61,9 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
+import com.example.ui.theme.NotoSansBengaliFontFamily
+import com.example.ui.theme.appTypography
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.util.CurrencyFormatter
 
 @Composable
@@ -99,6 +103,10 @@ fun AuthScreen(
     }
 
 
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme,
+        typography = appTypography(currentLanguage)
+    ) {
     // Full-screen root container extending edge-to-edge behind system bars
     Box(
         modifier = Modifier
@@ -162,8 +170,10 @@ fun AuthScreen(
                                     modifier = Modifier.size(17.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
+                                val languageLabel = if (isBangla) "বাংলা" else "English"
                                 Text(
-                                    text = if (isBangla) "বাংলা" else "English",
+                                    text = languageLabel,
+                                    fontFamily = bilingualFontFamily(languageLabel),
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF0F172A)
@@ -204,6 +214,7 @@ fun AuthScreen(
                                 text = {
                                     Text(
                                         text = "বাংলা (Bangla)",
+                                        fontFamily = NotoSansBengaliFontFamily,
                                         fontWeight = if (isBangla) FontWeight.Bold else FontWeight.Normal,
                                         color = if (isBangla) Color(0xFF0075FF) else Color(0xFF0F172A)
                                     )
@@ -496,5 +507,6 @@ fun AuthScreen(
                 }
             }
         }
+    }
     }
 }

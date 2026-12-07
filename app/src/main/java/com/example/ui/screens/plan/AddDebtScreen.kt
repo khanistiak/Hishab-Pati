@@ -49,8 +49,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -821,7 +820,7 @@ fun AddDebtScreen(
                                     )
                                 )
                             }
-                            Switch(
+                            CompactSwitch(
                                 checked = bindToWallet,
                                 onCheckedChange = {
                                     bindToWallet = it
@@ -829,10 +828,7 @@ fun AddDebtScreen(
                                         selectedWalletId = accounts.first().id
                                     }
                                 },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = Color(0xFF2A303C)
-                                ),
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.testTag("bind_to_wallet_toggle")
                             )
                         }

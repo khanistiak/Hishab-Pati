@@ -141,8 +141,8 @@ fun AllSavingsGoalsScreen(
     )
 
     val cardColor = if (isDark) CardBackgroundDark else MaterialTheme.colorScheme.surfaceContainerLowest
-    val cardBorderColor = if (isDark) Color(0x22FFFFFF) else Color(0x146366F1)
-    val primaryGradient = Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED)))
+    val cardBorderColor = if (isDark) Color(0x22FFFFFF) else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+    val primaryGradient = Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -273,7 +273,7 @@ fun AllSavingsGoalsScreen(
                                     .fillMaxWidth()
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(4.dp)),
-                                color = Color(0xFF4F46E5),
+                                color = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
 
@@ -354,7 +354,7 @@ fun AllSavingsGoalsScreen(
 
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) Color(0xFF4F46E5) else cardColor,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else cardColor,
                                 border = if (isSelected) null else BorderStroke(1.dp, cardBorderColor),
                                 modifier = Modifier
                                     .weight(1f)
@@ -396,14 +396,14 @@ fun AllSavingsGoalsScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xFF4F46E5).copy(alpha = 0.12f),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                     modifier = Modifier.size(52.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.Savings,
                                             contentDescription = null,
-                                            tint = Color(0xFF4F46E5),
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(26.dp)
                                         )
                                     }
@@ -630,7 +630,7 @@ fun AllSavingsGoalCardItem(
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF4F46E5).copy(alpha = 0.12f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                     onClick = onSaveClick
                 ) {
                     Row(
@@ -640,7 +640,7 @@ fun AllSavingsGoalCardItem(
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = null,
-                            tint = Color(0xFF4F46E5),
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
@@ -648,7 +648,7 @@ fun AllSavingsGoalCardItem(
                             text = if (isBn) "জমা" else "Save",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF4F46E5),
+                                color = MaterialTheme.colorScheme.primary,
                                 fontSize = 11.5.sp
                             )
                         )

@@ -516,6 +516,10 @@ fun BudgetDetailsScreen(
             // 0. Historical Data Banner (only rendered when viewing a historical period so no phantom spacing is added)
             if (isViewingHistorical) {
                 item(key = "historical_banner") {
+                    val isRoyalIndigoTheme = com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.ROYAL_INDIGO ||
+                        com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.INDIGO_NIGHT
+                    val bannerPrimary = if (isRoyalIndigoTheme) DetailsRoyalIndigo else MaterialTheme.colorScheme.primary
+                    val bannerSecondary = if (isRoyalIndigoTheme) DetailsElectricViolet else MaterialTheme.colorScheme.secondary
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -523,7 +527,7 @@ fun BudgetDetailsScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(DetailsRoyalIndigo, DetailsElectricViolet)
+                                    listOf(bannerPrimary, bannerSecondary)
                                 )
                             )
                             .padding(horizontal = 12.dp, vertical = 9.dp)
@@ -575,7 +579,7 @@ fun BudgetDetailsScreen(
                                     text = AppStrings.t("back_to_present", language),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = DetailsRoyalIndigo,
+                                    color = bannerPrimary,
                                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                                 )
                             }
@@ -637,7 +641,7 @@ fun BudgetDetailsScreen(
                             Spacer(modifier = Modifier.width(6.dp))
 
                             val isManualBudget = activeBudget?.isManual == true
-                            val modeAccent = if (isManualBudget) DetailsElectricViolet else DetailsRoyalIndigo
+                            val modeAccent = if (isManualBudget) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
                             Surface(
                                 shape = CircleShape,
                                 color = modeAccent.copy(alpha = if (isDark) 0.22f else 0.10f),
@@ -650,7 +654,7 @@ fun BudgetDetailsScreen(
                                     Icon(
                                         imageVector = Icons.Default.Sync,
                                         contentDescription = null,
-                                        tint = if (isDark) Color(0xFFC7D2FE) else modeAccent,
+                                        tint = modeAccent,
                                         modifier = Modifier.size(12.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -662,7 +666,7 @@ fun BudgetDetailsScreen(
                                         },
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isDark) Color(0xFFC7D2FE) else modeAccent
+                                        color = modeAccent
                                     )
                                 }
                             }
@@ -747,8 +751,8 @@ fun BudgetDetailsScreen(
                             // Left Tile: Projected Total
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isDark) Color(0xFF161D33) else Color(0xFFF3F4FE),
-                                border = BorderStroke(1.dp, DetailsRoyalIndigo.copy(alpha = if (isDark) 0.30f else 0.18f)),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.06f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.30f else 0.18f)),
                                 shadowElevation = 0.dp,
                                 tonalElevation = 0.dp,
                                 onClick = { showInsightsSheet = true },
@@ -777,7 +781,7 @@ fun BudgetDetailsScreen(
                                         Icon(
                                             imageVector = Icons.Default.Info,
                                             contentDescription = AppStrings.t("budget_insights", language),
-                                            tint = if (isDark) Color(0xFFA5B4FC) else DetailsRoyalIndigo,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -883,14 +887,14 @@ fun BudgetDetailsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
                                     shape = RoundedCornerShape(9.dp),
-                                    color = DetailsElectricViolet.copy(alpha = if (isDark) 0.22f else 0.11f),
+                                    color = MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.22f else 0.11f),
                                     modifier = Modifier.size(30.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.History,
                                             contentDescription = null,
-                                            tint = if (isDark) Color(0xFFDDD6FE) else DetailsElectricViolet,
+                                            tint = MaterialTheme.colorScheme.secondary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -934,14 +938,14 @@ fun BudgetDetailsScreen(
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
                                         color = if (isSelectedPeriod) {
-                                            DetailsRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.10f)
+                                            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.10f)
                                         } else if (isDark) {
                                             Color(0xFF151C2F)
                                         } else {
                                             Color(0xFFF8F9FE)
                                         },
                                         border = if (isSelectedPeriod) {
-                                            BorderStroke(1.dp, DetailsRoyalIndigo.copy(alpha = 0.55f))
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
                                         } else {
                                             BentoCardDefaults.borderStroke(isDark)
                                         },
@@ -980,13 +984,13 @@ fun BudgetDetailsScreen(
                                                     .background(
                                                         if (isSelectedPeriod) {
                                                             Brush.horizontalGradient(
-                                                                listOf(DetailsRoyalIndigo, DetailsElectricViolet)
+                                                                listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
                                                             )
                                                         } else {
                                                             Brush.horizontalGradient(
                                                                 listOf(
-                                                                    DetailsRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.10f),
-                                                                    DetailsElectricViolet.copy(alpha = if (isDark) 0.22f else 0.10f)
+                                                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.10f),
+                                                                    MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.22f else 0.10f)
                                                                 )
                                                             )
                                                         }
@@ -1014,10 +1018,8 @@ fun BudgetDetailsScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (isSelectedPeriod) {
                                                         Color.White
-                                                    } else if (isDark) {
-                                                        Color(0xFFC7D2FE)
                                                     } else {
-                                                        DetailsRoyalIndigo
+                                                        MaterialTheme.colorScheme.primary
                                                     }
                                                 )
                                             }
@@ -1219,15 +1221,16 @@ fun BudgetDetailsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val dateBadgeAccent = MaterialTheme.colorScheme.primary
                             Surface(
                                 shape = RoundedCornerShape(7.dp),
-                                color = DetailsRoyalIndigo.copy(alpha = if (isDark) 0.20f else 0.09f)
+                                color = dateBadgeAccent.copy(alpha = if (isDark) 0.20f else 0.09f)
                             ) {
                                 Text(
                                     text = dateStr,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color(0xFFC7D2FE) else DetailsRoyalIndigo,
+                                    color = if (isDark) androidx.compose.ui.graphics.lerp(dateBadgeAccent, Color.White, 0.36f) else dateBadgeAccent,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }

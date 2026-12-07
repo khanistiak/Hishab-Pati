@@ -74,7 +74,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -165,6 +167,12 @@ fun FilteredReportsScreen(
     var showCustomDateRangePicker by remember { mutableStateOf(false) }
     var selectedTxForDetails by remember { mutableStateOf<TransactionEntity?>(null) }
     var txToDelete by remember { mutableStateOf<TransactionEntity?>(null) }
+    var selectedTxIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var showBulkCategorySheet by remember { mutableStateOf(false) }
+    var showBulkWalletSheet by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val isSelectionMode = selectedTxIds.isNotEmpty()
 
     // Synchronize if launched with new args while on stack
     LaunchedEffect(initialArgs) {
@@ -176,12 +184,17 @@ fun FilteredReportsScreen(
                 selectedTimeRange = "CUSTOM"
                 customDateRange = args.dateRange
                 customDateRangeLabel = args.dateRangeLabel
+            } else {
+                selectedTimeRange = "THIS_MONTH"
+                customDateRange = null
+                customDateRangeLabel = null
             }
         }
     }
 
     BackHandler {
         when {
+            isSelectionMode -> selectedTxIds = emptySet()
             txToDelete != null -> txToDelete = null
             selectedTxForDetails != null -> selectedTxForDetails = null
             else -> onBack()
@@ -243,6 +256,16 @@ fun FilteredReportsScreen(
             ActivitySort.OLDEST -> catFiltered.sortedBy { it.timestamp }
             ActivitySort.HIGHEST_AMOUNT -> catFiltered.sortedByDescending { it.amount }
             ActivitySort.LOWEST_AMOUNT -> catFiltered.sortedBy { it.amount }
+        }
+    }
+
+    LaunchedEffect(filteredTransactions) {
+        if (selectedTxIds.isNotEmpty()) {
+            val validIds = filteredTransactions.map { it.id }.toSet()
+            val pruned = selectedTxIds.intersect(validIds)
+            if (pruned.size != selectedTxIds.size) {
+                selectedTxIds = pruned
+            }
         }
     }
 
@@ -463,10 +486,12 @@ fun FilteredReportsScreen(
                             )
                         )
                         if (selectedCategory != null) {
+                            val badgePrimary = MaterialTheme.colorScheme.primary
+                            val badgeTextTint = if (isDark) androidx.compose.ui.graphics.lerp(badgePrimary, Color.White, 0.34f) else badgePrimary
                             Surface(
                                 onClick = { selectedCategory = null },
                                 shape = RoundedCornerShape(12.dp),
-                                color = ReportRoyalIndigo.copy(alpha = if (isDark) 0.24f else 0.12f),
+                                color = badgePrimary.copy(alpha = if (isDark) 0.24f else 0.12f),
                                 modifier = Modifier.testTag("filtered_reports_active_cat_badge")
                             ) {
                                 Row(
@@ -478,7 +503,7 @@ fun FilteredReportsScreen(
                                         text = selectedCategory!!,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isDark) Color(0xFFA5B4FC) else ReportRoyalIndigo
+                                            color = badgeTextTint
                                         ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -486,7 +511,7 @@ fun FilteredReportsScreen(
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Clear category",
-                                        tint = if (isDark) Color(0xFFA5B4FC) else ReportRoyalIndigo,
+                                        tint = badgeTextTint,
                                         modifier = Modifier.size(12.dp)
                                     )
                                 }
@@ -530,14 +555,14 @@ fun FilteredReportsScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = ReportRoyalIndigo.copy(alpha = 0.12f),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                 modifier = Modifier.size(52.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = null,
-                                        tint = ReportRoyalIndigo,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(26.dp)
                                     )
                                 }
@@ -645,14 +670,35 @@ fun FilteredReportsScreen(
                                             thickness = 0.5.dp
                                         )
                                     }
+                                    val isRowSelected = tx.id in selectedTxIds
                                     TransactionRowItem(
                                         tx = tx,
                                         accounts = accounts,
                                         categories = categories,
                                         currencySymbol = currencySymbol,
                                         language = language,
-                                        onClick = { selectedTxForDetails = tx },
-                                        enableSubcategories = extendedSettings.enableSubcategories
+                                        onClick = {
+                                            if (isSelectionMode) {
+                                                selectedTxIds = if (isRowSelected) {
+                                                    selectedTxIds - tx.id
+                                                } else {
+                                                    selectedTxIds + tx.id
+                                                }
+                                            } else {
+                                                selectedTxForDetails = tx
+                                            }
+                                        },
+                                        enableSubcategories = extendedSettings.enableSubcategories,
+                                        isSelectionMode = isSelectionMode,
+                                        isSelected = isRowSelected,
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            selectedTxIds = if (isRowSelected) {
+                                                selectedTxIds - tx.id
+                                            } else {
+                                                selectedTxIds + tx.id
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -662,12 +708,31 @@ fun FilteredReportsScreen(
             }
         }
 
-        // Fixed Scroll-Aware Frosted Header with Back Arrow, Sort, Export & Top Filter Pill Bar
+        // Fixed Scroll-Aware Frosted Header with Back Arrow, Sort, Export & Top Filter Pill Bar (or Bulk Selection Bar)
         ScrollAwareFixedHeader(
             layoutState = scrollLayout,
             testTag = "filtered_reports_fixed_header"
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            if (isSelectionMode) {
+                BulkSelectionHeaderBar(
+                    selectedCount = selectedTxIds.size,
+                    totalVisibleCount = filteredTransactions.size,
+                    language = language,
+                    onClearSelection = { selectedTxIds = emptySet() },
+                    onToggleSelectAll = {
+                        val allVisibleIds = filteredTransactions.map { it.id }.toSet()
+                        selectedTxIds = if (selectedTxIds.size >= allVisibleIds.size && allVisibleIds.isNotEmpty()) {
+                            emptySet()
+                        } else {
+                            allVisibleIds
+                        }
+                    },
+                    onBulkCategoryClick = { showBulkCategorySheet = true },
+                    onBulkWalletClick = { showBulkWalletSheet = true },
+                    onBulkDeleteClick = { showBulkDeleteConfirm = true }
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -830,8 +895,8 @@ fun FilteredReportsScreen(
                             )
                             ActivityFilterType.ALL -> Triple(
                                 if (isBn) "সকল" else "All",
-                                ReportRoyalIndigo.copy(alpha = 0.16f),
-                                if (isDark) Color(0xFFA5B4FC) else ReportRoyalIndigo
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.34f) else MaterialTheme.colorScheme.primary
                             )
                         }
                         Surface(
@@ -875,7 +940,7 @@ fun FilteredReportsScreen(
                                 .height(36.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    Brush.linearGradient(listOf(ReportRoyalIndigo, ReportElectricViolet))
+                                    Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
                                 )
                                 .clickable {
                                     isDatePresetsExpanded = !isDatePresetsExpanded
@@ -916,19 +981,21 @@ fun FilteredReportsScreen(
                     // Category Pill
                     item {
                         val hasCat = selectedCategory != null
+                        val catPrimary = MaterialTheme.colorScheme.primary
+                        val catFg = if (isDark) androidx.compose.ui.graphics.lerp(catPrimary, Color.White, 0.34f) else catPrimary
                         Surface(
                             onClick = {
                                 if (hasCat) selectedCategory = null else showFilterBottomSheet = true
                             },
                             shape = RoundedCornerShape(18.dp),
                             color = if (hasCat) {
-                                ReportRoyalIndigo.copy(alpha = if (isDark) 0.25f else 0.14f)
+                                catPrimary.copy(alpha = if (isDark) 0.25f else 0.14f)
                             } else {
                                 if (isDark) Color(0xFF1E293B).copy(alpha = 0.72f) else Color.White
                             },
                             border = BorderStroke(
                                 1.dp,
-                                if (hasCat) ReportRoyalIndigo.copy(alpha = 0.45f)
+                                if (hasCat) catPrimary.copy(alpha = 0.45f)
                                 else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                             ),
                             modifier = Modifier
@@ -945,7 +1012,7 @@ fun FilteredReportsScreen(
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (hasCat) {
-                                            if (isDark) Color(0xFFA5B4FC) else ReportRoyalIndigo
+                                            catFg
                                         } else MaterialTheme.colorScheme.onSurface,
                                         fontSize = 12.5.sp
                                     )
@@ -954,7 +1021,7 @@ fun FilteredReportsScreen(
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Clear category",
-                                        tint = if (isDark) Color(0xFFA5B4FC) else ReportRoyalIndigo,
+                                        tint = catFg,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -1019,7 +1086,7 @@ fun FilteredReportsScreen(
                                     .clip(RoundedCornerShape(17.dp))
                                     .background(
                                         brush = if (selected) {
-                                            Brush.linearGradient(listOf(ReportRoyalIndigo, ReportElectricViolet))
+                                            Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
                                         } else {
                                             val bg = if (isDark) Color(0xFF1E293B) else Color.White
                                             Brush.linearGradient(listOf(bg, bg))
@@ -1094,7 +1161,7 @@ fun FilteredReportsScreen(
                                 else if (isDark) Color(0xFF1E293B) else Color.White,
                                 border = BorderStroke(
                                     width = if (isSel) 1.5.dp else 1.dp,
-                                    color = if (isSel) ReportRoyalIndigo else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                    color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                                 ),
                                 modifier = Modifier
                                     .height(34.dp)
@@ -1119,6 +1186,7 @@ fun FilteredReportsScreen(
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
+                }
             }
         }
     }
@@ -1175,6 +1243,57 @@ fun FilteredReportsScreen(
                 TextButton(onClick = { txToDelete = null }) {
                     Text(if (isBn) "বাতিল" else "Cancel")
                 }
+            }
+        )
+    }
+
+    // Bulk Delete Confirmation Dialog
+    if (showBulkDeleteConfirm && selectedTxIds.isNotEmpty()) {
+        BulkDeleteConfirmDialog(
+            selectedCount = selectedTxIds.size,
+            language = language,
+            onDismiss = { showBulkDeleteConfirm = false },
+            onConfirm = {
+                val idsToDelete = selectedTxIds
+                showBulkDeleteConfirm = false
+                selectedTxIds = emptySet()
+                viewModel.bulkDeleteTransactions(idsToDelete)
+            }
+        )
+    }
+
+    // Bulk Change Category Bottom Sheet
+    if (showBulkCategorySheet && selectedTxIds.isNotEmpty()) {
+        val selectedTxs = remember(selectedTxIds, filteredTransactions) {
+            filteredTransactions.filter { it.id in selectedTxIds }
+        }
+        BulkCategoryPickerSheet(
+            selectedTransactions = selectedTxs,
+            categories = categories,
+            language = language,
+            onDismiss = { showBulkCategorySheet = false },
+            onSelectCategory = { newCategory ->
+                val idsToUpdate = selectedTxIds
+                showBulkCategorySheet = false
+                selectedTxIds = emptySet()
+                viewModel.bulkUpdateTransactionCategory(idsToUpdate, newCategory)
+            }
+        )
+    }
+
+    // Bulk Change Wallet Bottom Sheet
+    if (showBulkWalletSheet && selectedTxIds.isNotEmpty()) {
+        BulkWalletPickerSheet(
+            selectedCount = selectedTxIds.size,
+            accounts = accounts,
+            currencySymbol = currencySymbol,
+            language = language,
+            onDismiss = { showBulkWalletSheet = false },
+            onSelectWallet = { newAccountId ->
+                val idsToUpdate = selectedTxIds
+                showBulkWalletSheet = false
+                selectedTxIds = emptySet()
+                viewModel.bulkUpdateTransactionWallet(idsToUpdate, newAccountId)
             }
         )
     }
@@ -1265,7 +1384,7 @@ fun FilteredReportsScreen(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = ReportRoyalIndigo,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1354,17 +1473,19 @@ private fun InteractiveDailyBarChartCard(
         mutableStateOf(if (peakIdx != null && (buckets.getOrNull(peakIdx)?.amount ?: 0.0) > 0.0) peakIdx else null)
     }
 
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val themeSecondary = MaterialTheme.colorScheme.secondary
     val activeAccent = when (filterType) {
-        ActivityFilterType.EXPENSES -> ReportRoyalIndigo
+        ActivityFilterType.EXPENSES -> themePrimary
         ActivityFilterType.INCOME -> IncomeGreen
         ActivityFilterType.TRANSFERS -> ReportTransferBlue
-        ActivityFilterType.ALL -> ReportRoyalIndigo
+        ActivityFilterType.ALL -> themePrimary
     }
     val activeAccentEnd = when (filterType) {
-        ActivityFilterType.EXPENSES -> ReportElectricViolet
+        ActivityFilterType.EXPENSES -> themeSecondary
         ActivityFilterType.INCOME -> Color(0xFF059669)
-        ActivityFilterType.TRANSFERS -> ReportRoyalIndigo
-        ActivityFilterType.ALL -> ReportElectricViolet
+        ActivityFilterType.TRANSFERS -> themePrimary
+        ActivityFilterType.ALL -> themeSecondary
     }
 
     val titleLabel = when (filterType) {
@@ -1630,7 +1751,7 @@ private fun InteractiveDailyBarChartCard(
                             text = CurrencyFormatter.format(inspectedBucket.amount, currencySymbol, false, language),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (isDark && activeAccent == ReportRoyalIndigo) Color(0xFFA5B4FC) else activeAccent,
+                                color = if (isDark && activeAccent == themePrimary) androidx.compose.ui.graphics.lerp(themePrimary, Color.White, 0.34f) else activeAccent,
                                 fontSize = 14.5.sp,
                                 fontFeatureSettings = "tnum"
                             )

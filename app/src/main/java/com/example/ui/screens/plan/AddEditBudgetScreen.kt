@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CalculatorEvaluator
 import com.example.ui.components.CalculatorKeypad
 import com.example.ui.components.HishabPatiDatePickerDialog
@@ -284,12 +285,33 @@ fun AddEditBudgetScreen(
         DateFormatter.localizeText(raw, language)
     }
 
-    val accentColor = parseBudgetHexColor(effectiveColorHex)
+    val isRoyalIndigoTheme = com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.ROYAL_INDIGO ||
+        com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.INDIGO_NIGHT
+    val activeBrandPrimary = if (isRoyalIndigoTheme) RoyalIndigoBrand else MaterialTheme.colorScheme.primary
+    val activeBrandSecondary = if (isRoyalIndigoTheme) ElectricVioletBrand else MaterialTheme.colorScheme.secondary
+    val activeBrandDarkText = if (isRoyalIndigoTheme) {
+        Color(0xFFA5B4FC)
+    } else {
+        androidx.compose.ui.graphics.lerp(activeBrandPrimary, Color.White, 0.35f)
+    }
+    val accentColor = if (isOverallMode) activeBrandPrimary else parseBudgetHexColor(effectiveColorHex)
 
-    val cardBg = if (isDark) Color(0xFF17192D) else Color.White
-    val subtleBg = if (isDark) Color(0xFF1F223B) else Color(0xFFF4F5FB)
-    val bottomBarBg = if (isDark) Color(0xFF121426).copy(alpha = 0.94f) else Color(0xFFF9FAFF).copy(alpha = 0.94f)
-    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else RoyalIndigoBrand.copy(alpha = 0.12f)
+    val cardBg = if (isDark) {
+        if (isRoyalIndigoTheme) Color(0xFF17192D) else BentoCardDefaults.containerColor(true, activeBrandPrimary, false)
+    } else {
+        Color.White
+    }
+    val subtleBg = if (isDark) {
+        if (isRoyalIndigoTheme) Color(0xFF1F223B) else androidx.compose.ui.graphics.lerp(Color(0xFF1B212A), activeBrandPrimary, 0.10f)
+    } else {
+        if (isRoyalIndigoTheme) Color(0xFFF4F5FB) else androidx.compose.ui.graphics.lerp(Color(0xFFF4F6F9), activeBrandPrimary, 0.045f)
+    }
+    val bottomBarBg = if (isDark) {
+        if (isRoyalIndigoTheme) Color(0xFF121426).copy(alpha = 0.94f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    } else {
+        if (isRoyalIndigoTheme) Color(0xFFF9FAFF).copy(alpha = 0.94f) else MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
+    }
+    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else activeBrandPrimary.copy(alpha = 0.12f)
     val cardShape = RoundedCornerShape(20.dp)
 
     BackHandler {
@@ -444,7 +466,7 @@ fun AddEditBudgetScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(RoyalIndigoBrand, ElectricVioletBrand)
+                                        listOf(activeBrandPrimary, activeBrandSecondary)
                                     )
                                 )
                                 .clickable { handleSave() }
@@ -490,8 +512,8 @@ fun AddEditBudgetScreen(
                     item {
                         Surface(
                             shape = cardShape,
-                            color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.18f else 0.08f),
-                            border = BorderStroke(1.dp, RoyalIndigoBrand.copy(alpha = 0.28f))
+                            color = activeBrandPrimary.copy(alpha = if (isDark) 0.18f else 0.08f),
+                            border = BorderStroke(1.dp, activeBrandPrimary.copy(alpha = 0.28f))
                         ) {
                             Row(
                                 modifier = Modifier
@@ -504,13 +526,13 @@ fun AddEditBudgetScreen(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(RoundedCornerShape(11.dp))
-                                        .background(RoyalIndigoBrand.copy(alpha = 0.2f)),
+                                        .background(activeBrandPrimary.copy(alpha = 0.2f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.PieChart,
                                         contentDescription = null,
-                                        tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        tint = if (isDark) activeBrandDarkText else activeBrandPrimary,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -577,10 +599,10 @@ fun AddEditBudgetScreen(
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = RoyalIndigoBrand,
+                                    focusedBorderColor = activeBrandPrimary,
                                     unfocusedBorderColor = borderCol,
-                                    focusedLabelColor = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                                    cursorColor = RoyalIndigoBrand
+                                    focusedLabelColor = if (isDark) activeBrandDarkText else activeBrandPrimary,
+                                    cursorColor = activeBrandPrimary
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -597,7 +619,7 @@ fun AddEditBudgetScreen(
                         color = cardBg,
                         border = BorderStroke(
                             width = if (showCalculator) 1.5.dp else 1.dp,
-                            color = if (showCalculator) RoyalIndigoBrand else borderCol
+                            color = if (showCalculator) activeBrandPrimary else borderCol
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -627,13 +649,13 @@ fun AddEditBudgetScreen(
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(9.dp),
-                                    color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.10f)
+                                    color = activeBrandPrimary.copy(alpha = if (isDark) 0.22f else 0.10f)
                                 ) {
                                     Text(
                                         text = "$currencyCode $currencySymbol",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        color = if (isDark) activeBrandDarkText else activeBrandPrimary,
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                     )
                                 }
@@ -673,7 +695,7 @@ fun AddEditBudgetScreen(
                                         Text(
                                             text = amountExpression,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand
+                                            color = if (isDark) activeBrandDarkText else activeBrandPrimary
                                         )
                                     } else if (amountExpression.isBlank()) {
                                         Text(
@@ -691,8 +713,8 @@ fun AddEditBudgetScreen(
                                         .background(
                                             Brush.linearGradient(
                                                 listOf(
-                                                    RoyalIndigoBrand.copy(alpha = 0.16f),
-                                                    ElectricVioletBrand.copy(alpha = 0.16f)
+                                                    activeBrandPrimary.copy(alpha = 0.16f),
+                                                    activeBrandSecondary.copy(alpha = 0.16f)
                                                 )
                                             )
                                         ),
@@ -701,7 +723,7 @@ fun AddEditBudgetScreen(
                                     Icon(
                                         imageVector = Icons.Default.Calculate,
                                         contentDescription = AppStrings.t("target_limit_label", language),
-                                        tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        tint = if (isDark) activeBrandDarkText else activeBrandPrimary,
                                         modifier = Modifier.size(21.dp)
                                     )
                                 }
@@ -747,13 +769,13 @@ fun AddEditBudgetScreen(
                                         modifier = Modifier
                                             .size(36.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.12f)),
+                                            .background(activeBrandPrimary.copy(alpha = if (isDark) 0.22f else 0.12f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.CalendarMonth,
                                             contentDescription = null,
-                                            tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                            tint = if (isDark) activeBrandDarkText else activeBrandPrimary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -773,13 +795,13 @@ fun AddEditBudgetScreen(
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
-                                    color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.10f)
+                                    color = activeBrandPrimary.copy(alpha = if (isDark) 0.22f else 0.10f)
                                 ) {
                                     Text(
                                         text = AppStrings.t("change", language),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        color = if (isDark) activeBrandDarkText else activeBrandPrimary,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                     )
                                 }
@@ -794,7 +816,7 @@ fun AddEditBudgetScreen(
                                     Icon(
                                         imageVector = Icons.Default.Repeat,
                                         contentDescription = null,
-                                        tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        tint = if (isDark) activeBrandDarkText else activeBrandPrimary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
@@ -822,7 +844,7 @@ fun AddEditBudgetScreen(
                                                         if (selected) {
                                                             Modifier.background(
                                                                 Brush.horizontalGradient(
-                                                                    listOf(RoyalIndigoBrand, ElectricVioletBrand)
+                                                                    listOf(activeBrandPrimary, activeBrandSecondary)
                                                                 )
                                                             )
                                                         } else {
@@ -874,10 +896,10 @@ fun AddEditBudgetScreen(
                                 maxLines = 2,
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = RoyalIndigoBrand,
+                                    focusedBorderColor = activeBrandPrimary,
                                     unfocusedBorderColor = borderCol,
-                                    focusedLabelColor = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
-                                    cursorColor = RoyalIndigoBrand
+                                    focusedLabelColor = if (isDark) activeBrandDarkText else activeBrandPrimary,
+                                    cursorColor = activeBrandPrimary
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -924,7 +946,7 @@ fun AddEditBudgetScreen(
                                         Icon(
                                             imageVector = Icons.Default.HelpOutline,
                                             contentDescription = AppStrings.t("tracking_mode_info_title", language),
-                                            tint = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                            tint = if (isDark) activeBrandDarkText else activeBrandPrimary,
                                             modifier = Modifier.size(19.dp)
                                         )
                                     }
@@ -953,7 +975,7 @@ fun AddEditBudgetScreen(
                                                 if (autoSelected) {
                                                     Modifier.background(
                                                         Brush.horizontalGradient(
-                                                            listOf(RoyalIndigoBrand, ElectricVioletBrand)
+                                                            listOf(activeBrandPrimary, activeBrandSecondary)
                                                         )
                                                     )
                                                 } else {
@@ -996,7 +1018,7 @@ fun AddEditBudgetScreen(
                                                 if (manualSelected) {
                                                     Modifier.background(
                                                         Brush.horizontalGradient(
-                                                            listOf(RoyalIndigoBrand, ElectricVioletBrand)
+                                                            listOf(activeBrandPrimary, activeBrandSecondary)
                                                         )
                                                     )
                                                 } else {
@@ -1164,7 +1186,7 @@ fun AddEditBudgetScreen(
                             Text(
                                 text = AppStrings.t("overall_budget_mode_banner", language),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand
+                                color = if (isDark) activeBrandDarkText else activeBrandPrimary
                             )
                         }
                     }

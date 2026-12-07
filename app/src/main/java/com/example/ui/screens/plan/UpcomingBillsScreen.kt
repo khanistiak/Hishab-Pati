@@ -44,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,20 +69,296 @@ import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
-import com.example.ui.components.TranslucentCard
+import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.screens.home.resolveAccountCardColor
+import com.example.data.model.ThemeColorOption
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.ambientPalette
+import com.example.ui.theme.isRoyalIndigoSignature
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
 import kotlin.math.abs
 
 private val RoyalIndigo = Color(0xFF3B38F5)
 private val RoyalIndigoLight = Color(0xFF818CF8)
-private val LightCanvasBg = Color(0xFFF4F6F9)
 private val CoralAmberLight = Color(0xFFD9480F)
 private val CoralAmberDark = Color(0xFFFB923C)
+
+private fun Modifier.upcomingBillsAmbientBackground(
+    isDark: Boolean,
+    themeColor: ThemeColorOption
+): Modifier = this.drawBehind {
+    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
+    val palette = themeColor.ambientPalette()
+    val primary = Color(themeColor.primaryHex)
+    val secondary = Color(themeColor.secondaryHex)
+
+    val baseGradient = if (isDark) {
+        if (isRoyalIndigo) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF090D16),
+                    Color(0xFF111827),
+                    Color(0xFF0B132B)
+                )
+            )
+        } else {
+            Brush.verticalGradient(colors = palette.darkGradientStops)
+        }
+    } else if (isRoyalIndigo) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFE0E7FF), // Soft lavender / royal indigo tint
+                Color(0xFFFCE7F3), // Soft pastel rose-pink blend
+                Color(0xFFEFF6FF), // Cool airy sky tint
+                Color(0xFFF8FAFC)  // Clean soft light surface
+            )
+        )
+    } else {
+        Brush.verticalGradient(colors = palette.lightAuroraStops)
+    }
+    drawRect(brush = baseGradient)
+
+    if (isDark) {
+        if (isRoyalIndigo) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF4F46E5).copy(alpha = 0.16f),
+                        Color(0xFF3730A3).copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.12f, size.height * 0.08f),
+                    radius = size.width * 0.75f
+                ),
+                radius = size.width * 0.75f,
+                center = Offset(size.width * 0.12f, size.height * 0.08f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF818CF8).copy(alpha = 0.10f),
+                        Color(0xFF38BDF8).copy(alpha = 0.05f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.22f),
+                    radius = size.width * 0.65f
+                ),
+                radius = size.width * 0.65f,
+                center = Offset(size.width * 0.88f, size.height * 0.22f)
+            )
+        } else {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primary.copy(alpha = 0.18f),
+                        primary.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.12f, size.height * 0.08f),
+                    radius = size.width * 0.75f
+                ),
+                radius = size.width * 0.75f,
+                center = Offset(size.width * 0.12f, size.height * 0.08f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        secondary.copy(alpha = 0.12f),
+                        primary.copy(alpha = 0.05f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.22f),
+                    radius = size.width * 0.65f
+                ),
+                radius = size.width * 0.65f,
+                center = Offset(size.width * 0.88f, size.height * 0.22f)
+            )
+        }
+    } else if (isRoyalIndigo) {
+        // Top-right soft pastel rose-pink glow
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFF43F5E).copy(alpha = 0.13f),
+                    Color(0xFFFB7185).copy(alpha = 0.08f),
+                    Color(0xFFFBCFE8).copy(alpha = 0.04f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.90f, size.height * 0.06f),
+                radius = size.width * 0.68f
+            ),
+            radius = size.width * 0.68f,
+            center = Offset(size.width * 0.90f, size.height * 0.06f)
+        )
+        // Top-left soft pastel lavender / Royal Indigo glow
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF4F46E5).copy(alpha = 0.14f),
+                    Color(0xFF6366F1).copy(alpha = 0.08f),
+                    Color(0xFFE0E7FF).copy(alpha = 0.04f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.10f, size.height * 0.09f),
+                radius = size.width * 0.78f
+            ),
+            radius = size.width * 0.78f,
+            center = Offset(size.width * 0.10f, size.height * 0.09f)
+        )
+        // Mid-canvas cool sky & lavender ambient wash
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF818CF8).copy(alpha = 0.07f),
+                    Color(0xFF38BDF8).copy(alpha = 0.04f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.50f, size.height * 0.45f),
+                radius = size.width * 0.80f
+            ),
+            radius = size.width * 0.80f,
+            center = Offset(size.width * 0.50f, size.height * 0.45f)
+        )
+    } else {
+        val rightBloom = palette.lightTopRightBloom
+        val leftBloom = palette.lightTopLeftBloom
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    rightBloom[0].copy(alpha = 0.13f),
+                    rightBloom[1].copy(alpha = 0.08f),
+                    rightBloom[2].copy(alpha = 0.04f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.90f, size.height * 0.06f),
+                radius = size.width * 0.68f
+            ),
+            radius = size.width * 0.68f,
+            center = Offset(size.width * 0.90f, size.height * 0.06f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    leftBloom[0].copy(alpha = 0.14f),
+                    leftBloom[1].copy(alpha = 0.08f),
+                    leftBloom[2].copy(alpha = 0.04f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.10f, size.height * 0.09f),
+                radius = size.width * 0.78f
+            ),
+            radius = size.width * 0.78f,
+            center = Offset(size.width * 0.10f, size.height * 0.09f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    primary.copy(alpha = 0.06f),
+                    secondary.copy(alpha = 0.035f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.50f, size.height * 0.45f),
+                radius = size.width * 0.80f
+            ),
+            radius = size.width * 0.80f,
+            center = Offset(size.width * 0.50f, size.height * 0.45f)
+        )
+    }
+}
+
+@Composable
+private fun UpcomingBillFrostedCard(
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = BentoCardDefaults.CornerRadius,
+    elevation: Dp = 5.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val themeColor = LocalThemeColorOption.current
+    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val surfaceBrush = remember(isDark, isRoyalIndigo, primaryColor, themeColor) {
+        if (isDark) {
+            if (isRoyalIndigo) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1E293B).copy(alpha = 0.92f),
+                        Color(0xFF172033).copy(alpha = 0.88f)
+                    )
+                )
+            } else {
+                val top = lerp(Color(0xFF161B22), primaryColor, 0.09f)
+                val bottom = lerp(Color(0xFF12171D), primaryColor, 0.06f)
+                Brush.verticalGradient(
+                    colors = listOf(
+                        top.copy(alpha = 0.92f),
+                        bottom.copy(alpha = 0.88f)
+                    )
+                )
+            }
+        } else {
+            if (isRoyalIndigo) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.93f),
+                        Color(0xFFFDFEFF).copy(alpha = 0.87f)
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.94f),
+                        lerp(Color.White, primaryColor, 0.025f).copy(alpha = 0.89f)
+                    )
+                )
+            }
+        }
+    }
+    val borderBrush = remember(isDark, isRoyalIndigo, primaryColor, themeColor) {
+        if (isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.24f),
+                    if (isRoyalIndigo) Color(0x38818CF8) else primaryColor.copy(alpha = 0.22f),
+                    Color.Black.copy(alpha = 0.30f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.98f),
+                    if (isRoyalIndigo) Color(0x2E6366F1) else primaryColor.copy(alpha = 0.18f),
+                    Color(0x240F172A)
+                )
+            )
+        }
+    }
+
+    val baseModifier = modifier
+        .bentoCardDepth(
+            shape = shape,
+            isDarkTheme = isDark,
+            elevation = elevation
+        )
+        .background(brush = surfaceBrush, shape = shape)
+        .border(width = 1.dp, brush = borderBrush, shape = shape)
+
+    val interactiveModifier = if (onClick != null) {
+        baseModifier.clickable(onClick = onClick)
+    } else {
+        baseModifier
+    }
+
+    Box(modifier = interactiveModifier) {
+        content()
+    }
+}
 
 @Composable
 fun UpcomingBillsScreen(
@@ -96,11 +375,17 @@ fun UpcomingBillsScreen(
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBn = language == AppLanguage.BANGLA
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    val themeColor = LocalThemeColorOption.current
+    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
     val remindersActive = extendedSettings.notificationsEnabled &&
         (extendedSettings.creditPaymentDueReminderEnabled || extendedSettings.borrowLendingAlertsEnabled)
 
-    val screenBg = if (isDark) MaterialTheme.colorScheme.background else LightCanvasBg
-    val indigoAccent = if (isDark) RoyalIndigoLight else RoyalIndigo
+    val primaryThemeColor = MaterialTheme.colorScheme.primary
+    val indigoAccent = if (isRoyalIndigo) {
+        if (isDark) RoyalIndigoLight else RoyalIndigo
+    } else {
+        if (isDark) lerp(primaryThemeColor, Color.White, 0.25f) else primaryThemeColor
+    }
     val borrowedAccent = if (isDark) CoralAmberDark else CoralAmberLight
 
     val scrollState = rememberLazyListState()
@@ -164,7 +449,7 @@ fun UpcomingBillsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(screenBg)
+            .upcomingBillsAmbientBackground(isDark = isDark, themeColor = themeColor)
             .testTag("upcoming_bills_screen")
     ) {
         LazyColumn(
@@ -382,7 +667,7 @@ fun UpcomingBillsScreen(
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = if (remindersActive) {
-                        RoyalIndigo.copy(alpha = if (isDark) 0.24f else 0.10f)
+                        (if (isRoyalIndigo) RoyalIndigo else primaryThemeColor).copy(alpha = if (isDark) 0.24f else 0.10f)
                     } else {
                         if (isDark) Color(0xFF1E293B).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.90f)
                     },
@@ -476,10 +761,11 @@ private fun TotalUpcomingPayableCard(
     borrowedAccent: Color,
     modifier: Modifier = Modifier
 ) {
-    TranslucentCard(
+    UpcomingBillFrostedCard(
+        isDark = isDark,
         modifier = modifier.testTag("upcoming_bills_summary_card"),
         cornerRadius = BentoCardDefaults.CornerRadius,
-        isDarkTheme = isDark
+        elevation = 5.5.dp
     ) {
         Column(
             modifier = Modifier
@@ -514,7 +800,7 @@ private fun TotalUpcomingPayableCard(
                 if (activeCount > 0) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = RoyalIndigo.copy(alpha = if (isDark) 0.24f else 0.10f),
+                        color = indigoAccent.copy(alpha = if (isDark) 0.20f else 0.10f),
                         border = BorderStroke(
                             width = 1.dp,
                             color = indigoAccent.copy(alpha = if (isDark) 0.30f else 0.18f)
@@ -619,10 +905,10 @@ private fun SummarySplitTile(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = accentColor.copy(alpha = if (isDark) 0.14f else 0.065f),
+        color = accentColor.copy(alpha = if (isDark) 0.16f else 0.08f),
         border = BorderStroke(
             width = 1.dp,
-            color = accentColor.copy(alpha = if (isDark) 0.24f else 0.14f)
+            color = accentColor.copy(alpha = if (isDark) 0.28f else 0.18f)
         )
     ) {
         Column(
@@ -699,7 +985,7 @@ private fun BillSectionHeader(
             Spacer(modifier = Modifier.width(8.dp))
             Surface(
                 shape = RoundedCornerShape(50),
-                color = RoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.10f),
+                color = indigoAccent.copy(alpha = if (isDark) 0.20f else 0.10f),
                 border = BorderStroke(1.dp, indigoAccent.copy(alpha = 0.20f))
             ) {
                 Text(
@@ -718,7 +1004,7 @@ private fun BillSectionHeader(
             Spacer(modifier = Modifier.width(8.dp))
             Surface(
                 shape = RoundedCornerShape(50),
-                color = RoyalIndigo.copy(alpha = if (isDark) 0.20f else 0.09f),
+                color = indigoAccent.copy(alpha = if (isDark) 0.18f else 0.09f),
                 border = BorderStroke(
                     width = 1.dp,
                     color = indigoAccent.copy(alpha = if (isDark) 0.30f else 0.22f)
@@ -776,10 +1062,11 @@ private fun CreditCardBillItemCard(
         }
     }
 
-    TranslucentCard(
+    UpcomingBillFrostedCard(
+        isDark = isDark,
         modifier = modifier.testTag("upcoming_cc_card_${account.id}"),
         cornerRadius = BentoCardDefaults.CompactCornerRadius,
-        isDarkTheme = isDark,
+        elevation = 4.5.dp,
         onClick = onClick
     ) {
         Row(
@@ -868,10 +1155,11 @@ private fun BorrowedDueItemCard(
 ) {
     val hasActiveBalance = remaining > 0.0
 
-    TranslucentCard(
+    UpcomingBillFrostedCard(
+        isDark = isDark,
         modifier = modifier.testTag("upcoming_borrowed_card_${debt.id}"),
         cornerRadius = BentoCardDefaults.CompactCornerRadius,
-        isDarkTheme = isDark,
+        elevation = 4.5.dp,
         onClick = onClick
     ) {
         Row(
@@ -1057,10 +1345,11 @@ private fun EmptyBillsCard(
     indigoAccent: Color,
     modifier: Modifier = Modifier
 ) {
-    TranslucentCard(
+    UpcomingBillFrostedCard(
+        isDark = isDark,
         modifier = modifier,
         cornerRadius = BentoCardDefaults.CornerRadius,
-        isDarkTheme = isDark
+        elevation = 4.5.dp
     ) {
         Row(
             modifier = Modifier

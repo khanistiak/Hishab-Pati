@@ -206,6 +206,7 @@ object DateFormatter {
     private val fullDateFormat = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.US)
     private val monthYearFormat = SimpleDateFormat("MMMM yyyy", Locale.US)
     private val shortMonthYearFormat = SimpleDateFormat("MMM yyyy", Locale.US)
+    private val dayMonthFormat = SimpleDateFormat("dd MMM", Locale.US)
 
     fun localizeText(formatted: String, language: AppLanguage): String {
         if (language != AppLanguage.BANGLA) return formatted
@@ -290,6 +291,15 @@ object DateFormatter {
 
     fun formatShortMonthYear(timestamp: Long, language: AppLanguage = CurrencyFormatter.currentLanguage): String {
         val formatted = shortMonthYearFormat.format(Date(timestamp))
+        return if (language == AppLanguage.BANGLA) {
+            localizeText(formatted, language)
+        } else {
+            formatted
+        }
+    }
+
+    fun formatDayMonth(timestamp: Long, language: AppLanguage = CurrencyFormatter.currentLanguage): String {
+        val formatted = dayMonthFormat.format(Date(timestamp))
         return if (language == AppLanguage.BANGLA) {
             localizeText(formatted, language)
         } else {

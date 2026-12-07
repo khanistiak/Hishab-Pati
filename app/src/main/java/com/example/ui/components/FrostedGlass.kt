@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.derivedStateOf
@@ -34,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.isRoyalIndigoSignature
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -97,6 +101,7 @@ class FrostedBackdropState(
     var hasRecordedBackground: Boolean by mutableStateOf(false)
     var lazyListState: LazyListState? by mutableStateOf(null)
     var scrollTick: Int by mutableIntStateOf(0)
+    var backgroundTick: Int by mutableIntStateOf(0)
     var activeContentLayer: GraphicsLayer? by mutableStateOf(null)
     private val recordedContentLayers = HashSet<GraphicsLayer>()
     var targetGlassProgress: Float by mutableFloatStateOf(0f)
@@ -106,22 +111,36 @@ class FrostedBackdropState(
     }
 
     fun isLayerRecorded(layer: GraphicsLayer): Boolean = recordedContentLayers.contains(layer)
+
+    fun unregisterLayer(layer: GraphicsLayer) {
+        recordedContentLayers.remove(layer)
+        if (activeContentLayer === layer) {
+            activeContentLayer = null
+        }
+    }
 }
 
 val LocalFrostedBackdropState = staticCompositionLocalOf<FrostedBackdropState?> { null }
 
-fun Modifier.recordFrostedBackground(backdropState: FrostedBackdropState?): Modifier {
+fun Modifier.recordFrostedBackground(
+    backdropState: FrostedBackdropState?,
+    stateKey: Any? = null
+): Modifier {
     val bgLayer = backdropState?.backgroundGraphicsLayer ?: return this
     return this
         .onGloballyPositioned { coords ->
             backdropState.backgroundOriginInRoot = coords.positionInRoot()
         }
         .drawWithContent {
-            bgLayer.record {
-                this@drawWithContent.drawContent()
+            val observedKey = stateKey?.hashCode() ?: 0
+            if (observedKey != Int.MIN_VALUE) {
+                bgLayer.record {
+                    this@drawWithContent.drawContent()
+                }
+                backdropState.hasRecordedBackground = true
+                backdropState.backgroundTick = (backdropState.backgroundTick + 1) % 100000
             }
-            backdropState.hasRecordedBackground = true
-            drawLayer(bgLayer)
+            this@drawWithContent.drawContent()
         }
 }
 
@@ -134,10 +153,12 @@ fun Modifier.recordFrostedBackdrop(
     val targetLayer = contentLayer ?: backdropState?.graphicsLayer ?: return this
     return this
         .onGloballyPositioned { coords ->
-            if (isActive) {
-                backdropState?.layerOriginInRoot = coords.positionInRoot()
-                backdropState?.lazyListState = lazyListState
-                backdropState?.activeContentLayer = targetLayer
+            if (isActive && backdropState != null) {
+                backdropState.layerOriginInRoot = coords.positionInRoot()
+                backdropState.lazyListState = lazyListState
+                if (backdropState.isLayerRecorded(targetLayer) && !targetLayer.isReleased) {
+                    backdropState.activeContentLayer = targetLayer
+                }
             }
         }
         .drawWithContent {
@@ -239,11 +260,19 @@ fun rememberScrollAwareGlassLayout(
         }
     }
 
+    DisposableEffect(frostedBackdropState, tabContentGraphicsLayer) {
+        onDispose {
+            frostedBackdropState?.unregisterLayer(tabContentGraphicsLayer)
+        }
+    }
+
     LaunchedEffect(targetGlassProgress, listState, tabContentGraphicsLayer, isActive) {
-        if (isActive) {
-            frostedBackdropState?.targetGlassProgress = targetGlassProgress
-            frostedBackdropState?.lazyListState = listState
-            frostedBackdropState?.activeContentLayer = tabContentGraphicsLayer
+        if (isActive && frostedBackdropState != null) {
+            frostedBackdropState.targetGlassProgress = targetGlassProgress
+            frostedBackdropState.lazyListState = listState
+            if (frostedBackdropState.isLayerRecorded(tabContentGraphicsLayer) && !tabContentGraphicsLayer.isReleased) {
+                frostedBackdropState.activeContentLayer = tabContentGraphicsLayer
+            }
         }
     }
 
@@ -307,11 +336,19 @@ fun rememberScrollAwareGlassLayout(
         }
     }
 
+    DisposableEffect(frostedBackdropState, tabContentGraphicsLayer) {
+        onDispose {
+            frostedBackdropState?.unregisterLayer(tabContentGraphicsLayer)
+        }
+    }
+
     LaunchedEffect(targetGlassProgress, tabContentGraphicsLayer, isActive) {
-        if (isActive) {
-            frostedBackdropState?.targetGlassProgress = targetGlassProgress
-            frostedBackdropState?.lazyListState = null
-            frostedBackdropState?.activeContentLayer = tabContentGraphicsLayer
+        if (isActive && frostedBackdropState != null) {
+            frostedBackdropState.targetGlassProgress = targetGlassProgress
+            frostedBackdropState.lazyListState = null
+            if (frostedBackdropState.isLayerRecorded(tabContentGraphicsLayer) && !tabContentGraphicsLayer.isReleased) {
+                frostedBackdropState.activeContentLayer = tabContentGraphicsLayer
+            }
         }
     }
 
@@ -347,6 +384,8 @@ fun BoxScope.ScrollAwareFixedHeader(
     val surfaceColor = MaterialTheme.colorScheme.surface
     val backgroundColor = MaterialTheme.colorScheme.background
     val primaryColor = MaterialTheme.colorScheme.primary
+    val themeColor = LocalThemeColorOption.current
+    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
     val isDarkHeader = LocalIsDarkTheme.current ?: (surfaceColor.luminance() < 0.5f)
     val supportsRenderEffectBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -359,23 +398,29 @@ fun BoxScope.ScrollAwareFixedHeader(
             surfaceColor.copy(alpha = 0.16f)
         }
     }
-    val headerOverlayBrush = remember(isDarkHeader, alwaysFrosted, supportsRenderEffectBlur) {
+    val headerOverlayBrush = remember(isDarkHeader, alwaysFrosted, supportsRenderEffectBlur, isRoyalIndigo, primaryColor) {
+        val darkTop = if (isRoyalIndigo) Color(0xFF0F172A) else lerp(Color(0xFF12171E), primaryColor, 0.11f)
+        val darkMid = if (isRoyalIndigo) Color(0xFF1E293B) else lerp(Color(0xFF1A212B), primaryColor, 0.09f)
+        val lightTop = if (isRoyalIndigo) Color.White else lerp(Color.White, primaryColor, 0.06f)
+        val lightMid = if (isRoyalIndigo) Color(0xFFF8FAFC) else lerp(Color(0xFFF8FAFC), primaryColor, 0.07f)
+        val lightBottom = if (isRoyalIndigo) Color(0xFFF4F6F9) else lerp(Color(0xFFF4F6F9), primaryColor, 0.055f)
+
         if (alwaysFrosted) {
             if (isDarkHeader) {
                 if (supportsRenderEffectBlur) {
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF0F172A).copy(alpha = 0.84f),
-                            Color(0xFF1E293B).copy(alpha = 0.78f),
-                            Color(0xFF0F172A).copy(alpha = 0.74f)
+                            darkTop.copy(alpha = 0.84f),
+                            darkMid.copy(alpha = 0.78f),
+                            darkTop.copy(alpha = 0.74f)
                         )
                     )
                 } else {
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF0F172A).copy(alpha = 0.94f),
-                            Color(0xFF1E293B).copy(alpha = 0.91f),
-                            Color(0xFF0F172A).copy(alpha = 0.88f)
+                            darkTop.copy(alpha = 0.94f),
+                            darkMid.copy(alpha = 0.91f),
+                            darkTop.copy(alpha = 0.88f)
                         )
                     )
                 }
@@ -383,17 +428,17 @@ fun BoxScope.ScrollAwareFixedHeader(
                 if (supportsRenderEffectBlur) {
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.84f),
-                            Color(0xFFF8FAFC).copy(alpha = 0.78f),
-                            Color(0xFFF4F6F9).copy(alpha = 0.74f)
+                            lightTop.copy(alpha = 0.84f),
+                            lightMid.copy(alpha = 0.78f),
+                            lightBottom.copy(alpha = 0.74f)
                         )
                     )
                 } else {
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.94f),
-                            Color(0xFFF8FAFC).copy(alpha = 0.91f),
-                            Color(0xFFF4F6F9).copy(alpha = 0.88f)
+                            lightTop.copy(alpha = 0.94f),
+                            lightMid.copy(alpha = 0.91f),
+                            lightBottom.copy(alpha = 0.88f)
                         )
                     )
                 }
@@ -402,36 +447,38 @@ fun BoxScope.ScrollAwareFixedHeader(
             if (isDarkHeader) {
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF0F172A).copy(alpha = 0.36f),
-                        Color(0xFF1E293B).copy(alpha = 0.28f),
+                        darkTop.copy(alpha = 0.36f),
+                        darkMid.copy(alpha = 0.28f),
                         Color.Transparent
                     )
                 )
             } else {
                 Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.32f),
-                        Color.White.copy(alpha = 0.22f),
+                        lightTop.copy(alpha = 0.32f),
+                        lightMid.copy(alpha = 0.22f),
                         Color.Transparent
                     )
                 )
             }
         }
     }
-    val bottomHairlineBrush = remember(isDarkHeader, primaryColor) {
+    val bottomHairlineBrush = remember(isDarkHeader, primaryColor, isRoyalIndigo) {
         if (isDarkHeader) {
+            val midColor = if (isRoyalIndigo) Color.White.copy(alpha = 0.14f) else primaryColor.copy(alpha = 0.22f)
             Brush.horizontalGradient(
                 listOf(
                     Color.White.copy(alpha = 0.06f),
-                    Color.White.copy(alpha = 0.14f),
+                    midColor,
                     Color.White.copy(alpha = 0.06f)
                 )
             )
         } else {
+            val midColor = if (isRoyalIndigo) Color(0xFF94A3B8).copy(alpha = 0.20f) else primaryColor.copy(alpha = 0.18f)
             Brush.horizontalGradient(
                 listOf(
                     primaryColor.copy(alpha = 0.08f),
-                    Color(0xFF94A3B8).copy(alpha = 0.20f),
+                    midColor,
                     primaryColor.copy(alpha = 0.08f)
                 )
             )
@@ -487,7 +534,8 @@ fun FrostedGlassSurface(
 ) {
     val backdropState = LocalFrostedBackdropState.current
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
-    var surfaceOffsetInRoot by remember(isDark) { mutableStateOf(Offset.Zero) }
+    val themeColor = LocalThemeColorOption.current
+    var surfaceOffsetInRoot by remember(isDark, themeColor) { mutableStateOf(Offset.Zero) }
     val reducedMotion = rememberReducedMotionEnabled()
 
     val rawTargetProgress = glassProgressOverride ?: backdropState?.targetGlassProgress ?: 1f
@@ -510,8 +558,8 @@ fun FrostedGlassSurface(
             .then(if (border != null && effectiveGlassProgress > 0.05f) Modifier.border(border, shape) else Modifier),
         contentAlignment = Alignment.Center
     ) {
-        // Blurred backdrop layer + tint (keyed by isDark so theme switches never reuse cached dark backdrop layers)
-        key(isDark) {
+        // Blurred backdrop layer + tint (keyed by isDark and themeColor so theme switches never reuse cached backdrop layers)
+        key(isDark, themeColor) {
         if (effectiveGlassProgress > 0.005f) {
             Box(
                 modifier = Modifier
@@ -557,22 +605,28 @@ fun FrostedGlassSurface(
                             val listState = backdropState?.lazyListState
                             val activeLayer = backdropState?.activeContentLayer ?: backdropState?.graphicsLayer
                             val scrollRead = (backdropState?.scrollTick ?: 0) +
+                                (backdropState?.backgroundTick ?: 0) +
                                 (listState?.firstVisibleItemIndex ?: 0) +
                                 (listState?.firstVisibleItemScrollOffset ?: 0) +
-                                (if (currentIsDark) 1 else 0)
+                                (if (currentIsDark) 1 else 0) +
+                                themeColor.ordinal
                             if (scrollRead >= 0) {
                                 drawRect(color = baseBackgroundColor)
                                 val bgLayer = backdropState?.backgroundGraphicsLayer
-                                if (bgLayer != null && backdropState.hasRecordedBackground) {
+                                if (bgLayer != null && !bgLayer.isReleased && backdropState.hasRecordedBackground) {
                                     val bgDx = backdropState.backgroundOriginInRoot.x - surfaceOffsetInRoot.x
                                     val bgDy = backdropState.backgroundOriginInRoot.y - surfaceOffsetInRoot.y
                                     translate(left = bgDx, top = bgDy) {
                                         drawLayer(bgLayer)
                                     }
                                 }
-                                if (activeLayer != null && (backdropState?.hasRecordedContent == true || backdropState?.isLayerRecorded(activeLayer) == true)) {
-                                    val dx = (backdropState?.layerOriginInRoot?.x ?: 0f) - surfaceOffsetInRoot.x
-                                    val dy = (backdropState?.layerOriginInRoot?.y ?: 0f) - surfaceOffsetInRoot.y
+                                if (backdropState != null &&
+                                    activeLayer != null &&
+                                    !activeLayer.isReleased &&
+                                    backdropState.isLayerRecorded(activeLayer)
+                                ) {
+                                    val dx = backdropState.layerOriginInRoot.x - surfaceOffsetInRoot.x
+                                    val dy = backdropState.layerOriginInRoot.y - surfaceOffsetInRoot.y
                                     translate(left = dx, top = dy) {
                                         drawLayer(activeLayer)
                                     }

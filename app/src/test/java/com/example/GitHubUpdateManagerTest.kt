@@ -113,13 +113,14 @@ class GitHubUpdateManagerTest {
     }
 
     @Test
-    fun appVersion_isUpdatedTo280_andDefaultComparatorUsesBuildConfig() {
-        assertEquals("2.8.0", BuildConfig.VERSION_NAME)
-        assertEquals(280, BuildConfig.VERSION_CODE)
-        assertFalse(GitHubUpdateManager.isNewerVersion("v2.8.0"))
-        assertFalse(GitHubUpdateManager.isNewerVersion("2.1.1"))
+    fun appVersion_isUpdatedTo303_andDefaultComparatorUsesBuildConfig() {
+        assertEquals("3.0.3", BuildConfig.VERSION_NAME)
+        assertEquals(303, BuildConfig.VERSION_CODE)
+        assertFalse(GitHubUpdateManager.isNewerVersion("v3.0.3"))
+        assertFalse(GitHubUpdateManager.isNewerVersion("3.0.2"))
         assertFalse(GitHubUpdateManager.isNewerVersion("v1.0.0"))
-        assertTrue(GitHubUpdateManager.isNewerVersion("v2.1.3"))
-        assertTrue(GitHubUpdateManager.isNewerVersion("v2.2.0"))
+        assertTrue(GitHubUpdateManager.isNewerVersion("v3.0.4"))
+        assertTrue(GitHubUpdateManager.isNewerVersion("v3.1.0"))
+        assertTrue(GitHubUpdateManager.isNewerVersion("Hishab Pati v3.0.4"))
     }
 }

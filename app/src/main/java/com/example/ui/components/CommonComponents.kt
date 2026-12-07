@@ -1,14 +1,27 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,31 +57,45 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.CardBackgroundLight
 import com.example.ui.theme.CardBorderLight
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.isRoyalIndigoSignature
+import kotlin.math.roundToInt
 
-import androidx.compose.ui.graphics.luminance
+import com.example.data.model.ThemeColorOption
 
 /**
  * Centralized signature Bento box card styling shared across Home, Activity, Plan, Insights,
@@ -77,22 +104,146 @@ import androidx.compose.ui.graphics.luminance
 object BentoCardDefaults {
     val CornerRadius: Dp = 24.dp
     val CompactCornerRadius: Dp = 20.dp
-    val DefaultElevation: Dp = 1.5.dp
+    val DefaultElevation: Dp = 4.5.dp
 
-    fun containerColor(isDarkTheme: Boolean): Color =
-        if (isDarkTheme) CardBackgroundDark else CardBackgroundLight
+    @Volatile
+    var activeThemeColor: ThemeColorOption = ThemeColorOption.ROYAL_INDIGO
 
-    fun borderColor(isDarkTheme: Boolean): Color =
-        if (isDarkTheme) Color(0x22FFFFFF) else CardBorderLight
+    fun containerColor(isDarkTheme: Boolean): Color {
+        val currentTheme = activeThemeColor
+        if (!currentTheme.isRoyalIndigoSignature()) {
+            return containerColor(
+                isDarkTheme = isDarkTheme,
+                accentColor = Color(currentTheme.primaryHex),
+                isRoyalIndigo = false
+            )
+        }
+        return if (isDarkTheme) CardBackgroundDark else CardBackgroundLight
+    }
+
+    fun containerColor(isDarkTheme: Boolean, accentColor: Color?, isRoyalIndigo: Boolean): Color {
+        if (isRoyalIndigo || accentColor == null) {
+            return if (isDarkTheme) CardBackgroundDark else CardBackgroundLight
+        }
+        return if (isDarkTheme) {
+            // Use a neutral dark slate base instead of purple-indigo CardBackgroundDark (0xFF1E1E2E)
+            lerp(Color(0xFF161B22), accentColor, 0.08f)
+        } else {
+            lerp(CardBackgroundLight, accentColor, 0.022f)
+        }
+    }
+
+    fun borderColor(isDarkTheme: Boolean): Color {
+        val currentTheme = activeThemeColor
+        if (!currentTheme.isRoyalIndigoSignature()) {
+            return if (isDarkTheme) {
+                lerp(Color.White, Color(currentTheme.primaryHex), 0.25f).copy(alpha = 0.17f)
+            } else {
+                Color(currentTheme.primaryHex).copy(alpha = 0.14f)
+            }
+        }
+        return if (isDarkTheme) Color(0x28FFFFFF) else CardBorderLight
+    }
+
+    fun borderBrush(isDarkTheme: Boolean): Brush {
+        val currentTheme = activeThemeColor
+        if (!currentTheme.isRoyalIndigoSignature()) {
+            return borderBrush(
+                isDarkTheme = isDarkTheme,
+                accentColor = Color(currentTheme.primaryHex),
+                isRoyalIndigo = false
+            )
+        }
+        return if (isDarkTheme) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.22f),
+                    Color.White.copy(alpha = 0.10f),
+                    Color.Black.copy(alpha = 0.28f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    Color(0x1A6366F1),
+                    Color(0x220F172A)
+                )
+            )
+        }
+    }
+
+    fun borderBrush(isDarkTheme: Boolean, accentColor: Color?, isRoyalIndigo: Boolean): Brush {
+        if (isRoyalIndigo || accentColor == null) {
+            return if (isDarkTheme) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.22f),
+                        Color.White.copy(alpha = 0.10f),
+                        Color.Black.copy(alpha = 0.28f)
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.92f),
+                        Color(0x1A6366F1),
+                        Color(0x220F172A)
+                    )
+                )
+            }
+        }
+        return if (isDarkTheme) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    lerp(Color.White, accentColor, 0.24f).copy(alpha = 0.24f),
+                    accentColor.copy(alpha = 0.14f),
+                    Color.Black.copy(alpha = 0.28f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    accentColor.copy(alpha = 0.15f),
+                    Color(0x1E0F172A)
+                )
+            )
+        }
+    }
 
     fun borderStroke(isDarkTheme: Boolean, width: Dp = 1.dp): BorderStroke =
-        BorderStroke(width, borderColor(isDarkTheme))
+        BorderStroke(width, borderBrush(isDarkTheme))
+
+    fun borderStroke(
+        isDarkTheme: Boolean,
+        accentColor: Color?,
+        isRoyalIndigo: Boolean,
+        width: Dp = 1.dp
+    ): BorderStroke = BorderStroke(width, borderBrush(isDarkTheme, accentColor, isRoyalIndigo))
 
     fun shadowAmbientColor(isDarkTheme: Boolean): Color =
-        if (isDarkTheme) Color.Transparent else Color(0xFF4F46E5).copy(alpha = 0.06f)
+        if (isDarkTheme) Color.Black.copy(alpha = 0.36f) else Color(0xFF0F172A).copy(alpha = 0.08f)
 
     fun shadowSpotColor(isDarkTheme: Boolean): Color =
-        if (isDarkTheme) Color.Transparent else Color(0xFF4F46E5).copy(alpha = 0.10f)
+        if (isDarkTheme) Color.Black.copy(alpha = 0.52f) else Color(0xFF0F172A).copy(alpha = 0.15f)
+}
+
+fun Modifier.bentoCardDepth(
+    shape: Shape,
+    isDarkTheme: Boolean,
+    elevation: Dp = BentoCardDefaults.DefaultElevation
+): Modifier = if (elevation > 0.dp) {
+    this
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            ambientColor = BentoCardDefaults.shadowAmbientColor(isDarkTheme),
+            spotColor = BentoCardDefaults.shadowSpotColor(isDarkTheme)
+        )
+        .clip(shape)
+} else {
+    this.clip(shape)
 }
 
 @Composable
@@ -105,35 +256,25 @@ fun TranslucentCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val bgColor = remember(isDarkTheme) {
-        BentoCardDefaults.containerColor(isDarkTheme)
+    val themeColor = LocalThemeColorOption.current
+    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val bgColor = remember(isDarkTheme, primaryColor, isRoyalIndigo, themeColor) {
+        BentoCardDefaults.containerColor(isDarkTheme, primaryColor, isRoyalIndigo)
     }
     val cardContentColor = MaterialTheme.colorScheme.onSurface
-    val effectiveBorder = remember(isDarkTheme, border) {
-        border ?: BentoCardDefaults.borderStroke(isDarkTheme)
+    val effectiveBorder = remember(isDarkTheme, border, primaryColor, isRoyalIndigo, themeColor) {
+        border ?: BentoCardDefaults.borderStroke(isDarkTheme, primaryColor, isRoyalIndigo)
     }
 
     val cardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-    val shadowAmbientColor = remember(isDarkTheme) {
-        BentoCardDefaults.shadowAmbientColor(isDarkTheme)
-    }
-    val shadowSpotColor = remember(isDarkTheme) {
-        BentoCardDefaults.shadowSpotColor(isDarkTheme)
-    }
-    val cardModifier = if (!isDarkTheme && elevation > 0.dp) {
-        modifier
-            .shadow(
-                elevation = elevation,
-                shape = cardShape,
-                ambientColor = shadowAmbientColor,
-                spotColor = shadowSpotColor
-            )
-            .clip(cardShape)
-    } else {
-        modifier.clip(cardShape)
-    }
+    val cardModifier = modifier.bentoCardDepth(
+        shape = cardShape,
+        isDarkTheme = isDarkTheme,
+        elevation = elevation
+    )
 
-    key(isDarkTheme) {
+    key(isDarkTheme, themeColor) {
         if (onClick != null) {
             Card(
                 onClick = onClick,
@@ -382,15 +523,11 @@ fun AvatarBadge(
     size: Dp = 42.dp,
     photoUrl: String? = null,
     symbolName: String? = null,
-    backgroundColor: Color = Color(0xFF6366F1),
+    backgroundColor: Color = MaterialTheme.colorScheme.primary,
     onClick: (() -> Unit)? = null
 ) {
-    Surface(
-        modifier = modifier.size(size),
-        shape = CircleShape,
-        color = backgroundColor,
-        onClick = onClick ?: {}
-    ) {
+    val contentColor = if (backgroundColor.luminance() > 0.55f) Color(0xFF0F172A) else Color.White
+    val badgeContent: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
             if (!photoUrl.isNullOrBlank()) {
                 coil.compose.AsyncImage(
@@ -404,20 +541,39 @@ fun AvatarBadge(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = contentColor,
                     modifier = Modifier.size(size * 0.52f)
                 )
             } else {
                 Text(
                     text = initials,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        color = Color.White,
+                        color = contentColor,
                         fontWeight = FontWeight.Bold,
                         fontSize = (size.value * 0.36f).sp
                     )
                 )
             }
         }
+    }
+
+    if (onClick != null) {
+        Surface(
+            modifier = modifier.size(size),
+            shape = CircleShape,
+            color = backgroundColor,
+            contentColor = contentColor,
+            onClick = onClick,
+            content = badgeContent
+        )
+    } else {
+        Surface(
+            modifier = modifier.size(size),
+            shape = CircleShape,
+            color = backgroundColor,
+            contentColor = contentColor,
+            content = badgeContent
+        )
     }
 }
 
@@ -581,6 +737,239 @@ fun BalancedTwoSlotMetaRow(
             ePlaceable.placeRelative(
                 x = endX.coerceAtMost((rowWidth - ePlaceable.width).coerceAtLeast(0)),
                 y = (rowHeight - ePlaceable.height) / 2
+            )
+        }
+    }
+}
+
+/**
+ * Tactile capsule toggle switch (~50.dp x 28.dp) with balanced 3.dp inset padding,
+ * soft recessed track depth, subtle thumb elevation shadow, dynamic theme accent when ON,
+ * frosted neutral track when OFF, and smooth press/slide animation.
+ */
+@Composable
+fun CompactSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    checkedThumbColor: Color = Color.White,
+    checkedTrackColor: Color = MaterialTheme.colorScheme.primary,
+    uncheckedThumbColor: Color = Color.White,
+    uncheckedTrackColor: Color = if (LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)) {
+        Color(0xFF333C4F)
+    } else {
+        Color(0xFFD6DEE8)
+    },
+    uncheckedBorderColor: Color = Color.Transparent,
+    disabledCheckedThumbColor: Color = checkedThumbColor.copy(alpha = 0.72f),
+    disabledCheckedTrackColor: Color = checkedTrackColor.copy(alpha = 0.36f),
+    disabledUncheckedThumbColor: Color = uncheckedThumbColor.copy(alpha = 0.72f),
+    disabledUncheckedTrackColor: Color = if (LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)) {
+        Color(0xFF283040)
+    } else {
+        Color(0xFFE4E9F1)
+    }
+) {
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+    val trackWidth = 50.dp
+    val trackHeight = 28.dp
+    val thumbPadding = 3.dp
+    val thumbDiameter = 22.dp
+    val thumbPressedExtraWidth = 3.5.dp
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val reducedMotion = rememberReducedMotionEnabled()
+    val animDuration = if (reducedMotion) 1 else 220
+    val floatSpec = if (reducedMotion) {
+        snap<Float>()
+    } else {
+        spring<Float>(
+            dampingRatio = 0.78f,
+            stiffness = 460f
+        )
+    }
+    val dpSpec = if (reducedMotion) {
+        snap<Dp>()
+    } else {
+        spring<Dp>(
+            dampingRatio = 0.82f,
+            stiffness = 520f
+        )
+    }
+    val colorSpec = if (reducedMotion) {
+        snap<Color>()
+    } else {
+        tween<Color>(durationMillis = animDuration, easing = FastOutSlowInEasing)
+    }
+
+    val thumbProgress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = floatSpec,
+        label = "compact_switch_thumb_progress"
+    )
+    val animatedThumbWidth by animateDpAsState(
+        targetValue = if (enabled && isPressed && !reducedMotion) {
+            thumbDiameter + thumbPressedExtraWidth
+        } else {
+            thumbDiameter
+        },
+        animationSpec = dpSpec,
+        label = "compact_switch_thumb_width"
+    )
+    val animatedThumbElevation by animateDpAsState(
+        targetValue = when {
+            !enabled -> 0.5.dp
+            isPressed -> 1.25.dp
+            else -> 2.5.dp
+        },
+        animationSpec = dpSpec,
+        label = "compact_switch_thumb_elevation"
+    )
+
+    val targetTrackColor = when {
+        enabled && checked -> checkedTrackColor
+        enabled && !checked -> uncheckedTrackColor
+        !enabled && checked -> disabledCheckedTrackColor
+        else -> disabledUncheckedTrackColor
+    }
+    val targetThumbColor = when {
+        enabled && checked -> checkedThumbColor
+        enabled && !checked -> uncheckedThumbColor
+        !enabled && checked -> disabledCheckedThumbColor
+        else -> disabledUncheckedThumbColor
+    }
+    val targetBorderColor = when {
+        checked -> Color.Transparent
+        enabled -> uncheckedBorderColor
+        else -> uncheckedBorderColor.copy(alpha = 0.5f)
+    }
+
+    val trackColor by animateColorAsState(
+        targetValue = targetTrackColor,
+        animationSpec = colorSpec,
+        label = "compact_switch_track_color"
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = targetThumbColor,
+        animationSpec = colorSpec,
+        label = "compact_switch_thumb_color"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = targetBorderColor,
+        animationSpec = colorSpec,
+        label = "compact_switch_border_color"
+    )
+
+    // Soft recessed track sheen: gentle top inner shade tapering into clean lower highlight
+    val trackRecessBrush = remember(isDark) {
+        Brush.verticalGradient(
+            0.0f to Color.Black.copy(alpha = if (isDark) 0.16f else 0.08f),
+            0.35f to Color.Transparent,
+            0.82f to Color.Transparent,
+            1.0f to Color.White.copy(alpha = if (isDark) 0.05f else 0.16f)
+        )
+    }
+    // Whisper-soft curved dome shading on the white/tinted thumb (no harsh outline)
+    val thumbDomeBrush = remember(thumbColor) {
+        val bottomTint = if (thumbColor.luminance() > 0.5f) Color(0xFFE4EBF3) else Color.Black
+        Brush.verticalGradient(
+            colors = listOf(
+                thumbColor,
+                lerp(thumbColor, bottomTint, 0.09f)
+            )
+        )
+    }
+    val thumbSubtleRimBrush = remember(isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDark) 0.70f else 0.90f),
+                Color.Black.copy(alpha = if (isDark) 0.10f else 0.04f)
+            )
+        )
+    }
+
+    val midSlideFactor = (1f - kotlin.math.abs(thumbProgress - 0.5f) * 2f).coerceIn(0f, 1f)
+    val thumbScaleX = if (reducedMotion) 1f else 1f + 0.06f * midSlideFactor
+    val thumbScaleY = if (reducedMotion) 1f else 1f - 0.025f * midSlideFactor
+
+    val density = LocalDensity.current
+    val availableTravelDp = (trackWidth - animatedThumbWidth - (thumbPadding * 2)).coerceAtLeast(0.dp)
+    val availableTravelPx = with(density) { availableTravelDp.toPx() }
+
+    val containerModifier = if (onCheckedChange != null) {
+        modifier
+            .minimumInteractiveComponentSize()
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                interactionSource = interactionSource,
+                indication = ripple(bounded = false, radius = 24.dp),
+                onValueChange = onCheckedChange
+            )
+    } else {
+        modifier
+    }
+
+    Box(
+        modifier = containerModifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier.size(width = trackWidth, height = trackHeight),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            // Pill / capsule recessed track
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(CircleShape)
+                    .background(trackColor)
+                    .background(trackRecessBrush)
+                    .then(
+                        if (borderColor != Color.Transparent) {
+                            Modifier.border(width = 0.75.dp, color = borderColor, shape = CircleShape)
+                        } else {
+                            Modifier.border(
+                                width = 0.5.dp,
+                                color = if (checked) {
+                                    Color.White.copy(alpha = if (isDark) 0.12f else 0.22f)
+                                } else {
+                                    if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
+                                },
+                                shape = CircleShape
+                            )
+                        }
+                    )
+            )
+
+            // Soft-depth tactile thumb
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = thumbPadding)
+                    .offset {
+                        IntOffset(
+                            x = (availableTravelPx * thumbProgress).roundToInt(),
+                            y = 0
+                        )
+                    }
+                    .graphicsLayer {
+                        scaleX = thumbScaleX
+                        scaleY = thumbScaleY
+                    }
+                    .size(width = animatedThumbWidth, height = thumbDiameter)
+                    .shadow(
+                        elevation = animatedThumbElevation,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.26f else 0.12f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.34f else 0.18f)
+                    )
+                    .clip(CircleShape)
+                    .background(thumbDomeBrush)
+                    .border(width = 0.5.dp, brush = thumbSubtleRimBrush, shape = CircleShape)
             )
         }
     }

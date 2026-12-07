@@ -47,6 +47,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -573,7 +574,7 @@ fun AddDebtTransactionScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                                 )
                                 Text(
                                     text = if (isBn) {
@@ -592,7 +593,7 @@ fun AddDebtTransactionScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
                                     color = if (isPayable) ExpenseRed else IncomeGreen,
-                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                                 )
                                 Text(
                                     text = if (isBn) "বাকি আছে" else "Remaining",
@@ -647,7 +648,7 @@ fun AddDebtTransactionScreen(
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = actionIconTint,
-                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                     modifier = Modifier
                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                         .testTag("debt_tx_amount_formatted_preview")
@@ -678,7 +679,7 @@ fun AddDebtTransactionScreen(
                                 }
                             },
                             singleLine = true,
-                            textStyle = TextStyle(
+                            textStyle = LocalTextStyle.current.copy(
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -720,7 +721,7 @@ fun AddDebtTransactionScreen(
                                             fontSize = 24.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                                         )
                                     }
                                     innerTextField()
@@ -746,12 +747,12 @@ fun AddDebtTransactionScreen(
             // 2. Elevated Transaction Type Bento Card
             item {
                 Spacer(modifier = Modifier.height(10.dp))
-                val indigoTint = Color(0xFF4F46E5)
+                val accentTint = MaterialTheme.colorScheme.primary
                 Box(modifier = Modifier.fillMaxWidth()) {
                     DebtBentoInputCard(
                         leadingIcon = Icons.Rounded.SwapHoriz,
-                        iconTint = if (isDark) Color(0xFFA5B4FC) else indigoTint,
-                        badgeTint = indigoTint,
+                        iconTint = accentTint,
+                        badgeTint = accentTint,
                         activeAccentColor = actionAccentColor,
                         isFocused = showTypeMenu,
                         iconContentDescription = AppStrings.t("transaction_type", language),
@@ -896,7 +897,7 @@ fun AddDebtTransactionScreen(
                             hasCustomName = it.isNotBlank()
                         },
                         singleLine = true,
-                        textStyle = TextStyle(
+                        textStyle = LocalTextStyle.current.copy(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -1044,7 +1045,7 @@ fun AddDebtTransactionScreen(
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (acc.balance >= 0) IncomeGreen else ExpenseRed,
-                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1125,7 +1126,7 @@ fun AddDebtTransactionScreen(
                         value = notesInput,
                         onValueChange = { notesInput = it },
                         maxLines = 4,
-                        textStyle = TextStyle(
+                        textStyle = LocalTextStyle.current.copy(
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Normal,
                             color = MaterialTheme.colorScheme.onSurface,

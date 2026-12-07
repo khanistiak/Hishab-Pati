@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +40,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.ThemeMode
 import com.example.ui.ActivityFilterType
@@ -47,6 +51,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.screens.activity.TransactionDetailsBottomSheet
 
 import com.example.ui.MainTab
 import com.example.ui.navigation.DeferredBentoChartPlaceholder
@@ -78,6 +83,8 @@ fun InsightsScreen(
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showCustomDateDialog by remember { mutableStateOf(false) }
+    var cashFlowReportMode by remember { mutableStateOf<CashFlowDetailMode?>(null) }
+    var selectedCashFlowTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
 
     // Dynamic date range calculation
     val dateRange = remember(period, periodOffset, customStart, customEnd, language, extendedSettings.startOfWeek) {
@@ -102,6 +109,8 @@ fun InsightsScreen(
         extraTopGap = 4.dp
     )
 
+    var listTopInRoot by remember { mutableFloatStateOf(0f) }
+
     Box(
         modifier = modifier.fillMaxSize()
     ) {
@@ -109,6 +118,11 @@ fun InsightsScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        listTopInRoot = coords.positionInRoot().y
+                    }
+                }
                 .recordFrostedBackdrop(
                     scrollLayout.backdropState,
                     listState,
@@ -190,7 +204,16 @@ fun InsightsScreen(
                         categories = categories,
                         dateRange = dateRange,
                         currencySymbol = currencySymbol,
-                        language = language
+                        language = language,
+                        period = period,
+                        onViewTransactions = { cat, datePair, dateLabel, filterType ->
+                            viewModel.openFilteredReports(
+                                category = cat,
+                                dateRange = datePair,
+                                dateRangeLabel = dateLabel,
+                                filterType = filterType
+                            )
+                        }
                     )
                 } else {
                     DeferredBentoChartPlaceholder(height = 160.dp)
@@ -204,7 +227,14 @@ fun InsightsScreen(
                         transactions = transactions,
                         dateRange = dateRange,
                         currencySymbol = currencySymbol,
-                        language = language
+                        language = language,
+                        categories = categories,
+                        accounts = accounts,
+                        parentListState = listState,
+                        parentViewportTopInRoot = listTopInRoot,
+                        onOpenCashFlowReport = { mode ->
+                            cashFlowReportMode = mode
+                        }
                     )
                 } else {
                     DeferredBentoChartPlaceholder(height = 220.dp)
@@ -244,6 +274,12 @@ fun InsightsScreen(
                     }
 
                     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    val themePrimary = MaterialTheme.colorScheme.primary
+                    val calendarAccentTint = if (isDark) {
+                        androidx.compose.ui.graphics.lerp(themePrimary, Color.White, 0.32f)
+                    } else {
+                        themePrimary
+                    }
                     val glassCircleBg = if (isDark) Color(0xFF1E293B).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.72f)
                     val glassCircleBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.85f)
 
@@ -265,7 +301,7 @@ fun InsightsScreen(
                                 Icon(
                                     imageVector = Icons.Default.CalendarMonth,
                                     contentDescription = "Select Date Range",
-                                    tint = if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
+                                    tint = calendarAccentTint,
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
@@ -322,6 +358,16 @@ fun InsightsScreen(
                                 viewModel.insightsPeriod.value = InsightsPeriod.THIS_MONTH
                                 viewModel.insightsPeriodOffset.value = periodOffset - 2
                             }
+                            period == InsightsPeriod.THIS_YEAR && periodOffset == 0 -> {
+                                // Stepping back 1 year from This Year lands cleanly on Last Year
+                                viewModel.insightsPeriod.value = InsightsPeriod.LAST_YEAR
+                                viewModel.insightsPeriodOffset.value = 0
+                            }
+                            period == InsightsPeriod.LAST_YEAR -> {
+                                // Stepping back from Last Year moves into year offset (-2, -3, ...)
+                                viewModel.insightsPeriod.value = InsightsPeriod.THIS_YEAR
+                                viewModel.insightsPeriodOffset.value = periodOffset - 2
+                            }
                             period == InsightsPeriod.CUSTOM -> {
                                 // Step back to Last Month if user hits < from a custom date range
                                 viewModel.insightsPeriod.value = InsightsPeriod.LAST_MONTH
@@ -342,6 +388,16 @@ fun InsightsScreen(
                             period == InsightsPeriod.THIS_MONTH && periodOffset == -2 -> {
                                 // Stepping forward from 2 months ago lands cleanly on Last Month
                                 viewModel.insightsPeriod.value = InsightsPeriod.LAST_MONTH
+                                viewModel.insightsPeriodOffset.value = 0
+                            }
+                            period == InsightsPeriod.LAST_YEAR && periodOffset == 0 -> {
+                                // Stepping forward from Last Year returns cleanly to This Year
+                                viewModel.insightsPeriod.value = InsightsPeriod.THIS_YEAR
+                                viewModel.insightsPeriodOffset.value = 0
+                            }
+                            period == InsightsPeriod.THIS_YEAR && periodOffset == -2 -> {
+                                // Stepping forward from 2 years ago lands cleanly on Last Year
+                                viewModel.insightsPeriod.value = InsightsPeriod.LAST_YEAR
                                 viewModel.insightsPeriodOffset.value = 0
                             }
                             periodOffset < 0 && period != InsightsPeriod.CUSTOM -> {
@@ -389,6 +445,50 @@ fun InsightsScreen(
                     viewModel.insightsCustomStartDate.value = s
                     viewModel.insightsCustomEndDate.value = e
                     viewModel.insightsPeriodOffset.value = 0
+                }
+            )
+        }
+        // Dedicated Cash Flow Report Modal Sheet
+        cashFlowReportMode?.let { activeReportMode ->
+            CashFlowReportModalSheet(
+                initialMode = activeReportMode,
+                transactions = transactions,
+                categories = categories,
+                accounts = accounts,
+                dateRange = dateRange,
+                currencySymbol = currencySymbol,
+                language = language,
+                enableSubcategories = extendedSettings.enableSubcategories,
+                onDismiss = { cashFlowReportMode = null },
+                onTransactionClick = { tx ->
+                    selectedCashFlowTransaction = tx
+                }
+            )
+        }
+
+        // Transaction Details Modal Sheet when inspecting a transaction from Cash Flow Report
+        selectedCashFlowTransaction?.let { tx ->
+            TransactionDetailsBottomSheet(
+                transaction = tx,
+                accounts = accounts,
+                categories = categories,
+                currencySymbol = currencySymbol,
+                language = language,
+                enableSubcategories = extendedSettings.enableSubcategories,
+                budgets = budgets,
+                onDismiss = { selectedCashFlowTransaction = null },
+                onDuplicate = { targetTx ->
+                    selectedCashFlowTransaction = null
+                    viewModel.duplicateTransaction(targetTx)
+                },
+                onEdit = { targetTx ->
+                    selectedCashFlowTransaction = null
+                    cashFlowReportMode = null
+                    viewModel.openEditTransaction(targetTx)
+                },
+                onDelete = { targetTx ->
+                    selectedCashFlowTransaction = null
+                    viewModel.deleteTransaction(targetTx.id)
                 }
             )
         }

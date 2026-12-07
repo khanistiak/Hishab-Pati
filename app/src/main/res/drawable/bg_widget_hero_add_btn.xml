@@ -8,43 +8,43 @@
     </item>
     <item>
         <layer-list>
-            <!-- Layer 1: Subtle translucent smoked-glass tint so underlying gradient & glow show through -->
+            <!-- Layer 1: Subtle diffused contrast glaze for crisp "+" legibility across all themes -->
             <item>
                 <shape android:shape="oval">
                     <gradient
                         android:angle="270"
-                        android:centerColor="#260B1026"
-                        android:endColor="#330B1026"
-                        android:startColor="#1F0B1026"
+                        android:centerColor="#120F172A"
+                        android:endColor="#1A0F172A"
+                        android:startColor="#0D0F172A"
                         android:type="linear" />
                 </shape>
             </item>
 
-            <!-- Layer 2: See-through liquid-glass sheen -->
+            <!-- Layer 2: Soft translucent frosted glass fill -->
             <item>
                 <shape android:shape="oval">
                     <gradient
                         android:angle="270"
-                        android:centerColor="#16FFFFFF"
-                        android:endColor="#0CFFFFFF"
+                        android:centerColor="#22FFFFFF"
+                        android:endColor="#2CFFFFFF"
                         android:startColor="#45FFFFFF"
                         android:type="linear" />
                 </shape>
             </item>
 
-            <!-- Layer 3: Upper-left radial glass catchlight + delicate luminous rim -->
+            <!-- Layer 3: Glossy upper-left specular highlight + delicate light rim -->
             <item>
                 <shape android:shape="oval">
                     <gradient
-                        android:centerX="0.30"
-                        android:centerY="0.22"
+                        android:centerX="0.32"
+                        android:centerY="0.24"
                         android:endColor="#00FFFFFF"
                         android:gradientRadius="18dp"
-                        android:startColor="#45FFFFFF"
+                        android:startColor="#4DFFFFFF"
                         android:type="radial" />
                     <stroke
                         android:width="1dp"
-                        android:color="#85FFFFFF" />
+                        android:color="#82FFFFFF" />
                 </shape>
             </item>
 
@@ -57,8 +57,8 @@
                 <shape android:shape="oval">
                     <solid android:color="@android:color/transparent" />
                     <stroke
-                        android:width="0.5dp"
-                        android:color="#36FFFFFF" />
+                        android:width="0.6dp"
+                        android:color="#3BFFFFFF" />
                 </shape>
             </item>
         </layer-list>

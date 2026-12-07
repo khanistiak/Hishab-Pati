@@ -111,8 +111,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
+                android:autoSizeMaxTextSize="34dp"
+                android:autoSizeMinTextSize="13dp"
+                android:autoSizeStepGranularity="1dp"
+                android:autoSizeTextType="uniform"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-black"
+                android:gravity="start|center_vertical"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:shadowColor="#281E1B4B"
@@ -120,7 +125,7 @@
                 android:shadowRadius="2"
                 android:text="৳0"
                 android:textColor="#FFFFFF"
-                android:textSize="26sp"
+                android:textSize="26dp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -223,9 +228,13 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:autoSizeMaxTextSize="17dp"
+                    android:autoSizeMinTextSize="9dp"
+                    android:autoSizeStepGranularity="1dp"
+                    android:autoSizeTextType="uniform"
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
-                    android:gravity="end"
+                    android:gravity="end|center_vertical"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:shadowColor="#330B1026"
@@ -233,7 +242,7 @@
                     android:shadowRadius="1.5"
                     android:text="৳0"
                     android:textColor="#FFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="13dp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -279,9 +288,13 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:autoSizeMaxTextSize="17dp"
+                    android:autoSizeMinTextSize="9dp"
+                    android:autoSizeStepGranularity="1dp"
+                    android:autoSizeTextType="uniform"
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
-                    android:gravity="end"
+                    android:gravity="end|center_vertical"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:shadowColor="#330B1026"
@@ -289,7 +302,7 @@
                     android:shadowRadius="1.5"
                     android:text="৳0"
                     android:textColor="#FFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="13dp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>

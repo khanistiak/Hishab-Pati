@@ -180,9 +180,10 @@ fun BudgetSunburstCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (selectedSlice != null && isExpanded) {
+                        val pillAccent = MaterialTheme.colorScheme.primary
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFF4F46E5).copy(alpha = 0.14f),
+                            color = pillAccent.copy(alpha = 0.14f),
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable {
@@ -195,7 +196,7 @@ fun BudgetSunburstCard(
                                 text = AppStrings.t("all", language),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF4F46E5),
+                                color = pillAccent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }

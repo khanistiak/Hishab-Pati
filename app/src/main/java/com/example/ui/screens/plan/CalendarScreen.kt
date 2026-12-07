@@ -268,7 +268,7 @@ fun CalendarScreen(
                         Icon(
                             imageVector = if (pickerMode == HeaderPickerMode.NONE) Icons.Default.ArrowDropDown else Icons.Default.ArrowDropUp,
                             contentDescription = "Expand picker",
-                            tint = Color(0xFF4F46E5),
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -280,7 +280,7 @@ fun CalendarScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = Color(0xFFEEF2FF),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable {
@@ -294,7 +294,7 @@ fun CalendarScreen(
                                 text = AppStrings.t("today", language),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF4F46E5),
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
@@ -373,7 +373,7 @@ fun CalendarScreen(
                                         val isSelected = mIndex == currentMonth
                                         Surface(
                                             shape = RoundedCornerShape(16.dp),
-                                            color = if (isSelected) Color(0xFF4F46E5) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(58.dp)
@@ -422,7 +422,7 @@ fun CalendarScreen(
                                         val isSelected = yr == currentYear
                                         Surface(
                                             shape = RoundedCornerShape(16.dp),
-                                            color = if (isSelected) Color(0xFF4F46E5) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(58.dp)
@@ -515,7 +515,7 @@ fun CalendarScreen(
                                                     modifier = Modifier
                                                         .size(34.dp)
                                                         .clip(CircleShape)
-                                                        .background(if (isSelected) Color(0xFF4F46E5) else Color.Transparent),
+                                                        .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(

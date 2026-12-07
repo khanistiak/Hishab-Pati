@@ -135,22 +135,45 @@ fun PlanScreen(
     val savingsGoals by viewModel.savingsGoals.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
+    val categories by viewModel.categories.collectAsState()
+    val recurringRules by viewModel.recurringRules.collectAsState()
+    val pendingRecurringLogs by viewModel.pendingRecurringLogs.collectAsState()
     val settings by viewModel.settings.collectAsState()
 
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
+    var showAddRecurringSheet by remember { mutableStateOf(false) }
+    var editingRecurringRule by remember { mutableStateOf<RecurringCommitmentRule?>(null) }
+    var selectedRecurringItemId by remember { mutableStateOf<String?>(null) }
+
+    val recurringSummary = remember(recurringRules, transactions, accounts, categories) {
+        RecurringRadarCalculator.buildSummary(
+            customRules = recurringRules,
+            transactions = transactions,
+            accounts = accounts,
+            categories = categories
+        )
+    }
+    val selectedRecurringItem = remember(selectedRecurringItemId, recurringSummary) {
+        selectedRecurringItemId?.let { id ->
+            recurringSummary.items.firstOrNull { it.id == id }
+        }
+    }
 
     val unsettledDebts = remember(debts) { filterUnsettledDebts(debts) }
     val previewUnsettledDebts = remember(unsettledDebts) {
         selectPreviewUnsettledDebts(unsettledDebts, maxItems = 4)
     }
 
+    val primaryAccent = MaterialTheme.colorScheme.primary
+    val secondaryAccent = MaterialTheme.colorScheme.secondary
     // Exactly 6 tools as specified in prompt
-    val planTools = remember(language) {
+    val planTools = remember(language, primaryAccent, secondaryAccent) {
         listOf(
-            ToolItemData(AppStrings.t("converter", language), Icons.Default.CurrencyExchange, Color(0xFFE0E7FF), Color(0xFF4F46E5), "converter"),
+            ToolItemData(AppStrings.t("converter", language), Icons.Default.CurrencyExchange, primaryAccent.copy(alpha = 0.14f), primaryAccent, "converter"),
             ToolItemData(AppStrings.t("networth", language), Icons.Default.TrendingUp, Color(0xFFDCFCE7), Color(0xFF16A34A), "networth"),
-            ToolItemData(AppStrings.t("monthly_recap", language), Icons.Default.Timeline, Color(0xFFEDE9FE), Color(0xFF7C3AED), "recap"),
+            ToolItemData(AppStrings.t("monthly_recap", language), Icons.Default.Timeline, secondaryAccent.copy(alpha = 0.14f), secondaryAccent, "recap"),
             ToolItemData(AppStrings.t("spending_comparison", language), Icons.Default.TrendingDown, Color(0xFFFEF3C7), Color(0xFFD97706), "comparison"),
             ToolItemData(AppStrings.t("income_tracker", language), Icons.Default.Payments, Color(0xFFD1FAE5), Color(0xFF059669), "income"),
             ToolItemData(AppStrings.t("calendar", language), Icons.Default.CalendarMonth, Color(0xFFF3E8FF), Color(0xFF9333EA), "calendar")
@@ -228,14 +251,14 @@ fun PlanScreen(
                     Column(modifier = Modifier.padding(18.dp)) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFEDE9FE),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                             modifier = Modifier.size(42.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Savings,
                                     contentDescription = "Piggy Bank",
-                                    tint = Color(0xFF7C3AED),
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -267,7 +290,7 @@ fun PlanScreen(
                             text = if (language == AppLanguage.BANGLA) "নতুন লক্ষ্য তৈরি করুন" else "Create a goal",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF4F46E5)
+                                color = MaterialTheme.colorScheme.primary
                             )
                         )
                     }
@@ -322,7 +345,7 @@ fun PlanScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (hasSettledDebts) Color(0xFFDCFCE7) else Color(0xFFE0E7FF),
+                            color = if (hasSettledDebts) Color(0xFFDCFCE7) else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                             modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -333,7 +356,7 @@ fun PlanScreen(
                                     } else {
                                         if (language == AppLanguage.BANGLA) "ঋণ ও দেনা" else "Loans and debts"
                                     },
-                                    tint = if (hasSettledDebts) IncomeGreen else Color(0xFF4F46E5),
+                                    tint = if (hasSettledDebts) IncomeGreen else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -493,7 +516,37 @@ fun PlanScreen(
             }
         }
 
-        // 4. TOOLS GRID (Exactly 6 tools, middle center position per user request)
+        // 4. RECURRING / SUBSCRIPTION AUTO-LOGGER & RADAR
+        item(key = "recurring_radar_header") {
+            Spacer(modifier = Modifier.height(4.dp))
+            SectionHeader(
+                title = AppStrings.t("recurring_radar_title", language),
+                actionText = if (language == AppLanguage.BANGLA) "+ যোগ করুন" else "+ Add",
+                onActionClick = {
+                    editingRecurringRule = null
+                    showAddRecurringSheet = true
+                }
+            )
+        }
+
+        item(key = "recurring_radar_card") {
+            RecurringRadarCard(
+                summary = recurringSummary,
+                currencySymbol = currencySymbol,
+                language = language,
+                pendingLogs = pendingRecurringLogs,
+                onQuickLog = { item -> viewModel.requestLogRecurringCommitment(item) },
+                onUndoPendingLog = { itemId -> viewModel.cancelPendingRecurringLog(itemId) },
+                onItemClick = { item -> selectedRecurringItemId = item.id },
+                onAddClick = {
+                    editingRecurringRule = null
+                    showAddRecurringSheet = true
+                },
+                onDeleteCustomRule = { ruleId -> viewModel.deleteRecurringRule(ruleId) }
+            )
+        }
+
+        // 5. TOOLS GRID (Exactly 6 tools, middle center position per user request)
         item(key = "tools_header") {
             Spacer(modifier = Modifier.height(4.dp))
             SectionHeader(title = AppStrings.t("tools", language), actionText = null, onActionClick = {})
@@ -623,6 +676,62 @@ fun PlanScreen(
                     }
                 }
             }
+        }
+
+        if (selectedRecurringItem != null) {
+            RecurringItemDetailsSheet(
+                item = selectedRecurringItem,
+                pendingLog = pendingRecurringLogs[selectedRecurringItem.id],
+                categories = categories,
+                currencySymbol = currencySymbol,
+                language = language,
+                onDismiss = { selectedRecurringItemId = null },
+                onQuickLog = { viewModel.requestLogRecurringCommitment(selectedRecurringItem) },
+                onUndoPendingLog = { viewModel.cancelPendingRecurringLog(selectedRecurringItem.id) },
+                onEdit = {
+                    val existingRule = selectedRecurringItem.ruleId?.let { rId ->
+                        recurringRules.firstOrNull { it.id == rId }
+                    }
+                    editingRecurringRule = existingRule ?: RecurringCommitmentRule(
+                        id = "",
+                        title = selectedRecurringItem.title,
+                        amount = selectedRecurringItem.amount,
+                        type = selectedRecurringItem.type,
+                        category = selectedRecurringItem.category,
+                        subcategory = selectedRecurringItem.subcategory,
+                        accountId = selectedRecurringItem.accountId,
+                        dayOfMonth = selectedRecurringItem.dayOfMonth,
+                        notes = selectedRecurringItem.notes
+                    )
+                    selectedRecurringItemId = null
+                    showAddRecurringSheet = true
+                },
+                onDeleteCustomRule = selectedRecurringItem.ruleId?.let { ruleId ->
+                    {
+                        viewModel.deleteRecurringRule(ruleId)
+                        selectedRecurringItemId = null
+                    }
+                }
+            )
+        }
+
+        if (showAddRecurringSheet) {
+            AddRecurringCommitmentSheet(
+                accounts = accounts,
+                categories = categories,
+                currencySymbol = currencySymbol,
+                language = language,
+                editingRule = editingRecurringRule,
+                onDismiss = {
+                    showAddRecurringSheet = false
+                    editingRecurringRule = null
+                },
+                onSave = { rule ->
+                    viewModel.saveRecurringRule(rule)
+                    showAddRecurringSheet = false
+                    editingRecurringRule = null
+                }
+            )
         }
     }
 }
@@ -755,7 +864,7 @@ fun PlanDebtSummaryCard(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (isPayable) Color(0xFFE0E7FF) else Color(0xFFDCFCE7),
+                color = if (isPayable) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color(0xFFDCFCE7),
                 modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -766,7 +875,7 @@ fun PlanDebtSummaryCard(
                         } else {
                             if (language == AppLanguage.BANGLA) "ধার দেওয়া" else "Lent"
                         },
-                        tint = if (isPayable) Color(0xFF4F46E5) else Color(0xFF16A34A),
+                        tint = if (isPayable) MaterialTheme.colorScheme.primary else Color(0xFF16A34A),
                         modifier = Modifier.size(22.dp)
                     )
                 }

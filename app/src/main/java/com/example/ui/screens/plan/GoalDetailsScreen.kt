@@ -250,12 +250,14 @@ fun GoalDetailsScreen(
         else remainingAmount / (daysRemaining / 7.0)
     }
 
-    val indigoVioletGradient = remember {
-        Brush.horizontalGradient(listOf(GoalRoyalIndigo, GoalElectricViolet))
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val themeSecondary = MaterialTheme.colorScheme.secondary
+    val indigoVioletGradient = remember(themePrimary, themeSecondary) {
+        Brush.horizontalGradient(listOf(themePrimary, themeSecondary))
     }
 
     val topBarBg = if (isDark) Color(0xEB0E1426) else Color(0xEBFFFFFF)
-    val cardBorderColor = if (isDark) Color(0x28A5B4FC) else Color(0x1A6366F1)
+    val cardBorderColor = themePrimary.copy(alpha = if (isDark) 0.22f else 0.14f)
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val listState = viewModel.rememberScreenLazyListState(
         subKey = goal.id,
@@ -515,7 +517,7 @@ fun GoalDetailsScreen(
                                 color = if (isCompleted) {
                                     IncomeGreen.copy(alpha = 0.14f)
                                 } else {
-                                    GoalRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.10f)
+                                    themePrimary.copy(alpha = if (isDark) 0.22f else 0.10f)
                                 }
                             ) {
                                 Text(
@@ -528,10 +530,8 @@ fun GoalDetailsScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isCompleted) {
                                             IncomeGreen
-                                        } else if (isDark) {
-                                            Color(0xFFA5B4FC)
                                         } else {
-                                            GoalRoyalIndigo
+                                            themePrimary
                                         }
                                     ),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -557,7 +557,7 @@ fun GoalDetailsScreen(
                                 color = if (isDark) {
                                     Color.White.copy(alpha = 0.05f)
                                 } else {
-                                    GoalRoyalIndigo.copy(alpha = 0.05f)
+                                    themePrimary.copy(alpha = 0.05f)
                                 },
                                 border = BorderStroke(1.dp, cardBorderColor)
                             ) {
@@ -612,7 +612,7 @@ fun GoalDetailsScreen(
                                         daysRemaining == null -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                                         daysRemaining < 0 && !isCompleted -> GoalCoralRose
                                         daysRemaining <= 14 && !isCompleted -> GoalAmber
-                                        else -> if (isDark) Color(0xFFA5B4FC) else GoalRoyalIndigo
+                                        else -> themePrimary
                                     }
                                     Text(
                                         text = daysChipText,
@@ -635,7 +635,7 @@ fun GoalDetailsScreen(
                                 color = if (isDark) {
                                     Color.White.copy(alpha = 0.05f)
                                 } else {
-                                    GoalElectricViolet.copy(alpha = 0.05f)
+                                    themeSecondary.copy(alpha = 0.05f)
                                 },
                                 border = BorderStroke(1.dp, cardBorderColor)
                             ) {
@@ -647,7 +647,7 @@ fun GoalDetailsScreen(
                                         Icon(
                                             imageVector = Icons.Default.Speed,
                                             contentDescription = null,
-                                            tint = if (isDark) Color(0xFFC4B5FD) else GoalElectricViolet,
+                                            tint = themeSecondary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
@@ -697,7 +697,7 @@ fun GoalDetailsScreen(
                                             Text(
                                                 text = "${CurrencyFormatter.format(weeklyPace, currencySymbol, language = language)} ${AppStrings.t("per_week_short", language)}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = if (isDark) Color(0xFFC4B5FD) else GoalElectricViolet,
+                                                    color = themeSecondary,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 11.sp
                                                 ),
@@ -840,7 +840,7 @@ fun GoalDetailsScreen(
                         Icon(
                             imageVector = Icons.Default.History,
                             contentDescription = null,
-                            tint = if (isDark) Color(0xFFA5B4FC) else GoalRoyalIndigo,
+                            tint = themePrimary,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
@@ -863,14 +863,14 @@ fun GoalDetailsScreen(
                         color = if (isDark) {
                             Color.White.copy(alpha = 0.08f)
                         } else {
-                            GoalRoyalIndigo.copy(alpha = 0.08f)
+                            themePrimary.copy(alpha = 0.08f)
                         }
                     ) {
                         Text(
                             text = countText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isDark) Color(0xFFA5B4FC) else GoalRoyalIndigo
+                                color = themePrimary
                             ),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
@@ -895,14 +895,14 @@ fun GoalDetailsScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = GoalRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                color = themePrimary.copy(alpha = if (isDark) 0.22f else 0.12f),
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Savings,
                                         contentDescription = null,
-                                        tint = if (isDark) Color(0xFFA5B4FC) else GoalRoyalIndigo,
+                                        tint = themePrimary,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -976,7 +976,7 @@ fun GoalDetailsScreen(
                     color = if (isDark) {
                         Color.White.copy(alpha = 0.08f)
                     } else {
-                        GoalRoyalIndigo.copy(alpha = 0.08f)
+                        themePrimary.copy(alpha = 0.08f)
                     },
                     modifier = Modifier
                         .size(40.dp)
@@ -1024,7 +1024,7 @@ fun GoalDetailsScreen(
                     color = if (isDark) {
                         Color.White.copy(alpha = 0.08f)
                     } else {
-                        GoalRoyalIndigo.copy(alpha = 0.08f)
+                        themePrimary.copy(alpha = 0.08f)
                     },
                     modifier = Modifier
                         .size(40.dp)
@@ -1035,7 +1035,7 @@ fun GoalDetailsScreen(
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = AppStrings.t("edit", language),
-                            tint = if (isDark) Color(0xFFA5B4FC) else GoalRoyalIndigo,
+                            tint = themePrimary,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -1147,7 +1147,7 @@ private fun GoalContributionHistoryCard(
                             color = if (isDark) {
                                 Color.White.copy(alpha = 0.08f)
                             } else {
-                                GoalRoyalIndigo.copy(alpha = 0.08f)
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
                             }
                         ) {
                             Row(
@@ -1158,7 +1158,7 @@ private fun GoalContributionHistoryCard(
                                 Icon(
                                     imageVector = Icons.Default.AccountBalanceWallet,
                                     contentDescription = null,
-                                    tint = if (isDark) Color(0xFFA5B4FC) else GoalRoyalIndigo,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(10.dp)
                                 )
                                 Text(
@@ -1166,7 +1166,7 @@ private fun GoalContributionHistoryCard(
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (isDark) Color(0xFFA5B4FC) else GoalRoyalIndigo
+                                        color = MaterialTheme.colorScheme.primary
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1218,7 +1218,7 @@ private fun GoalFundAdjustmentSheet(
         else listOf(500.0, 1000.0, 5000.0, 10000.0)
     }
 
-    val primaryActionColor = if (isWithdraw) GoalCoralRose else GoalRoyalIndigo
+    val primaryActionColor = if (isWithdraw) GoalCoralRose else MaterialTheme.colorScheme.primary
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

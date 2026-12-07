@@ -67,8 +67,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.BentoCardDefaults
+import com.example.ui.components.CompactSwitch
+import com.example.ui.components.bentoCardDepth
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -122,6 +123,7 @@ import com.example.ui.screens.transaction.SheetHeaderCircleActionButton
 import com.example.data.local.CategorySortType
 import com.example.data.local.loadCategorySortType
 import com.example.data.local.saveCategorySortType
+import com.example.ui.theme.LocalPrimaryCtaGradient
 
 
 private val BUILT_IN_CATEGORY_IDS = setOf(
@@ -688,14 +690,16 @@ fun CategoriesScreen(
                 }
 
                 // Category List Card
+                val listCardShape = RoundedCornerShape(24.dp)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = listCardShape,
                     color = if (isDark) Color(0xFF1E2230) else Color.White,
-                    shadowElevation = 2.dp,
-                    border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0x15000000)),
+                    shadowElevation = 0.dp,
+                    border = BentoCardDefaults.borderStroke(isDark),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .bentoCardDepth(shape = listCardShape, isDarkTheme = isDark)
                 ) {
                     if (localList.isEmpty()) {
                         Box(
@@ -738,10 +742,10 @@ fun CategoriesScreen(
                                     if (isBeingDragged) {
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
-                                            color = if (isDark) Color(0xFF312E81).copy(alpha = 0.35f) else Color(0xFFEEF2FF).copy(alpha = 0.75f),
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.10f),
                                             border = BorderStroke(
                                                 width = 1.5.dp,
-                                                color = if (isDark) Color(0xFF818CF8).copy(alpha = 0.60f) else Color(0xFF6366F1).copy(alpha = 0.50f)
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                                             ),
                                             modifier = Modifier
                                                 .matchParentSize()
@@ -754,7 +758,7 @@ fun CategoriesScreen(
                                                 Text(
                                                     text = if (isBangla) "এখানে ড্রপ করুন" else "Drop category here",
                                                     style = MaterialTheme.typography.bodySmall.copy(
-                                                        color = if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
+                                                        color = MaterialTheme.colorScheme.primary,
                                                         fontWeight = FontWeight.SemiBold,
                                                         fontSize = 12.sp
                                                     )
@@ -850,9 +854,7 @@ fun CategoriesScreen(
                         Box(
                             modifier = Modifier
                                 .background(
-                                    brush = Brush.horizontalGradient(
-                                        listOf(Color(0xFF4F46E5), Color(0xFF6366F1))
-                                    ),
+                                    brush = LocalPrimaryCtaGradient.current,
                                     shape = RoundedCornerShape(20.dp)
                                 )
                                 .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -1154,9 +1156,7 @@ fun AddEditCategoryPanel(
                             .then(
                                 if (canSave) {
                                     Modifier.background(
-                                        brush = Brush.horizontalGradient(
-                                            listOf(Color(0xFF4F46E5), Color(0xFF6366F1))
-                                        ),
+                                        brush = LocalPrimaryCtaGradient.current,
                                         shape = RoundedCornerShape(24.dp)
                                     )
                                 } else {
@@ -1289,7 +1289,7 @@ fun AddEditCategoryPanel(
                         label = "new_category_type_sliding_pill_offset"
                     )
                     val pillShape = RoundedCornerShape(20.dp)
-                    val activeAccentColor = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+                    val activeAccentColor = MaterialTheme.colorScheme.primary
                     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
 
                     // Single shared sliding capsule pill underlay behind the 3 tabs
@@ -1496,16 +1496,11 @@ fun AddEditCategoryPanel(
                         )
                     }
 
-                    Switch(
+                    CompactSwitch(
                         checked = isActive,
                         onCheckedChange = { isActive = it },
-                        modifier = Modifier.scale(0.85f),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF4F46E5),
-                            uncheckedThumbColor = Color.White,
-                            uncheckedTrackColor = if (isDark) Color(0xFF374151) else Color(0xFFCBD5E1)
-                        )
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -1641,12 +1636,12 @@ fun AddEditCategoryPanel(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (isSelected) {
-                                if (isDark) Color(0xFF312E81).copy(alpha = 0.45f) else Color(0xFFEEF2FF)
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
                             } else {
                                 if (isDark) Color(0xFF222638) else Color(0xFFF8FAFC)
                             },
                             border = if (isSelected) {
-                                BorderStroke(1.5.dp, Color(0xFF4F46E5))
+                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
                             } else {
                                 BorderStroke(1.dp, if (isDark) Color(0x15FFFFFF) else Color(0x0C000000))
                             },
@@ -1659,7 +1654,7 @@ fun AddEditCategoryPanel(
                                     imageVector = getIconForName(iconKey),
                                     contentDescription = iconKey,
                                     tint = if (isSelected) {
-                                        if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+                                        MaterialTheme.colorScheme.primary
                                     } else {
                                         if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
                                     },
@@ -1841,9 +1836,7 @@ fun AddEditCategoryPanel(
                                     .then(
                                         if (canAddSub) {
                                             Modifier.background(
-                                                brush = Brush.horizontalGradient(
-                                                    listOf(Color(0xFF4F46E5), Color(0xFF6366F1))
-                                                ),
+                                                brush = LocalPrimaryCtaGradient.current,
                                                 shape = RoundedCornerShape(14.dp)
                                             )
                                         } else {
@@ -2025,11 +2018,10 @@ fun CategoryIconColorPickerSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val royalIndigo = Color(0xFF4F46E5)
-    val electricViolet = Color(0xFF7C3AED)
+    val themePrimary = MaterialTheme.colorScheme.primary
     val sheetBg = if (isDark) Color(0xFF131426) else Color(0xFFFDFDFF)
     val cardBg = if (isDark) Color(0xFF1C1E35) else Color(0xFFF4F5FB)
-    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else royalIndigo.copy(alpha = 0.12f)
+    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else themePrimary.copy(alpha = 0.14f)
     val accentColor = parseCategoryHexColor(selectedColorHex)
 
     ModalBottomSheet(
@@ -2223,7 +2215,7 @@ fun CategoryIconColorPickerSheet(
                     .fillMaxWidth()
                     .height(50.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.horizontalGradient(listOf(royalIndigo, electricViolet)))
+                    .background(LocalPrimaryCtaGradient.current)
                     .clickable { onDismiss() }
                     .testTag("icon_picker_done_button"),
                 contentAlignment = Alignment.Center

@@ -19,6 +19,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
@@ -49,6 +52,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Category
@@ -63,6 +67,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SubdirectoryArrowRight
@@ -95,8 +100,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextAlign
@@ -104,6 +108,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import java.util.Calendar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -118,6 +123,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -126,16 +132,23 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.data.local.UserSettingsPreferences
 import com.example.data.model.AppLanguage
+import com.example.data.update.ChangelogExtractor
+import com.example.data.update.ReleaseNoteEntry
 import com.example.data.update.UpdateState
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import com.example.ui.components.AvatarBadge
+import com.example.ui.components.GroupedChangelogSections
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.adaptiveFontScaledSp
 import com.example.ui.screens.home.CustomizeHomeBottomSheet
 import com.example.ui.screens.transaction.CategorySelectionSheetStyle
 import com.example.ui.screens.transaction.SheetHeaderCircleActionButton
 import com.example.ui.screens.transaction.WalletSelectionBottomSheet
 import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.LocalPrimaryCtaGradient
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.resolveThemeAwareAvatarColor
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -447,11 +460,10 @@ fun SettingsScreen(
                 settings?.profilePhotoUri?.takeIf { it.isNotBlank() }
             }
             val avatarSymbol = if (settings?.profileAvatarType == "SYMBOL") settings?.profileAvatarSymbol else null
-            val avatarBgColor = try {
-                Color(android.graphics.Color.parseColor(settings?.profileAvatarColorHex ?: "#4F46E5"))
-            } catch (_: Exception) {
-                Color(0xFF4F46E5)
-            }
+            val avatarBgColor = resolveThemeAwareAvatarColor(
+                colorHex = settings?.profileAvatarColorHex,
+                themePrimary = MaterialTheme.colorScheme.primary
+            )
 
             val isSyncing by viewModel.isSyncingCloud.collectAsState()
             val credentialManager = remember { CredentialManager.create(context) }
@@ -647,6 +659,8 @@ fun SettingsScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(14.dp))
+                        val signInGradient = LocalPrimaryCtaGradient.current
+                        val signInContentColor = MaterialTheme.colorScheme.onPrimary
                         Button(
                             onClick = {
                                 isSigningIn = true
@@ -672,26 +686,28 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(46.dp)
-                                .background(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF4F46E5), Color(0xFF6366F1))
-                                    ),
-                                    shape = RoundedCornerShape(23.dp)
-                                ),
+                                .clip(RoundedCornerShape(23.dp))
+                                .background(brush = signInGradient),
                             shape = RoundedCornerShape(23.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent)
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.Transparent,
+                                disabledContainerColor = Color.Transparent,
+                                contentColor = signInContentColor,
+                                disabledContentColor = signInContentColor.copy(alpha = 0.72f)
+                            )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AccountCircle,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = signInContentColor,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (isBangla) "গুগল দিয়ে সাইন ইন করুন" else "Sign in with Google",
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = signInContentColor
                             )
                         }
                     }
@@ -724,7 +740,7 @@ fun SettingsScreen(
 
                     SettingsClickableRow(
                         icon = Icons.Default.Language,
-                        iconColor = Color(0xFF4F46E5),
+                        iconColor = MaterialTheme.colorScheme.primary,
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.LANGUAGE, language),
                         value = settings?.language?.displayName ?: "English",
                         onClick = {
@@ -751,7 +767,7 @@ fun SettingsScreen(
 
                     SettingsClickableRow(
                         icon = Icons.Default.DashboardCustomize,
-                        iconColor = Color(0xFF4F46E5),
+                        iconColor = MaterialTheme.colorScheme.primary,
                         title = if (isBangla) "হোম ড্যাশবোর্ড কাস্টমাইজ করুন" else "Customize Home Dashboard",
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -789,7 +805,7 @@ fun SettingsScreen(
 
                     SettingsSwitchRow(
                         icon = Icons.Default.Dialpad,
-                        iconColor = Color(0xFF6366F1),
+                        iconColor = MaterialTheme.colorScheme.primary,
                         title = if (isBangla) "স্বয়ংক্রিয়ভাবে অ্যামাউন্ট কীপ্যাড খুলুন" else "Auto-Open Amount Keypad",
                         checked = extendedSettings.autoOpenAmountKeypad,
                         onCheckedChange = { enabled ->
@@ -814,7 +830,7 @@ fun SettingsScreen(
                     val walletName = resolvedDefaultWallet?.name ?: (if (isBangla) "ওয়ালেট ক্যাশ" else "Cash Wallet")
                     SettingsClickableRow(
                         icon = Icons.Default.AccountBalanceWallet,
-                        iconColor = Color(0xFF4F46E5),
+                        iconColor = MaterialTheme.colorScheme.primary,
                         title = if (isBangla) "ডিফল্ট ওয়ালেট" else "Default Wallet",
                         value = walletName,
                         onClick = {
@@ -870,7 +886,7 @@ fun SettingsScreen(
 
                     SettingsClickableRow(
                         icon = Icons.Default.AccountBalanceWallet,
-                        iconColor = Color(0xFF4F46E5),
+                        iconColor = MaterialTheme.colorScheme.primary,
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.ACCOUNTS, language),
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -883,7 +899,7 @@ fun SettingsScreen(
 
                     SettingsClickableRow(
                         icon = Icons.Default.Sync,
-                        iconColor = Color(0xFF4F46E5),
+                        iconColor = MaterialTheme.colorScheme.primary,
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.BACKUP_RESTORE, language),
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -979,7 +995,7 @@ fun SettingsScreen(
 
                     SettingsClickableRow(
                         icon = Icons.Default.Info,
-                        iconColor = Color(0xFF6366F1),
+                        iconColor = MaterialTheme.colorScheme.primary,
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.ABOUT, language),
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -1006,7 +1022,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(36.dp)
                                 .background(
-                                    color = Color(0xFF4F46E5).copy(alpha = 0.12f),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                     shape = RoundedCornerShape(10.dp)
                                 ),
                             contentAlignment = Alignment.Center
@@ -1014,7 +1030,7 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Default.SystemUpdate,
                                 contentDescription = null,
-                                tint = Color(0xFF4F46E5),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1037,7 +1053,7 @@ fun SettingsScreen(
                             is UpdateState.Checking -> {
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isDark) Color(0xFF0C4A6E).copy(alpha = 0.65f) else Color(0xFFE0F2FE)
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.12f)
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1046,14 +1062,14 @@ fun SettingsScreen(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(12.dp),
                                             strokeWidth = 1.8.dp,
-                                            color = Color(0xFF4F46E5)
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = AppStrings.t("checking_short", language),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF4F46E5)
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         )
                                     }
@@ -1062,13 +1078,13 @@ fun SettingsScreen(
                             is UpdateState.Available -> {
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isDark) Color(0xFF1E3A8A).copy(alpha = 0.75f) else Color(0xFFDBEAFE)
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.26f else 0.14f)
                                 ) {
                                     Text(
                                         text = "${AppStrings.t("update_pill_prefix", language)} • v${uState.releaseInfo.versionName}",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isDark) Color(0xFF60A5FA) else Color(0xFF4F46E5)
+                                            color = MaterialTheme.colorScheme.primary
                                         ),
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
@@ -1099,6 +1115,19 @@ fun SettingsScreen(
                             modifier = Modifier.size(13.dp)
                         )
                     }
+
+                    SettingsRowDivider(isDark = isDark)
+
+                    SettingsClickableRow(
+                        icon = Icons.Default.AutoAwesome,
+                        iconColor = Color(0xFF8B5CF6),
+                        title = AppStrings.t("whats_new", language),
+                        onClick = {
+                            AppHaptics.performTap(view, hapticsEnabled)
+                            viewModel.openSubScreen(SubScreen.WHATS_NEW)
+                        },
+                        testTag = "settings_row_whats_new"
+                    )
                 }
             }
         }
@@ -1513,22 +1542,34 @@ fun LanguageSelectionDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val dialogWindowProvider = LocalView.current.parent as? DialogWindowProvider
+        SideEffect {
+            dialogWindowProvider?.window?.setDimAmount(if (isDark) 0.48f else 0.28f)
+        }
+        val dialogShape = RoundedCornerShape(SettingsAndAboutSpec.DIALOG_CORNER_RADIUS)
+        val frostedSurfaceColor = if (isDark) {
+            Color(0xFF1A1E2E).copy(alpha = 0.96f)
+        } else {
+            Color(0xFFFDFEFF).copy(alpha = 0.96f)
+        }
+        val frostedBorderColor = if (isDark) {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        }
+
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.90f)
                 .widthIn(max = 380.dp)
                 .testTag("language_selection_dialog"),
-            shape = RoundedCornerShape(28.dp),
-            color = if (isDark) Color(0xFF1A1E2E) else MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            shadowElevation = 16.dp,
+            shape = dialogShape,
+            color = frostedSurfaceColor,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
             border = BorderStroke(
-                width = 1.25.dp,
-                color = if (isDark) {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                }
+                width = 1.dp,
+                color = frostedBorderColor
             )
         ) {
             Column(
@@ -1645,6 +1686,8 @@ private fun LanguageOptionCard(
         onClick = onClick,
         shape = RoundedCornerShape(SettingsAndAboutSpec.OPTION_CORNER_RADIUS),
         color = containerColor,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(
             width = if (isSelected) SettingsAndAboutSpec.SELECTED_BORDER_WIDTH else SettingsAndAboutSpec.UNSELECTED_BORDER_WIDTH,
             color = borderColor
@@ -1671,6 +1714,7 @@ private fun LanguageOptionCard(
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = badgeText,
+                        fontFamily = bilingualFontFamily(badgeText),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp,
                         color = if (isSelected) Color.White else primaryColor
@@ -1684,6 +1728,7 @@ private fun LanguageOptionCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = bilingualFontFamily(title, MaterialTheme.typography.titleMedium.fontFamily),
                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                         fontSize = 15.sp,
                         color = if (isSelected) primaryColor else MaterialTheme.colorScheme.onSurface
@@ -1693,6 +1738,7 @@ private fun LanguageOptionCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = bilingualFontFamily(subtitle, MaterialTheme.typography.bodySmall.fontFamily),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1943,6 +1989,350 @@ fun AboutScreen(
 }
 
 @Composable
+fun WhatsNewScreen(
+    viewModel: MainViewModel,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler {
+        onBack()
+    }
+
+    val view = LocalView.current
+    val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
+    val whatsNewState by viewModel.whatsNewState.collectAsState()
+    val language = settings?.language ?: AppLanguage.ENGLISH
+    val isBangla = language == AppLanguage.BANGLA
+    val hapticsEnabled = extendedSettings.hapticFeedbackEnabled
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val primaryColor = MaterialTheme.colorScheme.primary
+
+    LaunchedEffect(Unit) {
+        viewModel.loadWhatsNewReleases(forceRefresh = false)
+    }
+
+    val listState = viewModel.rememberScreenLazyListState(
+        screenOverride = SubScreen.WHATS_NEW
+    )
+    val scrollLayout = rememberScrollAwareGlassLayout(
+        listState = listState,
+        defaultHeaderHeight = 68.dp,
+        extraTopGap = 4.dp,
+        bottomNavClearance = 32.dp
+    )
+
+    val releases = whatsNewState.releases
+    val latestRelease = releases.firstOrNull()
+    val previousReleases = releases.drop(1)
+
+    Box(modifier = modifier.fillMaxSize().testTag("whats_new_screen")) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .recordFrostedBackdrop(
+                    scrollLayout.backdropState,
+                    listState,
+                    scrollLayout.contentGraphicsLayer
+                )
+                .testTag("whats_new_lazy_column"),
+            contentPadding = scrollLayout.contentPadding
+        ) {
+            if (latestRelease != null) {
+                item(key = "whats_new_latest_header") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    SettingsGroupHeader(
+                        title = AppStrings.t("latest_release", language).uppercase(Locale.getDefault())
+                    )
+                }
+
+                item(key = "whats_new_latest_card_${latestRelease.version}") {
+                    ReleaseNoteCard(
+                        entry = latestRelease,
+                        language = language,
+                        isBangla = isBangla,
+                        isDark = isDark,
+                        primaryColor = primaryColor,
+                        testTag = "whats_new_release_card_${latestRelease.version}"
+                    )
+                }
+            }
+
+            if (previousReleases.isNotEmpty()) {
+                item(key = "whats_new_history_header") {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SettingsGroupHeader(
+                        title = AppStrings.t("version_history", language).uppercase(Locale.getDefault())
+                    )
+                }
+
+                items(
+                    count = previousReleases.size,
+                    key = { index -> "whats_new_history_${previousReleases[index].version}" }
+                ) { index ->
+                    val release = previousReleases[index]
+                    ReleaseNoteCard(
+                        entry = release,
+                        language = language,
+                        isBangla = isBangla,
+                        isDark = isDark,
+                        primaryColor = primaryColor,
+                        testTag = "whats_new_release_card_${release.version}"
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+            }
+
+            item(key = "whats_new_footer") {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = if (isBangla)
+                        "গোপনীয় ও নিরাপদ · আপনার সমস্ত তথ্য ডিভাইসে নিরাপদে থাকে"
+                    else
+                        "Private & Secure · All your data stays locally on device",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        fontSize = 11.sp
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 20.dp),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        ScrollAwareFixedHeader(
+            layoutState = scrollLayout,
+            testTag = "whats_new_fixed_header"
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (isDark) Color(0xFF262B3D) else Color.White,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .testTag("whats_new_back_button"),
+                    onClick = onBack
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(16.dp))
+
+                Text(
+                    text = AppStrings.t("whats_new", language),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 22.sp
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+
+                Surface(
+                    shape = CircleShape,
+                    color = if (isDark) Color(0xFF262B3D) else Color.White,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .testTag("whats_new_refresh_button"),
+                    onClick = {
+                        if (!whatsNewState.isLoading) {
+                            AppHaptics.performTap(view, hapticsEnabled)
+                            viewModel.loadWhatsNewReleases(forceRefresh = true)
+                        }
+                    }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (whatsNewState.isLoading) {
+                            CircularProgressIndicator(
+                                color = primaryColor,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = AppStrings.t("refresh_release_notes", language),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReleaseNoteCard(
+    entry: ReleaseNoteEntry,
+    language: AppLanguage,
+    isBangla: Boolean,
+    isDark: Boolean,
+    primaryColor: Color,
+    testTag: String
+) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val (_, cleanTitleRaw) = ChangelogExtractor.splitLeadingEmoji(
+        if (isBangla) entry.titleBn else entry.titleEn
+    )
+    val title = cleanTitleRaw.trim()
+    val dateLabel = if (isBangla) entry.dateBn else entry.dateEn
+
+    val cardTitleSize = adaptiveFontScaledSp(15.5f, fontScale, maxEffectiveScale = 1.42f)
+    val cardTitleLine = adaptiveFontScaledSp(21f, fontScale, maxEffectiveScale = 1.42f)
+    val badgeFontSize = adaptiveFontScaledSp(11.5f, fontScale, maxEffectiveScale = 1.38f)
+
+    TranslucentCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 18.dp)
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (entry.isLatest) {
+                            primaryColor.copy(alpha = if (isDark) 0.24f else 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.7f)
+                        }
+                    ) {
+                        val versionText = "v${entry.version}"
+                        val baseVersionStyle = MaterialTheme.typography.labelMedium
+                        Text(
+                            text = versionText,
+                            style = baseVersionStyle.copy(
+                                fontFamily = bilingualFontFamily(versionText, baseVersionStyle.fontFamily),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = badgeFontSize,
+                                color = if (entry.isLatest) primaryColor else MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    if (entry.isCurrentInstalled) {
+                        val badgeText = AppStrings.t("current_version_badge", language)
+                        val baseBadgeStyle = MaterialTheme.typography.labelSmall
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isDark) Color(0xFF064E3B).copy(alpha = 0.7f) else Color(0xFFDCFCE7)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = baseBadgeStyle.copy(
+                                    fontFamily = bilingualFontFamily(badgeText, baseBadgeStyle.fontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = badgeFontSize,
+                                    color = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+                                ),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else if (entry.isLatest) {
+                        val badgeText = AppStrings.t("latest_version_badge", language)
+                        val baseBadgeStyle = MaterialTheme.typography.labelSmall
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = primaryColor.copy(alpha = if (isDark) 0.22f else 0.12f)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = baseBadgeStyle.copy(
+                                    fontFamily = bilingualFontFamily(badgeText, baseBadgeStyle.fontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = badgeFontSize,
+                                    color = primaryColor
+                                ),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (dateLabel.isNotBlank()) {
+                    val baseDateStyle = MaterialTheme.typography.labelSmall
+                    Text(
+                        text = dateLabel,
+                        style = baseDateStyle.copy(
+                            fontFamily = bilingualFontFamily(dateLabel, baseDateStyle.fontFamily),
+                            fontWeight = FontWeight.Medium,
+                            fontSize = badgeFontSize,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
+            }
+
+            if (title.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val baseTitleStyle = MaterialTheme.typography.titleMedium
+                Text(
+                    text = title,
+                    style = baseTitleStyle.copy(
+                        fontFamily = bilingualFontFamily(title, baseTitleStyle.fontFamily),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = cardTitleSize,
+                        lineHeight = cardTitleLine,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            HorizontalDivider(
+                color = if (isDark) Color(0x16FFFFFF) else Color(0x0D000000)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            GroupedChangelogSections(
+                entry = entry,
+                language = language,
+                isDark = isDark,
+                showSectionDividers = false
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsGroupHeader(title: String) {
     Text(
         text = title,
@@ -1994,6 +2384,7 @@ private fun SettingsClickableRow(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = value,
+                fontFamily = bilingualFontFamily(value),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2045,13 +2436,11 @@ private fun SettingsSwitchRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
-        Switch(
+        CompactSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = MaterialTheme.colorScheme.primary
-            )
+            checkedThumbColor = Color.White,
+            checkedTrackColor = MaterialTheme.colorScheme.primary
         )
     }
 }

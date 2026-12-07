@@ -59,8 +59,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
+import com.example.ui.components.bentoCardDepth
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -824,11 +824,13 @@ private fun MasterNotificationBentoCard(
         }
     }
 
+    val cardShape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius)
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .bentoCardDepth(shape = cardShape, isDarkTheme = isDark)
             .testTag("master_notification_card"),
-        shape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius),
+        shape = cardShape,
         colors = CardDefaults.cardColors(
             containerColor = BentoCardDefaults.containerColor(isDark)
         ),
@@ -926,16 +928,10 @@ private fun MasterNotificationBentoCard(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                Switch(
+                CompactSwitch(
                     checked = areNotificationsActive,
                     onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = primaryColor,
-                        uncheckedThumbColor = Color.White,
-                        uncheckedTrackColor = if (isDark) Color(0xFF3B4358) else Color(0xFFCBD5E1),
-                        uncheckedBorderColor = Color.Transparent
-                    )
+                    checkedTrackColor = primaryColor
                 )
             }
 
@@ -999,11 +995,17 @@ private fun UnifiedNotificationBentoCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val cardShape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius)
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .bentoCardDepth(
+                shape = cardShape,
+                isDarkTheme = isDark,
+                elevation = if (areNotificationsActive) BentoCardDefaults.DefaultElevation else 1.5.dp
+            )
             .alpha(if (areNotificationsActive) 1f else 0.56f),
-        shape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius),
+        shape = cardShape,
         colors = CardDefaults.cardColors(
             containerColor = BentoCardDefaults.containerColor(isDark)
         ),
@@ -1092,21 +1094,11 @@ private fun NotificationCategoryRow(
 
         Spacer(modifier = Modifier.width(10.dp))
 
-        Switch(
+        CompactSwitch(
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = primaryColor,
-                uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = if (isDark) Color(0xFF3B4358) else Color(0xFFCBD5E1),
-                uncheckedBorderColor = Color.Transparent,
-                disabledCheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                disabledCheckedTrackColor = primaryColor.copy(alpha = 0.35f),
-                disabledUncheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                disabledUncheckedTrackColor = if (isDark) Color(0xFF2B3242) else Color(0xFFE2E8F0)
-            )
+            checkedTrackColor = primaryColor
         )
     }
 }

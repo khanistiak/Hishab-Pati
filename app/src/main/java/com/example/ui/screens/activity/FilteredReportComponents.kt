@@ -4,9 +4,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -75,8 +77,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -431,6 +432,8 @@ private fun InteractiveBalanceChart(
     }
 
     val lineColor = MaterialTheme.colorScheme.primary
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
     val activePoint = selectedPointIndex?.let { points.getOrNull(it) } ?: points.last()
 
     Column(modifier = modifier) {
@@ -515,13 +518,13 @@ private fun InteractiveBalanceChart(
                     }
                 }
 
-                // Royal Indigo-to-Electric Violet fill gradient
+                // Theme-harmonized fill gradient
                 drawPath(
                     path = fillPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF4F46E5).copy(alpha = 0.24f),
-                            Color(0xFF7C3AED).copy(alpha = 0.08f),
+                            primaryColor.copy(alpha = 0.24f),
+                            secondaryColor.copy(alpha = 0.08f),
                             Color.Transparent
                         ),
                         startY = 0f,
@@ -529,11 +532,11 @@ private fun InteractiveBalanceChart(
                     )
                 )
 
-                // Royal Indigo-to-Electric Violet Line Stroke
+                // Theme-harmonized Line Stroke
                 drawPath(
                     path = path,
                     brush = Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF4F46E5), Color(0xFF7C3AED))
+                        colors = listOf(primaryColor, secondaryColor)
                     ),
                     style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                 )
@@ -758,7 +761,7 @@ fun FilteredCategoryBreakdownCard(
                             .clip(RoundedCornerShape(22.dp))
                             .background(
                                 brush = if (isAllSelected) {
-                                    Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED)))
+                                    Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
                                 } else {
                                     Brush.linearGradient(listOf(chipUnselectedBg, chipUnselectedBg))
                                 }
@@ -1378,16 +1381,14 @@ fun ApplyFiltersBottomSheet(
                             )
                         }
 
-                        Switch(
+                        CompactSwitch(
                             checked = tempAllCategories,
                             onCheckedChange = { checked ->
                                 tempAllCategories = checked
                                 if (checked) tempCategory = null
                             },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary
-                            ),
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("all_categories_toggle")
                         )
                     }
@@ -1726,6 +1727,7 @@ fun FilteredReportSummaryBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransactionRowItem(
     tx: TransactionEntity,
@@ -1735,9 +1737,13 @@ fun TransactionRowItem(
     language: AppLanguage,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enableSubcategories: Boolean = true
+    enableSubcategories: Boolean = true,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null
 ) {
     val isBn = language == AppLanguage.BANGLA
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isExpense = tx.type == TransactionType.EXPENSE || tx.type == TransactionType.LEND
     val isIncome = tx.type == TransactionType.INCOME || tx.type == TransactionType.BORROW
     val isTransfer = tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT
@@ -1788,14 +1794,38 @@ fun TransactionRowItem(
         else -> MaterialTheme.colorScheme.onSurface
     }
 
+    val rowInteractionModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isSelected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+                } else {
+                    Color.Transparent
+                }
+            )
+            .then(rowInteractionModifier)
+            .padding(horizontal = if (isSelected) 6.dp else 0.dp, vertical = 10.dp)
             .testTag("report_tx_item_${tx.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (isSelectionMode) {
+            SelectionCheckBadge(
+                isSelected = isSelected,
+                modifier = Modifier.padding(end = 10.dp)
+            )
+        }
+
         CategoryIcon(
             iconName = iconName,
             colorHex = colorHex,
@@ -2472,7 +2502,7 @@ fun FilteredReportContent(
                             .clip(RoundedCornerShape(17.dp))
                             .background(
                                 Brush.linearGradient(
-                                    listOf(Color(0xFF4F46E5), Color(0xFF7C3AED))
+                                    listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
                                 )
                             )
                             .clickable { isDatePresetsExpanded = !isDatePresetsExpanded }

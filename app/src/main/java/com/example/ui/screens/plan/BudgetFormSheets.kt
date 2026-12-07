@@ -47,8 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -140,7 +139,7 @@ fun BudgetIconColorPickerSheet(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val sheetBg = if (isDark) Color(0xFF131426) else Color(0xFFFDFDFF)
     val cardBg = if (isDark) Color(0xFF1C1E35) else Color(0xFFF4F5FB)
-    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else RoyalIndigoBrand.copy(alpha = 0.12f)
+    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
     val accentColor = parseBudgetHexColor(selectedColorHex)
 
     ModalBottomSheet(
@@ -333,7 +332,7 @@ fun BudgetIconColorPickerSheet(
                     .fillMaxWidth()
                     .height(50.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.horizontalGradient(listOf(RoyalIndigoBrand, ElectricVioletBrand)))
+                    .background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)))
                     .clickable { onDismiss() }
                     .testTag("icon_picker_done_button"),
                 contentAlignment = Alignment.Center
@@ -359,7 +358,9 @@ fun TrackingModeInfoSheet(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val sheetBg = if (isDark) Color(0xFF131426) else Color(0xFFFDFDFF)
     val cardBg = if (isDark) Color(0xFF1C1E35) else Color(0xFFF4F5FB)
-    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else RoyalIndigoBrand.copy(alpha = 0.14f)
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val themeSecondary = MaterialTheme.colorScheme.secondary
+    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else themePrimary.copy(alpha = 0.14f)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -386,7 +387,7 @@ fun TrackingModeInfoSheet(
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = cardBg,
-                border = BorderStroke(1.dp, RoyalIndigoBrand.copy(alpha = 0.30f))
+                border = BorderStroke(1.dp, themePrimary.copy(alpha = 0.30f))
             ) {
                 Row(
                     modifier = Modifier
@@ -399,13 +400,13 @@ fun TrackingModeInfoSheet(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(RoyalIndigoBrand.copy(alpha = 0.16f)),
+                            .background(themePrimary.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = RoyalIndigoBrand,
+                            tint = themePrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -430,7 +431,7 @@ fun TrackingModeInfoSheet(
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = cardBg,
-                border = BorderStroke(1.dp, ElectricVioletBrand.copy(alpha = 0.30f))
+                border = BorderStroke(1.dp, themeSecondary.copy(alpha = 0.30f))
             ) {
                 Row(
                     modifier = Modifier
@@ -443,13 +444,13 @@ fun TrackingModeInfoSheet(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ElectricVioletBrand.copy(alpha = 0.16f)),
+                            .background(themeSecondary.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.TouchApp,
                             contentDescription = null,
-                            tint = ElectricVioletBrand,
+                            tint = themeSecondary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -480,7 +481,7 @@ fun TrackingModeInfoSheet(
                     .testTag("tracking_mode_info_got_it"),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RoyalIndigoBrand,
+                    containerColor = themePrimary,
                     contentColor = Color.White
                 )
             ) {
@@ -512,7 +513,7 @@ fun BudgetMultiCategoryPickerCard(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val cardBg = if (isDark) Color(0xFF17192D) else Color.White
     val nestedBg = if (isDark) Color(0xFF1F223B) else Color(0xFFF6F7FC)
-    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else RoyalIndigoBrand.copy(alpha = 0.12f)
+    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
 
     val expenseCategories = remember(categories) {
         categories.filter { !it.isIncome && !it.isTransfer }
@@ -572,16 +573,12 @@ fun BudgetMultiCategoryPickerCard(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
+                    CompactSwitch(
                         checked = enableSubcategories,
                         onCheckedChange = onToggleEnableSubcategories,
                         modifier = Modifier.testTag("enable_subcategories_switch"),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = RoyalIndigoBrand,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedTrackColor = if (isDark) Color(0xFF282B47) else Color(0xFFE2E8F0)
-                        )
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -629,9 +626,10 @@ fun BudgetMultiCategoryPickerCard(
                             .weight(1f, fill = false)
                             .padding(end = 6.dp)
                     )
+                    val pickerPrimary = MaterialTheme.colorScheme.primary
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = RoyalIndigoBrand.copy(alpha = if (isDark) 0.22f else 0.10f)
+                        color = pickerPrimary.copy(alpha = if (isDark) 0.22f else 0.10f)
                     ) {
                         Text(
                             text = selectedCountSummary,
@@ -641,7 +639,7 @@ fun BudgetMultiCategoryPickerCard(
                                 letterSpacing = (-0.15).sp
                             ),
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                            color = if (isDark) androidx.compose.ui.graphics.lerp(pickerPrimary, Color.White, 0.34f) else pickerPrimary,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -692,7 +690,7 @@ fun BudgetMultiCategoryPickerCard(
                                 },
                                 modifier = Modifier.size(38.dp),
                                 colors = CheckboxDefaults.colors(
-                                    checkedColor = RoyalIndigoBrand,
+                                    checkedColor = MaterialTheme.colorScheme.primary,
                                     uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     checkmarkColor = Color.White
                                 )
@@ -734,7 +732,7 @@ fun BudgetMultiCategoryPickerCard(
                                     Text(
                                         text = subSummary,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isDark) Color(0xFFA5B4FC) else RoyalIndigoBrand,
+                                        color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.34f) else MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -791,13 +789,13 @@ fun BudgetMultiCategoryPickerCard(
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
                                             color = if (isSubSelected) {
-                                                RoyalIndigoBrand
+                                                MaterialTheme.colorScheme.primary
                                             } else {
                                                 if (isDark) Color(0xFF282B47) else Color.White
                                             },
                                             border = BorderStroke(
                                                 width = 1.dp,
-                                                color = if (isSubSelected) RoyalIndigoBrand else borderCol
+                                                color = if (isSubSelected) MaterialTheme.colorScheme.primary else borderCol
                                             ),
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))

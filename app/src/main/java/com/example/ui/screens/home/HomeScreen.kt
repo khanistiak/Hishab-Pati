@@ -13,10 +13,13 @@ import com.google.firebase.auth.auth
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -38,8 +41,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -118,8 +126,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -188,6 +195,9 @@ import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.isRoyalIndigoSignature
+import com.example.ui.theme.resolveThemeAwareAvatarColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -329,11 +339,10 @@ fun HomeScreen(
         settings?.profilePhotoUri?.takeIf { it.isNotBlank() }
     }
     val symbol = if (settings?.profileAvatarType == "SYMBOL") settings?.profileAvatarSymbol else null
-    val avatarColor = try {
-        Color(android.graphics.Color.parseColor(settings?.profileAvatarColorHex ?: "#4F46E5"))
-    } catch (_: Exception) {
-        Color(0xFF4F46E5)
-    }
+    val avatarColor = resolveThemeAwareAvatarColor(
+        colorHex = settings?.profileAvatarColorHex,
+        themePrimary = MaterialTheme.colorScheme.primary
+    )
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -577,7 +586,13 @@ fun HomeScreen(
                                 isBalanceVisible = isBalanceVisible,
                                 isBangla = isBangla,
                                 isDarkTheme = isDarkTheme,
-                                onInsightsClick = { viewModel.setTab(MainTab.INSIGHTS) }
+                                onInsightsClick = { viewModel.setTab(MainTab.INSIGHTS) },
+                                onCategoryClick = { categoryName ->
+                                    viewModel.openFilteredReports(
+                                        category = categoryName,
+                                        filterType = com.example.ui.ActivityFilterType.EXPENSES
+                                    )
+                                }
                             )
                         }
                     }
@@ -588,10 +603,19 @@ fun HomeScreen(
                             SpendingByDaySection(
                                 transactions = transactions,
                                 currencySymbol = currencySymbol,
+                                isBalanceVisible = isBalanceVisible,
                                 startOfWeek = extendedSettings.startOfWeek,
                                 isBangla = isBangla,
                                 isDarkTheme = isDarkTheme,
-                                onInsightsClick = { viewModel.setTab(MainTab.INSIGHTS) }
+                                onInsightsClick = { viewModel.setTab(MainTab.INSIGHTS) },
+                                onDayReportClick = { dateRangePair, dateRangeLabel ->
+                                    viewModel.openFilteredReports(
+                                        category = null,
+                                        dateRange = dateRangePair,
+                                        dateRangeLabel = dateRangeLabel,
+                                        filterType = com.example.ui.ActivityFilterType.EXPENSES
+                                    )
+                                }
                             )
                         }
                     }
@@ -673,7 +697,7 @@ private fun HomeHeader(
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     photoUrl: String? = null,
     symbolName: String? = null,
-    backgroundColor: Color = Color(0xFF6366F1),
+    backgroundColor: Color = MaterialTheme.colorScheme.primary,
     isBangla: Boolean = false,
     hasUnreadNotifications: Boolean = false,
     onAvatarClick: () -> Unit,
@@ -727,13 +751,20 @@ private fun HomeHeader(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        ) {
             Text(
                 text = greeting,
                 style = MaterialTheme.typography.bodySmall.copy(
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                     fontSize = 12.sp
-                )
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = userName,
@@ -743,11 +774,13 @@ private fun HomeHeader(
                     color = MaterialTheme.colorScheme.onBackground
                 ),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
-        key(isDarkTheme) {
+        key(isDarkTheme, LocalThemeColorOption.current) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -774,7 +807,7 @@ private fun HomeHeader(
                             contentDescription = "Theme: ${themeMode.displayName}",
                             tint = when (themeMode) {
                                 com.example.data.model.ThemeMode.LIGHT -> Color(0xFFF59E0B) // warm amber sun
-                                com.example.data.model.ThemeMode.DARK -> Color(0xFF818CF8) // indigo moon
+                                com.example.data.model.ThemeMode.DARK -> if (LocalThemeColorOption.current.isRoyalIndigoSignature()) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary
                                 com.example.data.model.ThemeMode.AUTO -> MaterialTheme.colorScheme.primary
                             },
                             modifier = Modifier.size(20.dp)
@@ -856,7 +889,7 @@ private fun HomeSummaryCardsSection(
     onToggleVisibility: () -> Unit = {},
     onToggleSpentMode: () -> Unit = {}
 ) {
-    val royalIndigo = Color(0xFF4F46E5)
+    val primaryAccent = MaterialTheme.colorScheme.primary
     val coralRose = Color(0xFFF43F5E)
     val language = if (isBangla) {
         com.example.data.model.AppLanguage.BANGLA
@@ -864,11 +897,11 @@ private fun HomeSummaryCardsSection(
         com.example.data.model.AppLanguage.ENGLISH
     }
 
-    val balanceIconTint = remember(isDarkTheme) {
-        if (isDarkTheme) Color(0xFF818CF8) else royalIndigo
+    val balanceIconTint = remember(isDarkTheme, primaryAccent) {
+        if (isDarkTheme) androidx.compose.ui.graphics.lerp(primaryAccent, Color.White, 0.28f) else primaryAccent
     }
-    val balanceBadgeBg = remember(isDarkTheme) {
-        royalIndigo.copy(alpha = if (isDarkTheme) 0.24f else 0.12f)
+    val balanceBadgeBg = remember(isDarkTheme, primaryAccent) {
+        primaryAccent.copy(alpha = if (isDarkTheme) 0.24f else 0.12f)
     }
     val spentIconTint = remember(isDarkTheme) {
         if (isDarkTheme) Color(0xFFFB7185) else coralRose
@@ -944,7 +977,9 @@ private fun FrostedKpiGlassPill(
     val badgeShape = RoundedCornerShape(8.dp)
     var amountFontSizeSp by remember(amount, isDarkTheme) { mutableFloatStateOf(18f) }
 
-    val borderBrush = remember(isDarkTheme) {
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val isRoyalIndigoTheme = LocalThemeColorOption.current.isRoyalIndigoSignature()
+    val borderBrush = remember(isDarkTheme, themePrimary, isRoyalIndigoTheme) {
         if (isDarkTheme) {
             Brush.linearGradient(
                 colors = listOf(
@@ -958,15 +993,15 @@ private fun FrostedKpiGlassPill(
                 colors = listOf(
                     Color.White.copy(alpha = 0.90f),
                     Color.White.copy(alpha = 0.68f),
-                    Color(0xFF6366F1).copy(alpha = 0.14f)
+                    if (isRoyalIndigoTheme) Color(0xFF6366F1).copy(alpha = 0.14f) else themePrimary.copy(alpha = 0.18f)
                 )
             )
         }
     }
 
-    val surfaceColor = remember(isDarkTheme) {
+    val surfaceColor = remember(isDarkTheme, isRoyalIndigoTheme) {
         if (isDarkTheme) {
-            Color(0xFF1E293B).copy(alpha = 0.55f)
+            if (isRoyalIndigoTheme) Color(0xFF1E293B).copy(alpha = 0.55f) else Color(0xFF161D26).copy(alpha = 0.58f)
         } else {
             Color.White.copy(alpha = 0.72f)
         }
@@ -980,7 +1015,7 @@ private fun FrostedKpiGlassPill(
         if (isDarkTheme) Color(0xFFF8FAFC) else Color(0xFF0F172A)
     }
 
-    key(isDarkTheme) {
+    key(isDarkTheme, LocalThemeColorOption.current) {
         Row(
             modifier = modifier
                 .clip(pillShape)
@@ -1448,7 +1483,7 @@ internal fun CustomizeHomeBottomSheet(
                         text = if (isBangla) "রিসেট" else "Reset",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5),
+                            color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary,
                             fontSize = 15.sp
                         ),
                         modifier = Modifier
@@ -1556,7 +1591,14 @@ internal fun CustomizeHomeBottomSheet(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(
                                             Brush.linearGradient(
-                                                listOf(primaryAccent, Color(0xFF312E81))
+                                                listOf(
+                                                    primaryAccent,
+                                                    if (LocalThemeColorOption.current.isRoyalIndigoSignature()) {
+                                                        Color(0xFF312E81)
+                                                    } else {
+                                                        androidx.compose.ui.graphics.lerp(primaryAccent, Color.Black, 0.38f)
+                                                    }
+                                                )
                                             )
                                         )
                                         .padding(7.dp),
@@ -1987,13 +2029,14 @@ internal fun CustomizeHomeBottomSheet(
                             .zIndex(if (isBeingDragged) 10f else 1f)
                     ) {
                         // Display insertion drop target placeholder in the layout behind the floating dragged item
+                        val dragPrimary = MaterialTheme.colorScheme.primary
                         if (isBeingDragged) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (isDark) Color(0xFF312E81).copy(alpha = 0.35f) else Color(0xFFEEF2FF).copy(alpha = 0.75f),
+                                color = dragPrimary.copy(alpha = if (isDark) 0.22f else 0.10f),
                                 border = BorderStroke(
                                     width = 1.5.dp,
-                                    color = if (isDark) Color(0xFF818CF8).copy(alpha = 0.60f) else Color(0xFF6366F1).copy(alpha = 0.50f)
+                                    color = dragPrimary.copy(alpha = if (isDark) 0.65f else 0.50f)
                                 ),
                                 modifier = Modifier
                                     .matchParentSize()
@@ -2006,7 +2049,7 @@ internal fun CustomizeHomeBottomSheet(
                                     Text(
                                         text = if (isBangla) "এখানে ড্রপ করুন" else "Drop section here",
                                         style = MaterialTheme.typography.bodySmall.copy(
-                                            color = if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
+                                            color = if (isDark) androidx.compose.ui.graphics.lerp(dragPrimary, Color.White, 0.32f) else dragPrimary,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 12.sp
                                         )
@@ -2021,7 +2064,7 @@ internal fun CustomizeHomeBottomSheet(
                             color = MaterialTheme.colorScheme.surface,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             shadowElevation = if (isBeingDragged) 8.dp else 0.dp,
-                            border = if (isBeingDragged) BorderStroke(1.5.dp, Color(0xFF4F46E5)) else null,
+                            border = if (isBeingDragged) BorderStroke(1.5.dp, dragPrimary) else null,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .graphicsLayer {
@@ -2092,16 +2135,17 @@ private fun CustomizeSectionItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            val rowAccent = MaterialTheme.colorScheme.primary
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFFEEF2FF),
+                color = rowAccent.copy(alpha = 0.12f),
                 modifier = Modifier.size(42.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = Color(0xFF4F46E5),
+                        tint = rowAccent,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -2129,23 +2173,17 @@ private fun CustomizeSectionItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Switch(
+            CompactSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
-                modifier = Modifier.scale(0.85f),
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF4F46E5),
-                    uncheckedThumbColor = Color(0xFF94A3B8),
-                    uncheckedTrackColor = Color(0xFFE2E8F0),
-                    uncheckedBorderColor = Color(0xFFCBD5E1)
-                )
+                checkedThumbColor = Color.White,
+                checkedTrackColor = MaterialTheme.colorScheme.primary
             )
 
             // Standard Six-Dot Drag Handle (⠿) - Long press starts dragging with haptic feedback
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = if (isBeingDragged) Color(0xFF4F46E5).copy(alpha = 0.15f) else Color.Transparent,
+                color = if (isBeingDragged) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Color.Transparent,
                 modifier = Modifier
                     .size(width = 44.dp, height = 48.dp)
                     .reorderableDragHandle(
@@ -2162,7 +2200,7 @@ private fun CustomizeSectionItem(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     SixDotDragHandle(
-                        tint = if (isBeingDragged) Color(0xFF4F46E5) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                        tint = if (isBeingDragged) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                     )
                 }
             }
@@ -2213,6 +2251,7 @@ private fun QuickActionButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MonthlyBudgetSection(
     budgets: List<BudgetEntity>,
@@ -2272,7 +2311,21 @@ private fun MonthlyBudgetSection(
     val percentage = if (overallBudget > 0) ((totalExpense / overallBudget) * 100).toInt().coerceIn(0, 999) else 0
     val remaining = overallBudget - totalExpense
 
-    val isBn = CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA
+    val (daysRemainingInclusive, isFinalDayOfMonth) = remember(refYear, refMonth) {
+        val activeCal = FinancialIntegrityValidator.resolveActiveCalendar()
+        val daysInMonth = activeCal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(28)
+        val currentDay = activeCal.get(Calendar.DAY_OF_MONTH).coerceIn(1, daysInMonth)
+        val remDays = (daysInMonth - currentDay + 1).coerceAtLeast(1)
+        remDays to (remDays == 1)
+    }
+    val safeToSpendDaily = if (hasBudget && remaining > 0.0) {
+        (remaining / daysRemainingInclusive).coerceAtLeast(0.0)
+    } else {
+        0.0
+    }
+
+    val currentLang = CurrencyFormatter.currentLanguage
+    val isBn = currentLang == com.example.data.model.AppLanguage.BANGLA
     val localizedMonth = if (isBn) DateFormatter.localizeText(monthName, com.example.data.model.AppLanguage.BANGLA) else monthName
 
     TranslucentCard(
@@ -2300,7 +2353,7 @@ private fun MonthlyBudgetSection(
                     Text(
                         text = if (isBn) "বাজেট সেট করুন" else "Set Limit",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (isDark) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary,
+                            color = if (isDark && LocalThemeColorOption.current.isRoyalIndigoSignature()) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                     )
@@ -2325,6 +2378,18 @@ private fun MonthlyBudgetSection(
                         color = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                         fontSize = 12.sp
                     )
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                SafeToSpendInlinePill(
+                    hasBudget = false,
+                    remainingBudget = 0.0,
+                    dailyAllowance = 0.0,
+                    budgetUsagePercent = 0,
+                    isFinalDay = isFinalDayOfMonth,
+                    currencySymbol = currencySymbol,
+                    isBalanceVisible = isBalanceVisible,
+                    language = currentLang,
+                    isDarkTheme = isDark
                 )
             } else {
                 Row(
@@ -2359,24 +2424,23 @@ private fun MonthlyBudgetSection(
                         .fillMaxWidth()
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp)),
-                    color = if (percentage > 90) ExpenseRed else Color(0xFFF97316),
+                    color = if (percentage > 90) ExpenseRed else MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val perDay = (remaining / 7).toInt().coerceAtLeast(0)
+                val daysStr = if (isBn) {
+                    CurrencyFormatter.convertToBanglaDigits(daysRemainingInclusive.toString())
+                } else {
+                    daysRemainingInclusive.toString()
+                }
                 val statusText = if (remaining >= 0) {
                     val remStr = if (isBalanceVisible) CurrencyFormatter.format(remaining, currencySymbol) else "••••••"
-                    val perDayStr = if (isBalanceVisible) {
-                        if (isBn) CurrencyFormatter.format(perDay.toDouble(), currencySymbol) else "$currencySymbol$perDay"
-                    } else {
-                        "••••"
-                    }
                     if (isBn) {
-                        "$remStr অবশিষ্ট · $perDayStr/দিন বাকি"
+                        if (isFinalDayOfMonth) "$remStr অবশিষ্ট · মাসের শেষ দিন" else "$remStr অবশিষ্ট · $daysStr দিন বাকি"
                     } else {
-                        "$remStr left · $perDayStr/day remaining"
+                        if (isFinalDayOfMonth) "$remStr left · Final day of month" else "$remStr left · $daysStr days left"
                     }
                 } else {
                     val overStr = if (isBalanceVisible) CurrencyFormatter.format(kotlin.math.abs(remaining), currencySymbol) else "••••••"
@@ -2387,13 +2451,33 @@ private fun MonthlyBudgetSection(
                     }
                 }
 
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        fontSize = 12.sp
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                            fontSize = 11.5.sp
+                        ),
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     )
-                )
+
+                    SafeToSpendInlinePill(
+                        hasBudget = true,
+                        remainingBudget = remaining,
+                        dailyAllowance = safeToSpendDaily,
+                        budgetUsagePercent = percentage,
+                        isFinalDay = isFinalDayOfMonth,
+                        currencySymbol = currencySymbol,
+                        isBalanceVisible = isBalanceVisible,
+                        language = currentLang,
+                        isDarkTheme = isDark,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
 
                 val categoryBudgetsWithSpent = monthBudgets
                     .filter { !it.isOverall && !it.categoryName.equals("Overall", ignoreCase = true) && it.monthlyLimit > 0.0 }
@@ -2474,11 +2558,106 @@ private fun MonthlyBudgetSection(
                         text = if (isBn) "বাজেট ড্যাশবোর্ড দেখুন →" else "Open Budget Dashboard →",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isDark) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary
+                        color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SafeToSpendInlinePill(
+    hasBudget: Boolean,
+    remainingBudget: Double,
+    dailyAllowance: Double,
+    budgetUsagePercent: Int,
+    isFinalDay: Boolean,
+    currencySymbol: String,
+    isBalanceVisible: Boolean,
+    language: com.example.data.model.AppLanguage,
+    isDarkTheme: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isBn = language == com.example.data.model.AppLanguage.BANGLA
+    val isOverBudget = hasBudget && remainingBudget < -0.009
+    val isZeroRemaining = hasBudget && remainingBudget in -0.009..0.009
+    val isTightBudget = hasBudget && !isOverBudget && (isZeroRemaining || budgetUsagePercent >= 85)
+
+    val pillContainerColor = when {
+        !hasBudget -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkTheme) 0.08f else 0.055f)
+        isOverBudget -> ExpenseRed.copy(alpha = if (isDarkTheme) 0.14f else 0.08f)
+        isTightBudget -> Color(0xFFD97706).copy(alpha = if (isDarkTheme) 0.14f else 0.085f)
+        else -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.13f else 0.075f)
+    }
+
+    val labelColor = if (isDarkTheme) {
+        Color(0xFF94A3B8)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+    }
+
+    val valueColor = when {
+        !hasBudget -> labelColor
+        isOverBudget -> ExpenseRed.copy(alpha = if (isDarkTheme) 0.92f else 0.86f)
+        isTightBudget -> if (isDarkTheme) Color(0xFFFBBF24).copy(alpha = 0.92f) else Color(0xFFB45309)
+        else -> if (isDarkTheme) MaterialTheme.colorScheme.primary.copy(alpha = 0.92f) else MaterialTheme.colorScheme.primary
+    }
+
+    val labelPrefix = AppStrings.t("safe_to_spend_inline_label", language)
+    val valueText = when {
+        !hasBudget -> AppStrings.t("safe_to_spend_no_budget_short", language)
+        !isBalanceVisible -> "••••"
+        else -> {
+            val formatted = if (isOverBudget || isZeroRemaining) {
+                CurrencyFormatter.format(0.0, currencySymbol, language = language)
+            } else {
+                CurrencyFormatter.format(dailyAllowance, currencySymbol, language = language)
+            }
+            if (isFinalDay) {
+                formatted
+            } else {
+                val unit = if (isBn) "/দিন" else "/day"
+                "$formatted$unit"
+            }
+        }
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = pillContainerColor,
+        modifier = modifier.testTag("home_safe_to_spend_indicator")
+    ) {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(
+                    SpanStyle(
+                        color = labelColor,
+                        fontWeight = FontWeight.Medium
+                    )
+                ) {
+                    append(labelPrefix)
+                    append(" ")
+                }
+                withStyle(
+                    SpanStyle(
+                        color = valueColor,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                ) {
+                    append(valueText)
+                }
+            },
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                fontFeatureSettings = "tnum"
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
     }
 }
 
@@ -2515,7 +2694,8 @@ private fun TopSpendingSection(
     isBalanceVisible: Boolean = true,
     isBangla: Boolean = false,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
-    onInsightsClick: () -> Unit
+    onInsightsClick: () -> Unit,
+    onCategoryClick: (String) -> Unit = {}
 ) {
     val (refYear, refMonth) = remember(transactions) {
         FinancialIntegrityValidator.resolveActiveYearMonth()
@@ -2551,7 +2731,7 @@ private fun TopSpendingSection(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             isDarkTheme = isDarkTheme,
-            onClick = onInsightsClick
+            onClick = if (categoryTotals.isEmpty()) onInsightsClick else null
         ) {
             if (categoryTotals.isEmpty()) {
                 Row(
@@ -2603,7 +2783,10 @@ private fun TopSpendingSection(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 8.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onCategoryClick(cat) }
+                                .padding(vertical = 8.dp)
+                                .testTag("home_top_spending_row_$cat"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             CategoryIcon(
@@ -2655,15 +2838,32 @@ private fun TopSpendingSection(
     }
 }
 
+private data class SpendingDaySlot(
+    val index: Int,
+    val dayLabel: String,
+    val startMillis: Long,
+    val endMillis: Long,
+    val amount: Double,
+    val summaryDateLabel: String,
+    val reportPillDateLabel: String
+)
+
 @Composable
 private fun SpendingByDaySection(
     transactions: List<TransactionEntity>,
     currencySymbol: String,
+    isBalanceVisible: Boolean = true,
     startOfWeek: Int = Calendar.SATURDAY,
     isBangla: Boolean = false,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
-    onInsightsClick: () -> Unit
+    onInsightsClick: () -> Unit,
+    onDayReportClick: (dateRange: Pair<Long, Long>, dateRangeLabel: String) -> Unit = { _, _ -> }
 ) {
+    val language = if (isBangla) {
+        com.example.data.model.AppLanguage.BANGLA
+    } else {
+        com.example.data.model.AppLanguage.ENGLISH
+    }
     val orderedWeekDays = remember(startOfWeek) {
         UserSettingsPreferences.orderedWeekDays(startOfWeek)
     }
@@ -2671,23 +2871,101 @@ private fun SpendingByDaySection(
         orderedWeekDays.map { if (isBangla) it.shortBn else it.singleEn }
     }
 
-    val expenseTxs = transactions.filter { FinancialIntegrityValidator.isEligibleExpense(it) }
-    val dayAmounts = FloatArray(7)
-    val anchorTime = expenseTxs.maxOfOrNull { it.timestamp } ?: System.currentTimeMillis()
-    val sevenDaysAgo = anchorTime - 7L * 24 * 3600 * 1000
+    val (weekHeaderLabel, daySlots) = remember(transactions, orderedWeekDays, dayLabels, language, startOfWeek) {
+        val safeStartOfWeek = if (startOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) startOfWeek else Calendar.SATURDAY
+        val expenseTxs = transactions.filter { FinancialIntegrityValidator.isEligibleExpense(it) }
+        val activeCal = FinancialIntegrityValidator.resolveActiveCalendar()
+        val nowMillis = activeCal.timeInMillis
 
-    for (tx in expenseTxs) {
-        if (tx.timestamp in sevenDaysAgo..anchorTime) {
-            val txCal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
-            val calDay = txCal.get(Calendar.DAY_OF_WEEK)
-            val slotIndex = orderedWeekDays.indexOfFirst { it.calendarDay == calDay }.coerceIn(0, 6)
-            dayAmounts[slotIndex] += tx.amount.toFloat()
+        fun computeWeekStartMillis(anchorMs: Long): Long {
+            val c = Calendar.getInstance(activeCal.timeZone).apply {
+                timeInMillis = anchorMs
+                val daysSinceStart = (get(Calendar.DAY_OF_WEEK) - safeStartOfWeek + 7) % 7
+                add(Calendar.DAY_OF_YEAR, -daysSinceStart)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            return c.timeInMillis
         }
+
+        val currentWeekStart = computeWeekStartMillis(nowMillis)
+        val currentWeekEnd = Calendar.getInstance(activeCal.timeZone).apply {
+            timeInMillis = currentWeekStart
+            add(Calendar.DAY_OF_YEAR, 6)
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+
+        val hasCurrentWeekExpense = expenseTxs.any { it.timestamp in currentWeekStart..currentWeekEnd }
+        val latestExpenseTs = expenseTxs.maxOfOrNull { it.timestamp }
+        val activeWeekStart = if (hasCurrentWeekExpense || latestExpenseTs == null) {
+            currentWeekStart
+        } else {
+            computeWeekStartMillis(latestExpenseTs)
+        }
+
+        val weekRangeFmt = java.text.SimpleDateFormat("MMM dd", java.util.Locale.US)
+        val summaryFmt = java.text.SimpleDateFormat("EEE, dd MMM", java.util.Locale.US)
+        val reportPillFmt = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.US)
+
+        val slots = List(7) { idx ->
+            val dayStartCal = Calendar.getInstance(activeCal.timeZone).apply {
+                timeInMillis = activeWeekStart
+                add(Calendar.DAY_OF_YEAR, idx)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val sMs = dayStartCal.timeInMillis
+            val dayEndCal = Calendar.getInstance(activeCal.timeZone).apply {
+                timeInMillis = sMs
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59)
+                set(Calendar.MILLISECOND, 999)
+            }
+            val eMs = dayEndCal.timeInMillis
+            val sum = expenseTxs
+                .asSequence()
+                .filter { it.timestamp in sMs..eMs }
+                .sumOf { it.amount }
+
+            val dateObj = java.util.Date(sMs)
+            SpendingDaySlot(
+                index = idx,
+                dayLabel = dayLabels.getOrElse(idx) { "" },
+                startMillis = sMs,
+                endMillis = eMs,
+                amount = sum,
+                summaryDateLabel = DateFormatter.localizeText(summaryFmt.format(dateObj), language),
+                reportPillDateLabel = DateFormatter.localizeText(reportPillFmt.format(dateObj), language)
+            )
+        }
+
+        val firstStart = slots.first().startMillis
+        val lastStart = slots.last().startMillis
+        val rawWeekHeader = "${weekRangeFmt.format(java.util.Date(firstStart))} – ${weekRangeFmt.format(java.util.Date(lastStart))}"
+        val localizedWeekHeader = DateFormatter.localizeText(rawWeekHeader, language)
+
+        localizedWeekHeader to slots
     }
 
-    val hasData = dayAmounts.any { it > 0f }
-    val effectiveValues = dayAmounts.toList()
-    val maxVal = effectiveValues.maxOrNull()?.coerceAtLeast(1f) ?: 1f
+    val hasData = daySlots.any { it.amount > 0.0 }
+    val maxVal = daySlots.maxOfOrNull { it.amount }?.coerceAtLeast(1.0) ?: 1.0
+    val defaultPeakIndex = remember(daySlots) {
+        val maxIdx = daySlots.indices.maxByOrNull { daySlots[it].amount } ?: 0
+        if (daySlots.getOrNull(maxIdx)?.amount ?: 0.0 > 0.0) maxIdx else daySlots.lastIndex
+    }
+    var selectedDayIndex by remember(weekHeaderLabel, defaultPeakIndex) {
+        mutableIntStateOf(defaultPeakIndex)
+    }
+    val selectedSlot = daySlots.getOrNull(selectedDayIndex) ?: daySlots.first()
+    val primaryColor = MaterialTheme.colorScheme.primary
 
     Column(
         modifier = Modifier
@@ -2705,7 +2983,7 @@ private fun SpendingByDaySection(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             isDarkTheme = isDarkTheme,
-            onClick = onInsightsClick
+            onClick = if (!hasData) onInsightsClick else null
         ) {
             if (!hasData) {
                 Row(
@@ -2745,46 +3023,211 @@ private fun SpendingByDaySection(
                 }
             } else {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Subtle Week Range Label at the top of the card (e.g., "Dec 01 – Dec 07")
+                    Text(
+                        text = weekHeaderLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.2.sp
+                        ),
+                        modifier = Modifier.testTag("spending_by_day_week_label")
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // 7 Interactive Day Columns with exact daily expense amounts above each bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(110.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                            .height(142.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        effectiveValues.forEachIndexed { idx, v ->
-                            val barHeight = if (v > 0f) (v / maxVal * 85).dp.coerceAtLeast(8.dp) else 4.dp
-                            val isPeak = v > 0f && v == maxVal
+                        daySlots.forEachIndexed { idx, slot ->
+                            val isSelected = idx == selectedDayIndex
+                            val isPeak = slot.amount > 0.0 && slot.amount >= maxVal
+                            val targetBarHeight = if (slot.amount > 0.0) {
+                                ((slot.amount / maxVal).toFloat() * 86f).dp.coerceAtLeast(10.dp)
+                            } else {
+                                6.dp
+                            }
+                            val animatedBarHeight by animateDpAsState(
+                                targetValue = targetBarHeight,
+                                animationSpec = spring(
+                                    dampingRatio = 0.82f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "spending_day_bar_height_$idx"
+                            )
+                            val barScale by animateFloatAsState(
+                                targetValue = if (isSelected) 1.07f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.75f,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "spending_day_bar_scale_$idx"
+                            )
+                            val barColor by animateColorAsState(
+                                targetValue = when {
+                                    isSelected -> primaryColor
+                                    isPeak -> primaryColor.copy(alpha = 0.85f)
+                                    slot.amount > 0.0 -> primaryColor.copy(alpha = if (isDarkTheme) 0.42f else 0.35f)
+                                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                },
+                                animationSpec = tween(durationMillis = 200),
+                                label = "spending_day_bar_color_$idx"
+                            )
+
+                            val amountLabel = remember(slot.amount, currencySymbol, isBalanceVisible, language) {
+                                if (!isBalanceVisible) {
+                                    "•••"
+                                } else {
+                                    val wholeAmt = slot.amount.roundToInt().toDouble()
+                                    if (wholeAmt >= 100000.0) {
+                                        CurrencyFormatter.formatCompact(wholeAmt, currencySymbol, language)
+                                    } else {
+                                        CurrencyFormatter.format(wholeAmt, currencySymbol, language = language)
+                                    }
+                                }
+                            }
+
                             Column(
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        selectedDayIndex = idx
+                                    }
+                                    .padding(vertical = 4.dp, horizontal = 1.dp)
+                                    .testTag("spending_by_day_bar_$idx"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom
                             ) {
+                                Text(
+                                    text = amountLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = when {
+                                            isSelected -> primaryColor
+                                            slot.amount > 0.0 -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+                                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                        },
+                                        fontSize = when {
+                                            amountLabel.length >= 7 -> 8.8.sp
+                                            amountLabel.length >= 6 -> 9.4.sp
+                                            else -> 10.sp
+                                        },
+                                        fontWeight = if (isSelected || isPeak) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        letterSpacing = (-0.25).sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip
+                                )
+
+                                Spacer(modifier = Modifier.height(5.dp))
+
                                 Box(
                                     modifier = Modifier
-                                        .width(22.dp)
-                                        .height(barHeight)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(
-                                            when {
-                                                isPeak -> MaterialTheme.colorScheme.primary
-                                                v > 0f -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                        .graphicsLayer {
+                                            scaleX = barScale
+                                            scaleY = barScale
+                                        }
+                                        .width(if (isSelected) 24.dp else 22.dp)
+                                        .height(animatedBarHeight)
+                                        .then(
+                                            if (isSelected) {
+                                                Modifier.shadow(
+                                                    elevation = 4.dp,
+                                                    shape = RoundedCornerShape(7.dp),
+                                                    ambientColor = primaryColor.copy(alpha = 0.35f),
+                                                    spotColor = primaryColor.copy(alpha = 0.45f)
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(barColor)
+                                        .then(
+                                            if (isSelected) {
+                                                Modifier.border(
+                                                    width = 1.2.dp,
+                                                    color = if (isDarkTheme) {
+                                                        Color.White.copy(alpha = 0.55f)
+                                                    } else {
+                                                        primaryColor.copy(alpha = 0.95f)
+                                                    },
+                                                    shape = RoundedCornerShape(7.dp)
+                                                )
+                                            } else {
+                                                Modifier
                                             }
                                         )
                                 )
-                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Spacer(modifier = Modifier.height(7.dp))
+
                                 Text(
-                                    text = dayLabels[idx],
+                                    text = slot.dayLabel,
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isPeak) FontWeight.Bold else FontWeight.Medium
-                                    )
+                                        color = if (isSelected) {
+                                            primaryColor
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                        },
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isSelected || isPeak) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    maxLines = 1
                                 )
                             }
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Centered selected-day summary line below the bars (e.g., "Fri, 04 Dec · ৳1,500 (Tap for report)")
+                    val selectedAmountFormatted = if (isBalanceVisible) {
+                        CurrencyFormatter.format(selectedSlot.amount, currencySymbol, language = language)
+                    } else {
+                        "••••••"
+                    }
+                    val tapHintText = if (isBangla) "(রিপোর্ট দেখতে ট্যাপ করুন)" else "(Tap for report)"
+                    Surface(
+                        onClick = {
+                            onDayReportClick(
+                                selectedSlot.startMillis to selectedSlot.endMillis,
+                                selectedSlot.reportPillDateLabel
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = primaryColor.copy(alpha = if (isDarkTheme) 0.14f else 0.08f),
+                        modifier = Modifier.testTag("spending_by_day_selected_summary")
+                    ) {
+                        Text(
+                            text = "${selectedSlot.summaryDateLabel} · $selectedAmountFormatted $tapHintText",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = if (isDarkTheme) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
                     }
                 }
             }
@@ -2874,12 +3317,24 @@ private fun RecentActivitySection(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val language = if (isBangla) {
+                                    com.example.data.model.AppLanguage.BANGLA
+                                } else {
+                                    com.example.data.model.AppLanguage.ENGLISH
+                                }
+                                val dateLabel = DateFormatter.formatDayMonth(tx.timestamp, language)
+                                val categorySubtitle = if (enableSubcategories && tx.subcategory.isNotBlank()) {
+                                    "${tx.category} · ${tx.subcategory}"
+                                } else {
+                                    tx.category
+                                }
+                                val fullSubtitle = if (categorySubtitle.isNotBlank()) {
+                                    "$dateLabel · $categorySubtitle"
+                                } else {
+                                    dateLabel
+                                }
                                 Text(
-                                    text = if (enableSubcategories && tx.subcategory.isNotBlank()) {
-                                        "${tx.category} · ${tx.subcategory}"
-                                    } else {
-                                        tx.category
-                                    },
+                                    text = fullSubtitle,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                         fontSize = 12.sp
@@ -3260,7 +3715,7 @@ private fun UpcomingBillsSection(
             Text(
                 text = if (isBangla) "সকল দেখুন" else "See all",
                 style = MaterialTheme.typography.labelMedium.copy(
-                    color = if (isDark) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary,
+                    color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
                 ),
                 modifier = Modifier
@@ -3317,7 +3772,7 @@ private fun UpcomingBillsSection(
                     Text(
                         text = if (isBangla) "+ যোগ করুন" else "+ Add",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (isDark) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary,
+                            color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         ),
                         modifier = Modifier
@@ -3444,7 +3899,7 @@ private fun HomeSavingsGoalsSection(
             Text(
                 text = if (isBangla) "সকল দেখুন" else "See all",
                 style = MaterialTheme.typography.labelMedium.copy(
-                    color = if (isDark) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary,
+                    color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
                 ),
                 modifier = Modifier
@@ -3501,7 +3956,7 @@ private fun HomeSavingsGoalsSection(
                     Text(
                         text = if (isBangla) "+ লক্ষ্য" else "+ New goal",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (isDark) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary,
+                            color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         ),
                         modifier = Modifier

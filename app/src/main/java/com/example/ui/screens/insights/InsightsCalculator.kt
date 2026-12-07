@@ -31,7 +31,13 @@ object InsightsCalculator {
         Color(0xFFF97316),
         Color(0xFF14B8A6),
         Color(0xFFEF4444),
-        Color(0xFF3B82F6)
+        Color(0xFF3B82F6),
+        Color(0xFF84CC16),
+        Color(0xFFD946EF),
+        Color(0xFF06B6D4),
+        Color(0xFFEAB308),
+        Color(0xFF64748B),
+        Color(0xFFF43F5E)
     )
 
     private val subcategoryPalette = listOf(
@@ -130,6 +136,45 @@ object InsightsCalculator {
                     formattedDisplayBn = dispBn
                 )
             }
+            InsightsPeriod.THREE_MONTHS, InsightsPeriod.SIX_MONTHS -> {
+                val monthSpan = if (period == InsightsPeriod.THREE_MONTHS) 3 else 6
+                endCal.add(Calendar.MONTH, offset * monthSpan)
+                endCal.set(Calendar.DAY_OF_MONTH, endCal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                endCal.set(Calendar.HOUR_OF_DAY, 23)
+                endCal.set(Calendar.MINUTE, 59)
+                endCal.set(Calendar.SECOND, 59)
+                endCal.set(Calendar.MILLISECOND, 999)
+
+                startCal.timeInMillis = endCal.timeInMillis
+                startCal.set(Calendar.DAY_OF_MONTH, 1)
+                startCal.add(Calendar.MONTH, -(monthSpan - 1))
+                startCal.set(Calendar.DAY_OF_MONTH, 1)
+                startCal.set(Calendar.HOUR_OF_DAY, 0)
+                startCal.set(Calendar.MINUTE, 0)
+                startCal.set(Calendar.SECOND, 0)
+                startCal.set(Calendar.MILLISECOND, 0)
+
+                val sameYear = startCal.get(Calendar.YEAR) == endCal.get(Calendar.YEAR)
+                val disp = if (sameYear) {
+                    val startMonthStr = SimpleDateFormat("MMM", Locale.ENGLISH).format(startCal.time)
+                    val endMonthYearStr = SimpleDateFormat("MMM yyyy", Locale.ENGLISH).format(endCal.time)
+                    "$startMonthStr - $endMonthYearStr"
+                } else {
+                    val monthYearFmt = SimpleDateFormat("MMM yyyy", Locale.ENGLISH)
+                    "${monthYearFmt.format(startCal.time)} - ${monthYearFmt.format(endCal.time)}"
+                }
+                val dispBn = if (sameYear) {
+                    "${translateMonthNameBn(startCal)} - ${translateMonthYearBn(endCal)}"
+                } else {
+                    "${translateMonthYearBn(startCal)} - ${translateMonthYearBn(endCal)}"
+                }
+                return InsightsDateRange(
+                    startMillis = startCal.timeInMillis,
+                    endMillis = endCal.timeInMillis,
+                    formattedDisplay = disp,
+                    formattedDisplayBn = dispBn
+                )
+            }
             InsightsPeriod.THIS_YEAR, InsightsPeriod.LAST_YEAR -> {
                 val yearShift = if (period == InsightsPeriod.LAST_YEAR) offset - 1 else offset
                 startCal.add(Calendar.YEAR, yearShift)
@@ -183,14 +228,18 @@ object InsightsCalculator {
         }
     }
 
-    private fun translateMonthYearBn(cal: Calendar): String {
+    private fun translateMonthNameBn(cal: Calendar): String {
         val bnMonths = arrayOf(
             "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
             "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"
         )
         val m = cal.get(Calendar.MONTH).coerceIn(0, 11)
+        return bnMonths[m]
+    }
+
+    private fun translateMonthYearBn(cal: Calendar): String {
         val y = CurrencyFormatter.localizeDigits(cal.get(Calendar.YEAR).toString(), AppLanguage.BANGLA)
-        return "${bnMonths[m]} $y"
+        return "${translateMonthNameBn(cal)} $y"
     }
 
     fun isExpense(tx: TransactionEntity): Boolean =

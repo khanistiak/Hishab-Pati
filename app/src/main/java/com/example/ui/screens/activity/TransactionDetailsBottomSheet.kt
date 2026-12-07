@@ -555,7 +555,7 @@ fun TransactionDetailsSheetContent(
                     HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                     DetailInfoRow(
                         icon = Icons.Default.PieChart,
-                        iconTint = Color(0xFF4F46E5),
+                        iconTint = MaterialTheme.colorScheme.primary,
                         label = if (isBn) "নির্ধারিত বাজেট" else "Assigned Budgets",
                         value = assignedBudgetLabels.joinToString(", "),
                         textPrimary = textPrimary,
@@ -977,7 +977,7 @@ private fun WalletEndpointRow(
                 if (!typeBadgeLabel.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isDark) Color(0xFF26273B) else Color(0xFFEEF2FF)
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.09f)
                     ) {
                         Text(
                             text = typeBadgeLabel,

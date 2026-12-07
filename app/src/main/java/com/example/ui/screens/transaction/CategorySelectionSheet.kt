@@ -324,10 +324,11 @@ fun CategorySelectionBottomSheet(
     val textPrimary = if (isDark) CategorySelectionSheetStyle.DARK_TEXT_PRIMARY else CategorySelectionSheetStyle.LIGHT_TEXT_PRIMARY
     val textSecondary = if (isDark) CategorySelectionSheetStyle.DARK_TEXT_SECONDARY else CategorySelectionSheetStyle.LIGHT_TEXT_SECONDARY
     val cardBgUnselected = if (isDark) CategorySelectionSheetStyle.DARK_ROW_BG_UNSELECTED else CategorySelectionSheetStyle.LIGHT_ROW_BG_UNSELECTED
-    val cardBgSelected = if (isDark) CategorySelectionSheetStyle.DARK_ROW_BG_SELECTED else CategorySelectionSheetStyle.LIGHT_ROW_BG_SELECTED
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val cardBgSelected = themePrimary.copy(alpha = if (isDark) 0.20f else 0.10f)
     val borderUnselected = if (isDark) CategorySelectionSheetStyle.DARK_BORDER_UNSELECTED else CategorySelectionSheetStyle.LIGHT_BORDER_UNSELECTED
     val buttonBg = if (isDark) CategorySelectionSheetStyle.DARK_BUTTON_BG else CategorySelectionSheetStyle.LIGHT_BUTTON_BG
-    val accentBlue = CategorySelectionSheetStyle.ACCENT_BLUE
+    val accentBlue = themePrimary
 
     val searchInteractionSource = remember { MutableInteractionSource() }
 

@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,14 +47,14 @@ import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wallet
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,8 +68,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -92,6 +96,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.screens.plan.calculateDebtRemaining
@@ -99,6 +104,7 @@ import com.example.ui.util.AppHaptics
 import com.example.ui.util.CurrencyFormatter
 import com.example.widget.WidgetBalanceSource
 import com.example.widget.WidgetExpandedSection
+import com.example.widget.WidgetGlassBitmapHelper
 import com.example.widget.WidgetSettingsStore
 import java.util.Calendar
 import java.util.Locale
@@ -202,7 +208,6 @@ fun WidgetSettingsScreen(
         debts,
         visibleAccounts,
         savingsGoals,
-        resolvedWallet,
         widgetSettings.hideBalance,
         currencySymbol,
         language
@@ -214,7 +219,6 @@ fun WidgetSettingsScreen(
             debts = debts,
             accounts = visibleAccounts,
             savingsGoals = savingsGoals,
-            selectedWallet = resolvedWallet,
             hideBalance = widgetSettings.hideBalance,
             currencySymbol = currencySymbol,
             language = language
@@ -527,16 +531,10 @@ fun WidgetSettingsScreen(
 
                             Spacer(modifier = Modifier.width(10.dp))
 
-                            Switch(
+                            CompactSwitch(
                                 checked = widgetSettings.hideBalance,
                                 onCheckedChange = null,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = primaryColor,
-                                    uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = if (isDark) Color(0xFF3B4358) else Color(0xFFCBD5E1),
-                                    uncheckedBorderColor = Color.Transparent
-                                )
+                                checkedTrackColor = primaryColor
                             )
                         }
                     }
@@ -577,7 +575,7 @@ fun WidgetSettingsScreen(
                             WidgetSectionMeta(
                                 section = WidgetExpandedSection.LATEST_TRANSACTIONS,
                                 icon = Icons.AutoMirrored.Filled.ReceiptLong,
-                                tint = Color(0xFF4F46E5),
+                                tint = MaterialTheme.colorScheme.primary,
                                 title = if (isBangla) "সাম্প্রতিক লেনদেন" else "Latest Transactions",
                                 subtitle = if (isBangla) "সর্বশেষ আয়, ব্যয় ও স্থানান্তরের তালিকা" else "Your most recent income, expenses & transfers"
                             ),
@@ -776,9 +774,12 @@ private fun WidgetLivePreviewCard(
             .testTag("widget_live_preview_card"),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isDark) Color(0xFF151926) else Color.White
+            containerColor = Color.Transparent
         ),
-        border = BentoCardDefaults.borderStroke(isDark),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isDark) Color(0x4DFFFFFF) else Color(0x99FFFFFF)
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -930,23 +931,29 @@ private fun WidgetLivePreviewCard(
                                 .size(30.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(Color(0x261E1B4B), Color(0x1A312E81))
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color(0x0D0F172A), Color(0x1A0F172A))
                                     )
                                 )
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(Color(0x57FFFFFF), Color(0x40EDE9FE), Color(0x33C7D2FE))
+                                        colors = listOf(Color(0x45FFFFFF), Color(0x22FFFFFF), Color(0x2CFFFFFF))
                                     )
                                 )
-                                .border(1.dp, Color(0x6EFFFFFF), CircleShape),
+                                .border(
+                                    width = 1.dp,
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color(0x99FFFFFF), Color(0x52FFFFFF), Color(0x6EFFFFFF))
+                                    ),
+                                    shape = CircleShape
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "+",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -986,21 +993,30 @@ private fun WidgetLivePreviewCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val previewPillShape = RoundedCornerShape(999.dp)
+                        val previewPillBaseBrush = remember {
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0x0E0F172A), Color(0x180F172A))
+                            )
+                        }
+                        val previewPillGlassBrush = remember {
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0x3BFFFFFF), Color(0x1EFFFFFF), Color(0x28FFFFFF))
+                            )
+                        }
+                        val previewPillRimBrush = remember {
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0x94FFFFFF), Color(0x48FFFFFF), Color(0x66FFFFFF))
+                            )
+                        }
+
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color(0x221E1B4B), Color(0x18312E81))
-                                    )
-                                )
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color(0x4CF5F3FF), Color(0x3BE0E7FF), Color(0x30C7D2FE))
-                                    )
-                                )
-                                .border(0.9.dp, Color(0x66FFFFFF), RoundedCornerShape(999.dp))
+                                .clip(previewPillShape)
+                                .background(previewPillBaseBrush)
+                                .background(previewPillGlassBrush)
+                                .border(0.9.dp, previewPillRimBrush, previewPillShape)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1039,18 +1055,10 @@ private fun WidgetLivePreviewCard(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color(0x221E1B4B), Color(0x18312E81))
-                                    )
-                                )
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color(0x4CF5F3FF), Color(0x3BE0E7FF), Color(0x30C7D2FE))
-                                    )
-                                )
-                                .border(0.9.dp, Color(0x66FFFFFF), RoundedCornerShape(999.dp))
+                                .clip(previewPillShape)
+                                .background(previewPillBaseBrush)
+                                .background(previewPillGlassBrush)
+                                .border(0.9.dp, previewPillRimBrush, previewPillShape)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1089,63 +1097,89 @@ private fun WidgetLivePreviewCard(
                 }
             }
 
-            // Expanded Lower Band Preview
-            Column(
+            // Expanded Lower Band Preview (66%-75% frosted glass matching the AppWidget)
+            val previewFrostBitmap = remember(isDark, themeItem.primaryColor) {
+                WidgetGlassBitmapHelper
+                    .getOrCreateFrostedGlassBitmap(
+                        isDark = isDark,
+                        accentColor = themeItem.primaryColor.toArgb()
+                    )
+                    .asImageBitmap()
+            }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .clipToBounds()
+                    .background(if (isDark) Color(0x0C0F172A) else Color(0x08FFFFFF))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = sectionHeading,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        modifier = Modifier.testTag("widget_preview_section_heading")
-                    )
-                    Text(
-                        text = if (isBangla) "সব দেখুন" else "See all",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
-                            color = themeItem.primaryColor
-                        )
-                    )
-                }
+                Image(
+                    bitmap = previewFrostBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.matchParentSize()
+                )
 
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Text(
-                        text = sectionPreviewPrimary,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (sectionPreviewAmount.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Text(
-                            text = sectionPreviewAmount,
-                            style = MaterialTheme.typography.labelMedium.copy(
+                            text = sectionHeading,
+                            style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                fontSize = 12.5.sp,
                                 color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier.testTag("widget_preview_section_heading")
+                        )
+                        Text(
+                            text = if (isBangla) "সব দেখুন" else "See all",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp,
+                                color = if (isDark) {
+                                    androidx.compose.ui.graphics.lerp(themeItem.primaryColor, Color.White, 0.45f)
+                                } else {
+                                    themeItem.primaryColor
+                                }
                             )
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = sectionPreviewPrimary,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (sectionPreviewAmount.isNotBlank()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = sectionPreviewAmount,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -1160,7 +1194,6 @@ private fun buildSectionPreviewSummary(
     debts: List<com.example.data.local.entity.DebtEntity>,
     accounts: List<AccountEntity>,
     savingsGoals: List<com.example.data.local.entity.SavingsGoalEntity>,
-    selectedWallet: AccountEntity?,
     hideBalance: Boolean,
     currencySymbol: String,
     language: AppLanguage
@@ -1168,15 +1201,7 @@ private fun buildSectionPreviewSummary(
     val isBn = language == AppLanguage.BANGLA
     return when (section) {
         WidgetExpandedSection.LATEST_TRANSACTIONS -> {
-            val latest = transactions
-                .let { list ->
-                    if (selectedWallet != null) {
-                        list.filter { it.accountId == selectedWallet.id || it.toAccountId == selectedWallet.id }
-                    } else {
-                        list
-                    }
-                }
-                .maxByOrNull { it.timestamp }
+            val latest = transactions.maxByOrNull { it.timestamp }
             if (latest == null) {
                 (if (isBn) "কোনো লেনদেন নেই" else "No transactions yet") to ""
             } else {
@@ -1288,9 +1313,12 @@ private fun WidgetBentoCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val cardShape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius)
     Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius),
+        modifier = modifier
+            .fillMaxWidth()
+            .bentoCardDepth(shape = cardShape, isDarkTheme = isDark),
+        shape = cardShape,
         colors = CardDefaults.cardColors(
             containerColor = BentoCardDefaults.containerColor(isDark)
         ),
@@ -1443,6 +1471,7 @@ private fun WidgetWalletChoiceRow(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = containerColor,
+        shadowElevation = if (isSelected) 3.dp else 1.dp,
         border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()

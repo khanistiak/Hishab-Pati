@@ -56,8 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -87,6 +86,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.auth.AuthManager
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.ExpenseRed
@@ -308,7 +308,8 @@ fun BackupRestoreScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 16.dp)
+                            .bentoCardDepth(shape = bentoShape, isDarkTheme = isDark),
                         shape = bentoShape,
                         colors = CardDefaults.cardColors(containerColor = bentoContainerColor),
                         border = bentoBorder,
@@ -618,7 +619,8 @@ fun BackupRestoreScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 16.dp)
+                            .bentoCardDepth(shape = bentoShape, isDarkTheme = isDark),
                         shape = bentoShape,
                         colors = CardDefaults.cardColors(containerColor = bentoContainerColor),
                         border = bentoBorder,
@@ -1078,7 +1080,7 @@ fun BackupRestoreScreen(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Switch(
+                                    CompactSwitch(
                                         checked = isCloudSyncEnabled,
                                         onCheckedChange = { checked ->
                                             if (checked) {
@@ -1088,10 +1090,8 @@ fun BackupRestoreScreen(
                                             }
                                         },
                                         modifier = Modifier.testTag("cloud_sync_switch"),
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = primaryColor
-                                        )
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = primaryColor
                                     )
                                 }
 
@@ -1224,7 +1224,8 @@ fun BackupRestoreScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 16.dp)
+                            .bentoCardDepth(shape = bentoShape, isDarkTheme = isDark),
                         shape = bentoShape,
                         colors = CardDefaults.cardColors(
                             containerColor = if (isDark) Color(0xFF231619) else Color(0xFFFFF6F6)

@@ -96,7 +96,7 @@ fun BudgetInsightsModalSheet(
 
     val sheetBg = if (isDark) Color(0xFF0F1424) else Color(0xFFF6F7FE)
     val cardBg = if (isDark) CardBackgroundDark else Color.White
-    val cardBorder = if (isDark) Color(0x28A5B4FC) else Color(0x1A6366F1)
+    val cardBorder = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
 
     val safeTotalDays = totalDaysInPeriod.coerceAtLeast(1)
     val safeElapsed = daysElapsed.coerceAtLeast(1)
@@ -110,8 +110,10 @@ fun BudgetInsightsModalSheet(
     val burnRate = if (targetDailyBudget > 0.0) actualDailyAvg / targetDailyBudget else 0.0
     val avgTransaction = if (transactionCount > 0) spent / transactionCount.toDouble() else 0.0
 
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val themeSecondary = MaterialTheme.colorScheme.secondary
     val burnRateColor = when {
-        !hasDefinedBudget -> InsightsRoyalIndigo
+        !hasDefinedBudget -> themePrimary
         burnRate > 1.15 -> InsightsCoralRose
         burnRate >= 0.95 -> InsightsAmber
         else -> IncomeGreen
@@ -164,7 +166,7 @@ fun BudgetInsightsModalSheet(
                         .clip(RoundedCornerShape(14.dp))
                         .background(
                             Brush.linearGradient(
-                                listOf(InsightsRoyalIndigo, InsightsElectricViolet)
+                                listOf(themePrimary, themeSecondary)
                             )
                         ),
                     contentAlignment = Alignment.Center
@@ -287,7 +289,7 @@ fun BudgetInsightsModalSheet(
                             Icon(
                                 imageVector = Icons.Default.Speed,
                                 contentDescription = null,
-                                tint = InsightsRoyalIndigo,
+                                tint = themePrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -415,7 +417,7 @@ fun BudgetInsightsModalSheet(
                             Icon(
                                 imageVector = Icons.Default.ReceiptLong,
                                 contentDescription = null,
-                                tint = InsightsElectricViolet,
+                                tint = themeSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -460,14 +462,14 @@ fun BudgetInsightsModalSheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = InsightsRoyalIndigo.copy(alpha = 0.14f),
+                                color = themePrimary.copy(alpha = 0.14f),
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.TrendingUp,
                                         contentDescription = null,
-                                        tint = InsightsRoyalIndigo,
+                                        tint = themePrimary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -517,14 +519,14 @@ fun BudgetInsightsModalSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = InsightsElectricViolet.copy(alpha = 0.14f),
+                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
                             modifier = Modifier.size(34.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.History,
                                     contentDescription = null,
-                                    tint = InsightsElectricViolet,
+                                    tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }

@@ -89,6 +89,7 @@ import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.bilingualFontFamily
 import com.example.voice.ParsedVoiceTransaction
 import com.example.voice.VoiceInputController
 import com.example.voice.VoiceLocaleOption
@@ -773,9 +774,15 @@ fun VoiceTransactionDialog(
                                         }
                                         .testTag("voice_lang_${localeOption.name.lowercase()}")
                                 ) {
+                                    val localeLabel = if (isBangla) localeOption.labelBn else localeOption.labelEn
                                     Text(
-                                        text = if (isBangla) localeOption.labelBn else localeOption.labelEn,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        text = localeLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = bilingualFontFamily(
+                                                localeLabel,
+                                                MaterialTheme.typography.labelMedium.fontFamily
+                                            )
+                                        ),
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isSelected) MaterialTheme.colorScheme.onPrimary
                                         else MaterialTheme.colorScheme.onSurfaceVariant,

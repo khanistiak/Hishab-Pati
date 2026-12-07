@@ -63,6 +63,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.theme.LocalPrimaryCtaGradient
 
 @Composable
 fun CurrencySelectionScreen(
@@ -300,9 +301,7 @@ fun CurrencySelectionScreen(
                         .fillMaxWidth()
                         .height(50.dp)
                         .background(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF4F46E5), Color(0xFF6366F1))
-                            ),
+                            brush = LocalPrimaryCtaGradient.current,
                             shape = RoundedCornerShape(24.dp)
                         )
                         .testTag("confirm_currency_btn")
@@ -332,7 +331,7 @@ private fun CurrencyRowItem(
     isBangla: Boolean,
     onClick: () -> Unit
 ) {
-    val highlightColor = Color(0xFF4F46E5)
+    val highlightColor = MaterialTheme.colorScheme.primary
 
     Row(
         modifier = Modifier

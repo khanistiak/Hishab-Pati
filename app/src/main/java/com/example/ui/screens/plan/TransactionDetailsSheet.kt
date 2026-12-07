@@ -81,7 +81,7 @@ fun TransactionDetailsSheet(
     val sheetBg = if (isDark) Color(0xFF0F1424) else Color(0xFFF6F7FE)
     val bentoCardColor = if (isDark) CardBackgroundDark else Color.White
     val bentoInnerColor = if (isDark) Color(0xFF161D31) else Color(0xFFF8F9FE)
-    val bentoBorder = if (isDark) Color(0x28A5B4FC) else Color(0x1A6366F1)
+    val bentoBorder = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
 
     val account = remember(transaction.accountId, accounts) {
         accounts.firstOrNull { it.id == transaction.accountId }
@@ -149,7 +149,7 @@ fun TransactionDetailsSheet(
                         .clip(CircleShape)
                         .background(
                             Brush.horizontalGradient(
-                                listOf(SheetRoyalIndigo, SheetElectricViolet)
+                                listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
                             )
                         )
                         .clickable {
@@ -223,13 +223,13 @@ fun TransactionDetailsSheet(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = SheetRoyalIndigo.copy(alpha = if (isDark) 0.22f else 0.10f)
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.10f)
                 ) {
                     Text(
                         text = formattedDate,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isDark) Color(0xFFC7D2FE) else SheetRoyalIndigo,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                     )
                 }
@@ -276,7 +276,7 @@ fun TransactionDetailsSheet(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = SheetRoyalIndigo.copy(alpha = if (isDark) 0.24f else 0.12f),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.12f),
                                     modifier = Modifier.size(40.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -287,7 +287,7 @@ fun TransactionDetailsSheet(
                                                 else -> Icons.Default.Payments
                                             },
                                             contentDescription = null,
-                                            tint = if (isDark) Color(0xFFA5B4FC) else SheetRoyalIndigo,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }

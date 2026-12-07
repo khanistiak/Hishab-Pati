@@ -368,6 +368,17 @@ object AppStrings {
             "download_update" -> if (isBn) "আপডেট ডাউনলোড করুন" else "Download Update"
             "not_now" -> if (isBn) "এখন নয়" else "Not Now"
             "release_highlights" -> if (isBn) "নতুন যা থাকছে" else "Release Highlights"
+            "whats_new" -> if (isBn) "নতুন কী আছে" else "What's new"
+            "latest_release" -> if (isBn) "সর্বশেষ সংস্করণ" else "Latest Release"
+            "version_history" -> if (isBn) "সংস্করণ ইতিহাস" else "Version History"
+            "current_version_badge" -> if (isBn) "বর্তমান" else "Current"
+            "latest_version_badge" -> if (isBn) "সর্বশেষ" else "Latest"
+            "refresh_release_notes" -> if (isBn) "রিলিজ নোট রিফ্রেশ করুন" else "Refresh release notes"
+            "whats_new_got_it" -> if (isBn) "দারুণ, বুঝেছি" else "Awesome, Got it"
+            "whats_new_updated_subtitle" -> if (isBn) "নতুন সংস্করণে আপডেট হয়েছে" else "Updated to latest version"
+            "whats_new_section_new" -> if (isBn) "নতুন" else "New"
+            "whats_new_section_improved" -> if (isBn) "উন্নত" else "Improved"
+            "whats_new_section_fixed" -> if (isBn) "সংশোধিত" else "Fixed"
 
             // Currency Converter Redesign (Live & Custom Rates)
             "live_and_custom_rates" -> if (isBn) "লাইভ ও কাস্টম রেট" else "Live & Custom Rates"
@@ -633,6 +644,45 @@ object AppStrings {
             "entries_count_suffix" -> if (isBn) "টি এন্ট্রি" else "entries"
             "entry_count_singular" -> if (isBn) "টি এন্ট্রি" else "entry"
             "max_label" -> if (isBn) "সম্পূর্ণ" else "All"
+
+            // Recurring / Subscription Radar
+            "recurring_radar_title" -> if (isBn) "নিয়মিত বিল ও সাবস্ক্রিপশন" else "Recurring & Subscriptions"
+            "monthly_commitments" -> if (isBn) "মাসিক নিয়মিত ব্যয়" else "Monthly commitments"
+            "add_recurring_item" -> if (isBn) "নিয়মিত বিল যোগ করুন" else "Add recurring item"
+            "edit_recurring_item" -> if (isBn) "নিয়মিত বিল সম্পাদনা করুন" else "Edit recurring item"
+            "recurring_empty_title" -> if (isBn) "নিয়মিত বিল ও সাবস্ক্রিপশন ট্র্যাক করুন" else "Track recurring bills & subscriptions"
+            "recurring_empty_subtitle" -> if (isBn) "ভাড়া, ইন্টারনেট বা সাবস্ক্রিপশন যোগ করুন এবং এক ট্যাপে প্রতি মাসে লগ করুন।" else "Add rent, internet, or subscriptions for one-tap monthly logging."
+            "log_now" -> if (isBn) "লগ করুন" else "Log"
+            "confirm_and_log" -> if (isBn) "নিশ্চিত করে লগ করুন" else "Confirm & log"
+            "undo" -> if (isBn) "বাতিল" else "Undo"
+            "recurring_details_title" -> if (isBn) "নিয়মিত বিলের বিবরণ" else "Recurring Details"
+            "recurring_billing_day" -> if (isBn) "বিলের তারিখ" else "Billing day"
+            "recurring_status_label" -> if (isBn) "অবস্থা" else "Status"
+            "recurring_last_logged" -> if (isBn) "সর্বশেষ লগ" else "Last logged"
+            "recurring_not_logged_yet" -> if (isBn) "এখনো লগ করা হয়নি" else "Not logged yet"
+            "recurring_source_label" -> if (isBn) "উৎস" else "Source"
+            "recurring_source_custom" -> if (isBn) "সংরক্ষিত নিয়ম" else "Saved rule"
+            "recurring_source_auto" -> if (isBn) "লেনদেন থেকে শনাক্ত" else "Auto-detected"
+            "recurring_logged_this_month" -> if (isBn) "এই মাসে লগ করা হয়েছে" else "Logged this month"
+            "recurring_log_this_month" -> if (isBn) "এই মাসের জন্য লগ করুন" else "Log for this month"
+            "recurring_delete_confirm_prompt" -> if (isBn) "নিশ্চিত? আবার ট্যাপ করুন" else "Tap again to delete"
+
+            // Safe-to-Spend Daily Allowance
+            "safe_to_spend_today" -> if (isBn) "আজকের নিরাপদ ব্যয়সীমা" else "Safe-to-Spend Today"
+            "safe_to_spend_inline_label" -> if (isBn) "আজকের সীমা:" else "Safe today:"
+            "safe_to_spend_no_budget_short" -> if (isBn) "বাজেট সেট করুন" else "Set limit"
+            "safe_to_spend_no_budget_hint" -> if (isBn) "দৈনিক ব্যয়সীমা পেতে মাসিক বাজেট সেট করুন" else "Set a monthly budget to unlock daily allowance"
+            "safe_to_spend_exceeded_hint" -> if (isBn) "বাজেট অতিক্রম হয়েছে · বাড়তি খরচ থামান" else "Over budget · Pause non-essential spending"
+            "safe_to_spend_zero_hint" -> if (isBn) "এই মাসের বাজেট সম্পূর্ণ ব্যবহৃত হয়েছে" else "Monthly budget fully used"
+            "safe_to_spend_final_day_hint" -> if (isBn) "মাসের শেষ দিন · আজকের অবশিষ্ট সীমা" else "Final day of month · Remaining for today"
+
+            // Multi-Select Bulk Actions
+            "select_all" -> if (isBn) "সব নির্বাচন" else "Select all"
+            "deselect_all" -> if (isBn) "নির্বাচন বাতিল" else "Clear all"
+            "bulk_category" -> if (isBn) "ক্যাটাগরি" else "Category"
+            "bulk_wallet" -> if (isBn) "ওয়ালেট" else "Wallet"
+            "bulk_change_category_title" -> if (isBn) "ক্যাটাগরি পরিবর্তন করুন" else "Change Category"
+            "bulk_change_wallet_title" -> if (isBn) "ওয়ালেট পরিবর্তন করুন" else "Change Wallet"
 
             else -> key
         }

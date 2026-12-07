@@ -33,8 +33,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -98,7 +97,7 @@ internal fun InlineSubcategoryQuickPills(
     } else {
         Color(0xFFE2E8F0)
     }
-    val activeGradient = Brush.horizontalGradient(listOf(IndigoAccent, VioletAccent))
+    val activeGradient = Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
 
     LazyRow(
         modifier = modifier
@@ -161,8 +160,8 @@ private fun SubcategoryQuickChip(
                     Modifier.shadow(
                         elevation = 4.dp,
                         shape = shape,
-                        spotColor = IndigoAccent.copy(alpha = 0.35f),
-                        ambientColor = VioletAccent.copy(alpha = 0.18f)
+                        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        ambientColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
                     )
                 } else {
                     Modifier
@@ -432,7 +431,7 @@ internal fun AssignedBudgetPreviewCard(
         }
         matchedBudgetsPreview == null -> {
             Quadruple(
-                if (hasManualBudgets || hasExplicitNone) IndigoAccent else Color(0xFF64748B),
+                if (hasManualBudgets || hasExplicitNone) MaterialTheme.colorScheme.primary else Color(0xFF64748B),
                 when {
                     hasExplicitNone -> if (isBn) "কোনো বাজেট নির্ধারিত নেই" else "No budget assigned"
                     hasManualBudgets -> com.example.ui.util.AppStrings.t("tap_to_assign_budgets", language)
@@ -556,7 +555,7 @@ internal fun AssignedBudgetPreviewCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) Color(0xFFA5B4FC) else IndigoAccent
+                                color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.34f) else MaterialTheme.colorScheme.primary
                             ),
                             maxLines = 1
                         )
@@ -641,7 +640,7 @@ internal fun AssignedBudgetsPickerSheet(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val sheetBg = if (isDark) Color(0xFF131426) else Color(0xFFFDFDFF)
     val cardBg = if (isDark) Color(0xFF1C1E35) else Color(0xFFF4F5FB)
-    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else IndigoAccent.copy(alpha = 0.12f)
+    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
 
     val categoryCatalog = remember(categories) {
         (categories + InitialData.getDefaultCategories().first)
@@ -854,7 +853,7 @@ internal fun AssignedBudgetsPickerSheet(
                                 text = com.example.ui.util.AppStrings.t("automatic_budgets_header", language),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) Color(0xFFA5B4FC) else IndigoAccent
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                         items(autoBudgets.size, key = { idx -> "auto_${autoBudgets[idx].id}_$idx" }) { idx ->
@@ -904,7 +903,7 @@ internal fun AssignedBudgetsPickerSheet(
                     .fillMaxWidth()
                     .height(50.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.horizontalGradient(listOf(IndigoAccent, VioletAccent)))
+                    .background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)))
                     .clickable { onDismiss() }
                     .testTag("assigned_budgets_sheet_done"),
                 contentAlignment = Alignment.Center
@@ -998,12 +997,13 @@ private fun AssignedBudgetSheetRow(
         if (isBn) "$overStr বেশি" else "Over by $overStr"
     }
 
+    val rowPrimary = MaterialTheme.colorScheme.primary
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (isChecked) IndigoAccent.copy(alpha = if (isDark) 0.18f else 0.08f) else cardBg,
+        color = if (isChecked) rowPrimary.copy(alpha = if (isDark) 0.18f else 0.08f) else cardBg,
         border = BorderStroke(
             width = if (isChecked) 1.4.dp else 1.dp,
-            color = if (isChecked) IndigoAccent.copy(alpha = 0.55f) else borderCol
+            color = if (isChecked) rowPrimary.copy(alpha = 0.55f) else borderCol
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -1060,15 +1060,16 @@ private fun AssignedBudgetSheetRow(
                             )
                         }
                     } else if (budget.isManual) {
+                        val manualAccent = MaterialTheme.colorScheme.secondary
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = VioletAccent.copy(alpha = if (isDark) 0.24f else 0.14f)
+                            color = manualAccent.copy(alpha = if (isDark) 0.24f else 0.14f)
                         ) {
                             Text(
                                 text = com.example.ui.util.AppStrings.t("manual_badge_short", language),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isDark) Color(0xFFC4B5FD) else VioletAccent,
+                                color = if (isDark) androidx.compose.ui.graphics.lerp(manualAccent, Color.White, 0.34f) else manualAccent,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -1084,7 +1085,7 @@ private fun AssignedBudgetSheetRow(
                 checked = isChecked,
                 onCheckedChange = { onToggle() },
                 colors = androidx.compose.material3.CheckboxDefaults.colors(
-                    checkedColor = IndigoAccent,
+                    checkedColor = rowPrimary,
                     uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     checkmarkColor = Color.White
                 )
@@ -1107,12 +1108,13 @@ internal fun AdditionalOptionsBudgetToggleCard(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isBn = language == AppLanguage.BANGLA
 
+    val togglePrimary = MaterialTheme.colorScheme.primary
     val surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
     val shape = RoundedCornerShape(18.dp)
     val borderBrush = if (isDark) {
         Brush.linearGradient(
             colors = listOf(
-                if (excludeFromBudgets) IndigoAccent.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+                if (excludeFromBudgets) togglePrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
                 Color.White.copy(alpha = 0.06f)
             )
         )
@@ -1120,7 +1122,7 @@ internal fun AdditionalOptionsBudgetToggleCard(
         Brush.linearGradient(
             colors = listOf(
                 Color.White.copy(alpha = 0.85f),
-                if (excludeFromBudgets) IndigoAccent.copy(alpha = 0.30f)
+                if (excludeFromBudgets) togglePrimary.copy(alpha = 0.30f)
                 else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
             )
         )
@@ -1138,7 +1140,7 @@ internal fun AdditionalOptionsBudgetToggleCard(
             Icon(
                 imageVector = Icons.Rounded.Tune,
                 contentDescription = null,
-                tint = IndigoAccent,
+                tint = togglePrimary,
                 modifier = Modifier.size(15.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -1171,7 +1173,7 @@ internal fun AdditionalOptionsBudgetToggleCard(
                         .size(36.dp)
                         .clip(RoundedCornerShape(11.dp))
                         .background(
-                            if (excludeFromBudgets) IndigoAccent.copy(alpha = if (isDark) 0.25f else 0.13f)
+                            if (excludeFromBudgets) togglePrimary.copy(alpha = if (isDark) 0.25f else 0.13f)
                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                         ),
                     contentAlignment = Alignment.Center
@@ -1179,7 +1181,7 @@ internal fun AdditionalOptionsBudgetToggleCard(
                     Icon(
                         imageVector = Icons.Rounded.Block,
                         contentDescription = null,
-                        tint = if (excludeFromBudgets) IndigoAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (excludeFromBudgets) togglePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1211,16 +1213,11 @@ internal fun AdditionalOptionsBudgetToggleCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Switch(
+                CompactSwitch(
                     checked = excludeFromBudgets,
                     onCheckedChange = onToggleExclude,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = IndigoAccent,
-                        uncheckedThumbColor = if (isDark) Color(0xFF94A3B8) else Color.White,
-                        uncheckedTrackColor = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0),
-                        uncheckedBorderColor = Color.Transparent
-                    ),
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("exclude_from_budgets_switch")
                 )
             }

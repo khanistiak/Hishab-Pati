@@ -59,6 +59,8 @@ import com.example.ui.util.AppHaptics
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.LocalHapticsEnabled
 import com.example.data.model.AppLanguage
+import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.isRoyalIndigoSignature
 
 /**
  * Calculator expression evaluator supporting +, -, ×, ÷, %, parentheses, and decimals.
@@ -367,8 +369,21 @@ fun CalculatorKeypad(
     val numberBtnBg = if (isDark) Color(0xFF1E2638) else Color.White
     val numberTextColor = if (isDark) Color.White else Color(0xFF0F172A)
 
-    val operatorBtnBg = if (isDark) Color(0xFF283050) else Color(0xFFE8EEFF)
-    val operatorTextColor = if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
+    val themeOption = LocalThemeColorOption.current
+    val isRoyalIndigo = themeOption.isRoyalIndigoSignature()
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val themeSecondary = MaterialTheme.colorScheme.secondary
+
+    val operatorBtnBg = if (isRoyalIndigo) {
+        if (isDark) Color(0xFF283050) else Color(0xFFE8EEFF)
+    } else {
+        themePrimary.copy(alpha = if (isDark) 0.22f else 0.12f)
+    }
+    val operatorTextColor = if (isRoyalIndigo) {
+        if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
+    } else {
+        themePrimary
+    }
 
     val funcBtnBg = if (isDark) Color(0xFF22293C) else Color(0xFFF1F5F9)
     val funcTextColor = if (isDark) Color.White else Color(0xFF1E293B)
@@ -452,7 +467,7 @@ fun CalculatorKeypad(
                 color = if (isDark) Color(0xFF1B2336) else Color.White,
                 border = BorderStroke(
                     width = 1.25.dp,
-                    color = if (isDark) Color(0xFF4F46E5).copy(alpha = 0.45f) else Color(0xFF4F46E5).copy(alpha = 0.24f)
+                    color = if (isDark) themePrimary.copy(alpha = 0.45f) else themePrimary.copy(alpha = 0.24f)
                 ),
                 shadowElevation = if (isDark) 0.dp else 2.dp,
                 modifier = Modifier
@@ -475,7 +490,7 @@ fun CalculatorKeypad(
                             text = currencySymbol,
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
+                                color = operatorTextColor,
                                 fontSize = 22.sp
                             )
                         )
@@ -501,13 +516,13 @@ fun CalculatorKeypad(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF4F46E5).copy(alpha = if (isDark) 0.24f else 0.10f)
+                            color = themePrimary.copy(alpha = if (isDark) 0.24f else 0.10f)
                         ) {
                             Text(
                                 text = "= ${CurrencyFormatter.format(liveValue, currencySymbol, language = language)}",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
+                                    color = operatorTextColor,
                                     fontSize = 13.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
@@ -854,16 +869,20 @@ fun CalculatorKeypad(
                         .shadow(
                             elevation = 4.dp,
                             shape = buttonShape,
-                            spotColor = Color(0x554F46E5),
-                            ambientColor = Color(0x224F46E5)
+                            spotColor = themePrimary.copy(alpha = 0.34f),
+                            ambientColor = themePrimary.copy(alpha = 0.14f)
                         )
                         .clip(buttonShape)
                         .background(
                             Brush.horizontalGradient(
-                                listOf(
-                                    Color(0xFF4F46E5),
-                                    Color(0xFF7C3AED)
-                                )
+                                if (isRoyalIndigo) {
+                                    listOf(
+                                        Color(0xFF4F46E5),
+                                        Color(0xFF7C3AED)
+                                    )
+                                } else {
+                                    listOf(themePrimary, themeSecondary)
+                                }
                             )
                         )
                         .clickable {

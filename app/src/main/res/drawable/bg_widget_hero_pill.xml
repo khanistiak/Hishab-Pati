@@ -1,56 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Layer 1: Subtle translucent smoked-glass tint so underlying gradient & orbs show through while keeping text crisp -->
+    <!-- Layer 1: Subtle diffused contrast base so white text stays crisp over any gradient -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:centerColor="#260B1026"
-                android:endColor="#300B1026"
-                android:startColor="#1F0B1026"
+                android:centerColor="#120F172A"
+                android:endColor="#1A0F172A"
+                android:startColor="#0E0F172A"
                 android:type="linear" />
             <corners android:radius="999dp" />
         </shape>
     </item>
 
-    <!-- Layer 2: See-through liquid-glass sheen -->
+    <!-- Layer 2: Soft translucent frosted glass mist fill -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:centerColor="#14FFFFFF"
-                android:endColor="#0DFFFFFF"
-                android:startColor="#3DFFFFFF"
+                android:centerColor="#1EFFFFFF"
+                android:endColor="#28FFFFFF"
+                android:startColor="#3BFFFFFF"
                 android:type="linear" />
             <corners android:radius="999dp" />
         </shape>
     </item>
 
-    <!-- Layer 3: Upper specular liquid highlight -->
+    <!-- Layer 3: Soft inner upper glow & diffused edge tint -->
     <item
-        android:bottom="2dp"
+        android:bottom="1.5dp"
         android:left="1.5dp"
         android:right="1.5dp"
         android:top="1dp">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:centerColor="#08FFFFFF"
-                android:endColor="#00FFFFFF"
-                android:startColor="#33FFFFFF"
+                android:centerColor="#10FFFFFF"
+                android:endColor="#05FFFFFF"
+                android:startColor="#36FFFFFF"
                 android:type="linear" />
             <corners android:radius="999dp" />
         </shape>
     </item>
 
-    <!-- Layer 4: Delicate luminous outer glass rim -->
+    <!-- Layer 4: Delicate semi-transparent luminous outer glass rim -->
     <item>
         <shape android:shape="rectangle">
             <solid android:color="@android:color/transparent" />
             <corners android:radius="999dp" />
             <stroke
                 android:width="0.9dp"
-                android:color="#78FFFFFF" />
+                android:color="#7AFFFFFF" />
         </shape>
     </item>
 
@@ -64,8 +64,8 @@
             <solid android:color="@android:color/transparent" />
             <corners android:radius="999dp" />
             <stroke
-                android:width="0.5dp"
-                android:color="#2EFFFFFF" />
+                android:width="0.6dp"
+                android:color="#33FFFFFF" />
         </shape>
     </item>
 </layer-list>

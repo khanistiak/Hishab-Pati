@@ -55,10 +55,15 @@ import com.example.data.notification.NotificationHelper
 import com.example.data.notification.NotificationStore
 import com.example.data.repository.WalletRepository
 import com.example.ui.screens.plan.RateFetchResult
+import com.example.data.update.ChangelogSource
 import com.example.data.update.GitHubReleaseInfo
 import com.example.data.update.GitHubUpdateManager
 import com.example.data.update.InstallApkResult
+import com.example.data.update.LocalBundledChangelog
+import com.example.data.update.ReleaseNoteEntry
 import com.example.data.update.UpdateState
+import com.example.data.update.WhatsNewRepository
+import com.example.data.update.WhatsNewUiState
 import com.example.ui.navigation.NavigationScrollStateStore
 import com.example.ui.navigation.SubScreenNavEntry
 import com.example.ui.screens.insights.InsightsTabMode
@@ -144,6 +149,7 @@ enum class SubScreen {
     USER_PROFILE,
     BACKUP_RESTORE,
     ABOUT,
+    WHATS_NEW,
     FILTERED_REPORTS,
     ALL_SAVINGS_GOALS,
     UPCOMING_BILLS,
@@ -178,6 +184,8 @@ enum class InsightsPeriod(val label: String, val bnLabel: String) {
     THIS_WEEK("This Week", "এই সপ্তাহ"),
     THIS_MONTH("This Month", "এই মাস"),
     LAST_MONTH("Last Month", "গত মাস"),
+    THREE_MONTHS("3 Months", "৩ মাস"),
+    SIX_MONTHS("6 Months", "৬ মাস"),
     THIS_YEAR("This Year", "এই বছর"),
     LAST_YEAR("Last Year", "গত বছর"),
     CUSTOM("Custom", "কাস্টম")
@@ -365,6 +373,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val savingsGoalContributions: StateFlow<List<SavingsGoalContribution>> =
         _savingsGoalContributions.asStateFlow()
+
+    private val _recurringRules = MutableStateFlow(
+        UserSettingsPreferences.loadRecurringRules(getApplication())
+    )
+    val recurringRules: StateFlow<List<com.example.ui.screens.plan.RecurringCommitmentRule>> =
+        _recurringRules.asStateFlow()
+
+    private val pendingRecurringLogJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+    private val _pendingRecurringLogs = MutableStateFlow<Map<String, com.example.ui.screens.plan.PendingRecurringLogState>>(emptyMap())
+    val pendingRecurringLogs: StateFlow<Map<String, com.example.ui.screens.plan.PendingRecurringLogState>> =
+        _pendingRecurringLogs.asStateFlow()
 
     private val _currentTab = MutableStateFlow(MainTab.HOME)
     val currentTab: StateFlow<MainTab> = _currentTab.asStateFlow()
@@ -649,6 +668,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val updatePermissionNotice = MutableStateFlow<String?>(null)
     private var updateDownloadJob: Job? = null
+    private var updateAutoCheckJob: Job? = null
+    private val whatsNewRepository = WhatsNewRepository()
+    private val _whatsNewState = MutableStateFlow(
+        WhatsNewUiState(
+            releases = LocalBundledChangelog.entries(
+                GitHubUpdateManager.getInstalledVersionName(application)
+            )
+        )
+    )
+    val whatsNewState: StateFlow<WhatsNewUiState> = _whatsNewState.asStateFlow()
+    private var whatsNewLoadJob: Job? = null
+    private val _launchWhatsNewRelease = MutableStateFlow<ReleaseNoteEntry?>(null)
+    val launchWhatsNewRelease: StateFlow<ReleaseNoteEntry?> = _launchWhatsNewRelease.asStateFlow()
+    private val hasEvaluatedLaunchWhatsNew = AtomicBoolean(false)
+    @Volatile
+    private var sessionDismissedUpdateVersion: String? = null
     private var lastObservedAuthUid: String? = currentUser.value?.uid
     private var autoSyncPushJob: Job? = null
     private val isApplyingCloudSync = AtomicBoolean(false)
@@ -2222,7 +2257,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notes: String? = null,
         debtId: String? = null,
         excludeFromBudgets: Boolean = false,
-        assignedBudgetIds: Set<String> = emptySet()
+        assignedBudgetIds: Set<String> = emptySet(),
+        isRecurring: Boolean? = null
     ) {
         viewModelScope.launch {
             val existing = if (id != null) {
@@ -2284,6 +2320,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 toAccountId = toAccountId,
                 timestamp = timestamp,
                 notes = persistedNotes,
+                isRecurring = isRecurring ?: existing?.isRecurring ?: false,
                 payeeOrPayer = existing?.payeeOrPayer?.ifBlank { parentDebt?.personName ?: "" }
                     ?: parentDebt?.personName
                     ?: "",
@@ -2319,6 +2356,240 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!linkedDebtId.isNullOrBlank()) {
                 syncDebtAfterTransactionDeleted(linkedDebtId, existing)
             }
+        }
+    }
+
+    fun bulkDeleteTransactions(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            var deletedCount = 0
+            ids.forEach { id ->
+                val existing = transactions.value.firstOrNull { it.id == id }
+                    ?: repository.getTransactionById(id)
+                if (existing != null) {
+                    repository.deleteTransaction(id)
+                    val linkedDebtId = existing.debtId
+                    if (!linkedDebtId.isNullOrBlank()) {
+                        syncDebtAfterTransactionDeleted(linkedDebtId, existing)
+                    }
+                    deletedCount++
+                }
+            }
+            if (deletedCount > 0) {
+                val countText = AppStrings.toBanglaDigits(deletedCount, lang)
+                userNotificationMessage.value = if (lang == AppLanguage.BANGLA) {
+                    "${countText}টি লেনদেন মুছে ফেলা হয়েছে"
+                } else {
+                    "Deleted $deletedCount ${if (deletedCount == 1) "transaction" else "transactions"}"
+                }
+                com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+            }
+        }
+    }
+
+    fun bulkUpdateTransactionCategory(
+        ids: Set<String>,
+        newCategory: String,
+        newSubcategory: String = ""
+    ) {
+        val cleanCategory = newCategory.trim()
+        if (ids.isEmpty() || cleanCategory.isBlank()) return
+        viewModelScope.launch {
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            var updatedCount = 0
+            val now = System.currentTimeMillis()
+            ids.forEach { id ->
+                val existing = transactions.value.firstOrNull { it.id == id }
+                    ?: repository.getTransactionById(id)
+                    ?: return@forEach
+                val isTransferTx = existing.type == TransactionType.TRANSFER ||
+                    existing.type == TransactionType.CC_PAYMENT
+                if (isTransferTx) return@forEach
+                val updated = existing.copy(
+                    category = cleanCategory,
+                    subcategory = newSubcategory.trim(),
+                    updatedAt = now
+                )
+                repository.updateTransaction(existing, updated)
+                updatedCount++
+            }
+            val countText = AppStrings.toBanglaDigits(updatedCount, lang)
+            userNotificationMessage.value = if (updatedCount > 0) {
+                if (lang == AppLanguage.BANGLA) {
+                    "${countText}টি লেনদেনের ক্যাটাগরি আপডেট হয়েছে"
+                } else {
+                    "Updated category for $updatedCount ${if (updatedCount == 1) "transaction" else "transactions"}"
+                }
+            } else {
+                if (lang == AppLanguage.BANGLA) {
+                    "ট্রান্সফার লেনদেনের ক্যাটাগরি পরিবর্তন করা যায় না"
+                } else {
+                    "Transfer entries keep Transfer category"
+                }
+            }
+            if (updatedCount > 0) {
+                com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+            }
+        }
+    }
+
+    fun bulkUpdateTransactionWallet(
+        ids: Set<String>,
+        newAccountId: String
+    ) {
+        if (ids.isEmpty() || newAccountId.isBlank()) return
+        viewModelScope.launch {
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            val targetAccount = accounts.value.firstOrNull { it.id == newAccountId } ?: return@launch
+            var updatedCount = 0
+            val now = System.currentTimeMillis()
+            ids.forEach { id ->
+                val existing = transactions.value.firstOrNull { it.id == id }
+                    ?: repository.getTransactionById(id)
+                    ?: return@forEach
+                if (existing.accountId == newAccountId) return@forEach
+                if ((existing.type == TransactionType.TRANSFER || existing.type == TransactionType.CC_PAYMENT) &&
+                    existing.toAccountId == newAccountId
+                ) {
+                    return@forEach
+                }
+                val updated = existing.copy(
+                    accountId = newAccountId,
+                    updatedAt = now
+                )
+                repository.updateTransaction(existing, updated)
+                updatedCount++
+            }
+            if (updatedCount > 0) {
+                val countText = AppStrings.toBanglaDigits(updatedCount, lang)
+                userNotificationMessage.value = if (lang == AppLanguage.BANGLA) {
+                    "${countText}টি লেনদেন ${targetAccount.name}-এ স্থানান্তর হয়েছে"
+                } else {
+                    "Moved $updatedCount ${if (updatedCount == 1) "transaction" else "transactions"} to ${targetAccount.name}"
+                }
+                com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+            }
+        }
+    }
+
+    fun saveRecurringRule(rule: com.example.ui.screens.plan.RecurringCommitmentRule) {
+        val existingList = _recurringRules.value
+        val updated = if (existingList.any { it.id == rule.id }) {
+            existingList.map { if (it.id == rule.id) rule else it }
+        } else {
+            existingList + rule
+        }
+        _recurringRules.value = updated
+        UserSettingsPreferences.saveRecurringRules(getApplication(), updated)
+        // Cancel any pending log tied to this edited rule so stale amounts/details are not committed
+        cancelPendingRecurringLogsForRule(rule.id)
+        val lang = settings.value?.language ?: AppLanguage.ENGLISH
+        userNotificationMessage.value = if (lang == AppLanguage.BANGLA) {
+            "নিয়মিত বিল সংরক্ষিত: ${rule.title}"
+        } else {
+            "Saved recurring item: ${rule.title}"
+        }
+    }
+
+    fun deleteRecurringRule(ruleId: String) {
+        cancelPendingRecurringLogsForRule(ruleId)
+        val current = _recurringRules.value.filterNot { it.id == ruleId }
+        _recurringRules.value = current
+        UserSettingsPreferences.saveRecurringRules(getApplication(), current)
+        val lang = settings.value?.language ?: AppLanguage.ENGLISH
+        userNotificationMessage.value = if (lang == AppLanguage.BANGLA) {
+            "নিয়মিত বিল মুছে ফেলা হয়েছে"
+        } else {
+            "Recurring item removed"
+        }
+    }
+
+    fun requestLogRecurringCommitment(item: com.example.ui.screens.plan.RecurringRadarItem) {
+        if (item.status == com.example.ui.screens.plan.RecurringDueStatus.LOGGED_THIS_MONTH) return
+        if (_pendingRecurringLogs.value.containsKey(item.id)) return
+
+        pendingRecurringLogJobs.remove(item.id)?.cancel()
+        val durationMillis = 5000L
+        val startedAt = System.currentTimeMillis()
+        val initialState = com.example.ui.screens.plan.PendingRecurringLogState(
+            item = item,
+            startedAtMillis = startedAt,
+            totalDurationMillis = durationMillis,
+            remainingSeconds = 5
+        )
+        _pendingRecurringLogs.value = _pendingRecurringLogs.value + (item.id to initialState)
+
+        val job = viewModelScope.launch {
+            for (remainingSec in 5 downTo 1) {
+                val currentEntry = _pendingRecurringLogs.value[item.id] ?: return@launch
+                _pendingRecurringLogs.value = _pendingRecurringLogs.value + (
+                    item.id to currentEntry.copy(remainingSeconds = remainingSec)
+                )
+                kotlinx.coroutines.delay(1000L)
+            }
+            pendingRecurringLogJobs.remove(item.id)
+            _pendingRecurringLogs.value = _pendingRecurringLogs.value - item.id
+            commitRecurringCommitment(item)
+        }
+        pendingRecurringLogJobs[item.id] = job
+    }
+
+    fun cancelPendingRecurringLog(itemId: String) {
+        pendingRecurringLogJobs.remove(itemId)?.cancel()
+        if (_pendingRecurringLogs.value.containsKey(itemId)) {
+            _pendingRecurringLogs.value = _pendingRecurringLogs.value - itemId
+        }
+    }
+
+    private fun cancelPendingRecurringLogsForRule(ruleId: String) {
+        val matchingIds = _pendingRecurringLogs.value
+            .filterValues { it.item.ruleId == ruleId }
+            .keys
+            .toList()
+        matchingIds.forEach { cancelPendingRecurringLog(it) }
+    }
+
+    fun logRecurringCommitment(item: com.example.ui.screens.plan.RecurringRadarItem) {
+        viewModelScope.launch {
+            commitRecurringCommitment(item)
+        }
+    }
+
+    private suspend fun commitRecurringCommitment(item: com.example.ui.screens.plan.RecurringRadarItem) {
+        val lang = settings.value?.language ?: AppLanguage.ENGLISH
+        val resolvedAccountId = item.accountId.takeIf { id ->
+            accounts.value.any { it.id == id }
+        } ?: accounts.value.firstOrNull { !it.isHidden }?.id
+            ?: accounts.value.firstOrNull()?.id
+            ?: return
+
+        val now = System.currentTimeMillis()
+        val noteWithTag = buildString {
+            if (item.notes.isNotBlank()) append(item.notes.trim()).append(" ")
+            if (!item.ruleId.isNullOrBlank()) append("[rec:${item.ruleId}]")
+        }.trim()
+
+        val tx = TransactionEntity(
+            id = "tx_${UUID.randomUUID().toString().take(8)}",
+            type = item.type,
+            amount = item.amount,
+            title = item.title,
+            category = item.category,
+            subcategory = item.subcategory,
+            accountId = resolvedAccountId,
+            timestamp = now,
+            notes = noteWithTag,
+            isRecurring = true,
+            createdAt = now,
+            updatedAt = now
+        )
+        repository.insertTransaction(tx)
+        com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+        userNotificationMessage.value = if (lang == AppLanguage.BANGLA) {
+            "লগ করা হয়েছে: ${item.title}"
+        } else {
+            "Logged: ${item.title}"
         }
     }
 
@@ -3338,40 +3609,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .mapValues { (_, list) -> list.sumOf { it.amount } }
     }
 
-    private fun checkForUpdatesOnLaunch() {
+    fun checkForUpdatesOnLaunch(forceRemoteCheck: Boolean = true) {
         val appContext = getApplication<Application>()
         val isBangla = settings.value?.language == AppLanguage.BANGLA
 
-        viewModelScope.launch {
+        if (updateAutoCheckJob?.isActive == true) return
+        if (updateState.value is UpdateState.Downloading ||
+            updateState.value is UpdateState.ReadyToInstall ||
+            updateState.value is UpdateState.Checking
+        ) {
+            return
+        }
+
+        updateAutoCheckJob = viewModelScope.launch {
             try {
+                val installedVersion = GitHubUpdateManager.getInstalledVersionName(appContext)
+                val installedCode = GitHubUpdateManager.getInstalledVersionCode(appContext)
+
                 // 1. Check if we already have a cached update that is newer than current app version
                 val cached = UserSettingsPreferences.getCachedAvailableUpdate(appContext)
                 if (cached != null) {
-                    if (GitHubUpdateManager.isNewerVersion(cached.tagName, BuildConfig.VERSION_NAME)) {
-                        val skipped = UserSettingsPreferences.getSkippedUpdateVersion(appContext)
-                        val normalizedSkipped = skipped?.let { GitHubUpdateManager.normalizeVersionTag(it) }
-                        val isSkipped = normalizedSkipped == cached.versionName || skipped == cached.tagName
+                    val isCachedNewer = GitHubUpdateManager.isNewerVersion(
+                        remoteTag = cached.versionName.ifBlank { cached.tagName },
+                        currentVersion = installedVersion,
+                        currentVersionCode = installedCode
+                    )
+                    if (isCachedNewer) {
+                        val isSkipped = UserSettingsPreferences.isVersionSkipped(appContext, cached.versionName)
+                        val isSessionDismissed = sessionDismissedUpdateVersion != null &&
+                            GitHubUpdateManager.normalizeVersionTag(sessionDismissedUpdateVersion!!) ==
+                            GitHubUpdateManager.normalizeVersionTag(cached.versionName)
                         if (!isSkipped) {
                             updateManager.setAvailable(cached)
-                            // Daily reminder popup: prompt once every ~24 hours if not updated
-                            if (UserSettingsPreferences.shouldShowDailyUpdatePopup(appContext)) {
+                            if (!isSessionDismissed) {
                                 updatePermissionNotice.value = null
                                 isUpdateDialogVisible.value = true
-                                UserSettingsPreferences.setLastUpdatePopupTimestamp(appContext, System.currentTimeMillis())
+                                UserSettingsPreferences.setLastUpdatePopupTimestamp(
+                                    context = appContext,
+                                    timestampMillis = System.currentTimeMillis(),
+                                    version = cached.versionName
+                                )
                             }
                         }
                     } else {
                         // User already updated! Clean up stale cached release and update notification
                         UserSettingsPreferences.clearCachedAvailableUpdate(appContext)
                         UserSettingsPreferences.setLastNotifiedUpdateVersion(appContext, null)
+                        val skipped = UserSettingsPreferences.getSkippedUpdateVersion(appContext)
+                        if (skipped != null &&
+                            !GitHubUpdateManager.isNewerVersion(
+                                remoteTag = skipped,
+                                currentVersion = installedVersion,
+                                currentVersionCode = installedCode
+                            )
+                        ) {
+                            UserSettingsPreferences.setSkippedUpdateVersion(appContext, null)
+                        }
                         NotificationHelper.cancelUpdateNotification(appContext)
                     }
                 }
 
-                // 2. Run remote update check if throttle permits
-                if (!UserSettingsPreferences.shouldRunAutoUpdateCheck(appContext)) return@launch
+                // 2. Always query GitHub Releases on launch (or when throttle permits on resume) so newly published releases appear immediately
+                if (!forceRemoteCheck && !UserSettingsPreferences.shouldRunAutoUpdateCheck(appContext)) {
+                    return@launch
+                }
 
-                val result = updateManager.checkForUpdate(appContext)
+                // Run background fetch silently (emitCheckingState = false) so an already-open cached Available dialog doesn't flash to a spinner
+                val result = updateManager.checkForUpdate(appContext, emitCheckingState = false)
                 if (result is UpdateState.UpToDate || result is UpdateState.Available) {
                     val now = System.currentTimeMillis()
                     UserSettingsPreferences.setLastUpdateCheckTimestamp(appContext, now)
@@ -3382,11 +3686,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val releaseInfo = result.releaseInfo
                     UserSettingsPreferences.setCachedAvailableUpdate(appContext, releaseInfo.toJsonString())
 
-                    val skipped = UserSettingsPreferences.getSkippedUpdateVersion(appContext)
-                    val normalizedSkipped = skipped?.let { GitHubUpdateManager.normalizeVersionTag(it) }
-                    val isSkipped = normalizedSkipped == releaseInfo.versionName || skipped == releaseInfo.tagName
+                    val isSkipped = UserSettingsPreferences.isVersionSkipped(appContext, releaseInfo.versionName)
+                    val isSessionDismissed = sessionDismissedUpdateVersion != null &&
+                        GitHubUpdateManager.normalizeVersionTag(sessionDismissedUpdateVersion!!) ==
+                        GitHubUpdateManager.normalizeVersionTag(releaseInfo.versionName)
 
                     if (!isSkipped) {
+                        // Clear stale skipped version if a newer version was published
+                        val oldSkipped = UserSettingsPreferences.getSkippedUpdateVersion(appContext)
+                        if (oldSkipped != null &&
+                            GitHubUpdateManager.isNewerVersion(releaseInfo.versionName, oldSkipped)
+                        ) {
+                            UserSettingsPreferences.setSkippedUpdateVersion(appContext, null)
+                        }
+
                         // Post system notification once per new version
                         val lastNotified = UserSettingsPreferences.getLastNotifiedUpdateVersion(appContext)
                         if (lastNotified != releaseInfo.versionName) {
@@ -3398,17 +3711,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             UserSettingsPreferences.setLastNotifiedUpdateVersion(appContext, releaseInfo.versionName)
                         }
 
-                        // Daily in-app update popup check
-                        if (UserSettingsPreferences.shouldShowDailyUpdatePopup(appContext)) {
+                        // Show in-app update popup automatically on launch unless user already tapped "Later" for this version in this session
+                        if (!isSessionDismissed) {
                             updatePermissionNotice.value = null
                             isUpdateDialogVisible.value = true
-                            UserSettingsPreferences.setLastUpdatePopupTimestamp(appContext, System.currentTimeMillis())
+                            UserSettingsPreferences.setLastUpdatePopupTimestamp(
+                                context = appContext,
+                                timestampMillis = System.currentTimeMillis(),
+                                version = releaseInfo.versionName
+                            )
                         }
+                    } else {
+                        isUpdateDialogVisible.value = false
+                        updateManager.resetToIdle()
                     }
                 } else if (result is UpdateState.UpToDate) {
                     UserSettingsPreferences.clearCachedAvailableUpdate(appContext)
                     UserSettingsPreferences.setLastNotifiedUpdateVersion(appContext, null)
                     NotificationHelper.cancelUpdateNotification(appContext)
+                    isUpdateDialogVisible.value = false
+                } else if (result is UpdateState.Error) {
+                    // On silent auto-check failure, preserve cached Available state or reset to Idle so no unexpected error dialog pops up
+                    val validCached = UserSettingsPreferences.getCachedAvailableUpdate(appContext)
+                    if (validCached != null &&
+                        GitHubUpdateManager.isNewerVersion(
+                            remoteTag = validCached.versionName.ifBlank { validCached.tagName },
+                            currentVersion = installedVersion,
+                            currentVersionCode = installedCode
+                        ) &&
+                        !UserSettingsPreferences.isVersionSkipped(appContext, validCached.versionName)
+                    ) {
+                        updateManager.setAvailable(validCached)
+                    } else if (!isUpdateDialogVisible.value) {
+                        updateManager.resetToIdle()
+                    }
                 }
             } catch (_: Exception) {
                 // Safeguard against network or parsing glitches on launch
@@ -3422,12 +3758,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isUpdateDialogVisible.value = true
             return
         }
+        updateAutoCheckJob?.cancel()
+        updateAutoCheckJob = null
         val isBangla = settings.value?.language == AppLanguage.BANGLA
         updatePermissionNotice.value = null
 
         viewModelScope.launch {
             try {
-                val result = updateManager.checkForUpdate(appContext)
+                val result = updateManager.checkForUpdate(appContext, emitCheckingState = true)
                 if (result is UpdateState.UpToDate || result is UpdateState.Available) {
                     val now = System.currentTimeMillis()
                     UserSettingsPreferences.setLastUpdateCheckTimestamp(appContext, now)
@@ -3436,6 +3774,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when (result) {
                     is UpdateState.Available -> {
                         val releaseInfo = result.releaseInfo
+                        sessionDismissedUpdateVersion = null
                         UserSettingsPreferences.setCachedAvailableUpdate(appContext, releaseInfo.toJsonString())
                         val lastNotified = UserSettingsPreferences.getLastNotifiedUpdateVersion(appContext)
                         if (lastNotified != releaseInfo.versionName) {
@@ -3446,7 +3785,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                             UserSettingsPreferences.setLastNotifiedUpdateVersion(appContext, releaseInfo.versionName)
                         }
-                        UserSettingsPreferences.setLastUpdatePopupTimestamp(appContext, System.currentTimeMillis())
+                        UserSettingsPreferences.setLastUpdatePopupTimestamp(
+                            context = appContext,
+                            timestampMillis = System.currentTimeMillis(),
+                            version = releaseInfo.versionName
+                        )
                         isUpdateDialogVisible.value = true
                     }
                     is UpdateState.UpToDate -> {
@@ -3454,10 +3797,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         UserSettingsPreferences.setLastNotifiedUpdateVersion(appContext, null)
                         NotificationHelper.cancelUpdateNotification(appContext)
                         isUpdateDialogVisible.value = false
+                        val installedVer = GitHubUpdateManager.getInstalledVersionName(appContext)
                         userNotificationMessage.value = if (isBangla) {
-                            "আপটুডেট • v${BuildConfig.VERSION_NAME}"
+                            "আপটুডেট • v$installedVer"
                         } else {
-                            "Up to date • v${BuildConfig.VERSION_NAME}"
+                            "Up to date • v$installedVer"
                         }
                     }
                     is UpdateState.Error -> {
@@ -3499,7 +3843,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val current = updateState.value
         if (current !is UpdateState.Available && current !is UpdateState.Downloading && current !is UpdateState.ReadyToInstall) {
             val cached = UserSettingsPreferences.getCachedAvailableUpdate(appContext)
-            if (cached != null && GitHubUpdateManager.isNewerVersion(cached.tagName, BuildConfig.VERSION_NAME)) {
+            val installedVer = GitHubUpdateManager.getInstalledVersionName(appContext)
+            val installedCode = GitHubUpdateManager.getInstalledVersionCode(appContext)
+            if (cached != null &&
+                GitHubUpdateManager.isNewerVersion(
+                    remoteTag = cached.tagName.ifBlank { cached.versionName },
+                    currentVersion = installedVer,
+                    currentVersionCode = installedCode
+                )
+            ) {
                 updateManager.setAvailable(cached)
             } else {
                 isUpdateDialogVisible.value = true
@@ -3518,6 +3870,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        sessionDismissedUpdateVersion = null
         val cleanTag = versionTag?.trim().orEmpty()
         if (cleanTag.isNotBlank()) {
             val skipped = UserSettingsPreferences.getSkippedUpdateVersion(appContext)
@@ -3527,9 +3880,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        val installedVer = GitHubUpdateManager.getInstalledVersionName(appContext)
+        val installedCode = GitHubUpdateManager.getInstalledVersionCode(appContext)
+
         if (current is UpdateState.Available &&
             current.releaseInfo.apkDownloadUrl.isNotBlank() &&
-            GitHubUpdateManager.isNewerVersion(current.releaseInfo.tagName, BuildConfig.VERSION_NAME) &&
+            GitHubUpdateManager.isNewerVersion(
+                remoteTag = current.releaseInfo.tagName.ifBlank { current.releaseInfo.versionName },
+                currentVersion = installedVer,
+                currentVersionCode = installedCode
+            ) &&
             (cleanTag.isBlank() || !GitHubUpdateManager.isNewerVersion(cleanTag, current.releaseInfo.tagName))
         ) {
             isUpdateDialogVisible.value = true
@@ -3539,7 +3899,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cached = UserSettingsPreferences.getCachedAvailableUpdate(appContext)
         if (cached != null &&
             cached.apkDownloadUrl.isNotBlank() &&
-            GitHubUpdateManager.isNewerVersion(cached.tagName, BuildConfig.VERSION_NAME) &&
+            GitHubUpdateManager.isNewerVersion(
+                remoteTag = cached.tagName.ifBlank { cached.versionName },
+                currentVersion = installedVer,
+                currentVersionCode = installedCode
+            ) &&
             (cleanTag.isBlank() || !GitHubUpdateManager.isNewerVersion(cleanTag, cached.tagName))
         ) {
             updateManager.setAvailable(cached)
@@ -3599,8 +3963,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun skipUpdateVersion(version: String) {
         val appContext = getApplication<Application>()
+        sessionDismissedUpdateVersion = version
         UserSettingsPreferences.setSkippedUpdateVersion(appContext, version)
-        UserSettingsPreferences.setLastUpdatePopupTimestamp(appContext, System.currentTimeMillis())
+        UserSettingsPreferences.setLastUpdatePopupTimestamp(
+            context = appContext,
+            timestampMillis = System.currentTimeMillis(),
+            version = version
+        )
         NotificationHelper.cancelUpdateNotification(appContext)
         updatePermissionNotice.value = null
         isUpdateDialogVisible.value = false
@@ -3609,12 +3978,118 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdateDialog() {
         val appContext = getApplication<Application>()
-        UserSettingsPreferences.setLastUpdatePopupTimestamp(appContext, System.currentTimeMillis())
+        val activeVersion = when (val st = updateState.value) {
+            is UpdateState.Available -> st.releaseInfo.versionName
+            is UpdateState.Downloading -> st.releaseInfo?.versionName
+            is UpdateState.ReadyToInstall -> st.releaseInfo?.versionName
+            else -> null
+        }
+        if (!activeVersion.isNullOrBlank()) {
+            sessionDismissedUpdateVersion = activeVersion
+        }
+        UserSettingsPreferences.setLastUpdatePopupTimestamp(
+            context = appContext,
+            timestampMillis = System.currentTimeMillis(),
+            version = activeVersion
+        )
         updatePermissionNotice.value = null
         isUpdateDialogVisible.value = false
         if (updateState.value is UpdateState.Error) {
             updateManager.resetToIdle()
         }
+    }
+
+    fun loadWhatsNewReleases(forceRefresh: Boolean = false) {
+        val current = _whatsNewState.value
+        if (current.isLoading) return
+        if (!forceRefresh && current.hasLoadedRemote && current.source == ChangelogSource.GITHUB) return
+
+        whatsNewLoadJob?.cancel()
+        whatsNewLoadJob = viewModelScope.launch {
+            _whatsNewState.update { it.copy(isLoading = true) }
+            try {
+                val installedVersion = GitHubUpdateManager.getInstalledVersionName(getApplication())
+                val (releases, source) = whatsNewRepository.loadHybridReleases(installedVersion)
+                _whatsNewState.value = WhatsNewUiState(
+                    releases = releases,
+                    source = source,
+                    isLoading = false,
+                    hasLoadedRemote = true
+                )
+            } catch (ce: CancellationException) {
+                _whatsNewState.update { it.copy(isLoading = false) }
+                throw ce
+            } catch (_: Throwable) {
+                val installedVersion = GitHubUpdateManager.getInstalledVersionName(getApplication())
+                _whatsNewState.update { state ->
+                    val safeReleases = state.releases.ifEmpty {
+                        LocalBundledChangelog.entries(installedVersion)
+                    }
+                    state.copy(
+                        releases = safeReleases,
+                        source = ChangelogSource.LOCAL_FALLBACK,
+                        isLoading = false,
+                        hasLoadedRemote = true
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks SharedPreferences on app launch to detect if the app was updated to a new
+     * BuildConfig.VERSION_NAME.
+     * - Fresh install: records current version silently without showing a popup.
+     * - Same version: does nothing.
+     * - New version after update: resolves ONLY the current version's smart-filtered changes
+     *   (GitHub Releases when available, with local bundled fallback) and shows the one-time
+     *   Liquid Glass "What's New" launch dialog.
+     */
+    fun checkWhatsNewOnLaunch() {
+        if (!hasEvaluatedLaunchWhatsNew.compareAndSet(false, true)) return
+        val appContext = getApplication<Application>()
+        val currentVersion = BuildConfig.VERSION_NAME
+        val shouldShowPopup = UserSettingsPreferences.evaluateLaunchWhatsNewStatus(
+            context = appContext,
+            currentVersion = currentVersion
+        )
+        if (!shouldShowPopup) return
+
+        viewModelScope.launch {
+            try {
+                val (currentEntry, fullCache) = whatsNewRepository.loadCurrentVersionRelease(currentVersion)
+                if (fullCache != null) {
+                    _whatsNewState.value = WhatsNewUiState(
+                        releases = fullCache.first,
+                        source = fullCache.second,
+                        isLoading = false,
+                        hasLoadedRemote = true
+                    )
+                }
+                if (currentEntry != null && currentEntry.highlightsEn.isNotEmpty()) {
+                    _launchWhatsNewRelease.value = currentEntry
+                } else {
+                    // No changes to display for this version; record as seen so we don't retry needlessly
+                    UserSettingsPreferences.setLastSeenWhatsNewVersion(appContext, currentVersion)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                val fallbackEntry = LocalBundledChangelog.findByVersion(currentVersion)
+                    ?.copy(isLatest = true, isCurrentInstalled = true)
+                if (fallbackEntry != null && fallbackEntry.highlightsEn.isNotEmpty()) {
+                    _launchWhatsNewRelease.value = fallbackEntry
+                } else {
+                    UserSettingsPreferences.setLastSeenWhatsNewVersion(appContext, currentVersion)
+                }
+            }
+        }
+    }
+
+    fun dismissLaunchWhatsNewDialog() {
+        val appContext = getApplication<Application>()
+        UserSettingsPreferences.setLastSeenWhatsNewVersion(appContext, BuildConfig.VERSION_NAME)
+        _launchWhatsNewRelease.value = null
     }
 
     // -------------------------------------------------------------------------

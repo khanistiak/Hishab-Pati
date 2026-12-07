@@ -59,6 +59,7 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
 import com.example.ui.components.BentoCardDefaults
+import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.TranslucentCard
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.AppStrings
@@ -228,23 +229,10 @@ private fun AccountQuickActionPill(
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val pillShape = RoundedCornerShape(16.dp)
     val pillBg = BentoCardDefaults.containerColor(isDark)
-    val pillModifier = if (!isDark) {
-        modifier
-            .height(48.dp)
-            .shadow(
-                elevation = BentoCardDefaults.DefaultElevation,
-                shape = pillShape,
-                ambientColor = BentoCardDefaults.shadowAmbientColor(false),
-                spotColor = BentoCardDefaults.shadowSpotColor(false)
-            )
-            .clip(pillShape)
-            .clickable(onClick = onClick)
-    } else {
-        modifier
-            .height(48.dp)
-            .clip(pillShape)
-            .clickable(onClick = onClick)
-    }
+    val pillModifier = modifier
+        .height(48.dp)
+        .bentoCardDepth(shape = pillShape, isDarkTheme = isDark)
+        .clickable(onClick = onClick)
 
     Surface(
         modifier = pillModifier,

@@ -111,9 +111,18 @@ class GitHubUpdateManager {
         }
     }
 
-    suspend fun checkForUpdate(context: Context): UpdateState = withContext(Dispatchers.IO) {
-        _updateState.value = UpdateState.Checking
+    suspend fun checkForUpdate(
+        context: Context,
+        emitCheckingState: Boolean = true
+    ): UpdateState = withContext(Dispatchers.IO) {
+        val previousState = _updateState.value
+        if (emitCheckingState) {
+            _updateState.value = UpdateState.Checking
+        }
         try {
+            val currentVersion = getInstalledVersionName(context)
+            val currentVersionCode = getInstalledVersionCode(context)
+
             val latestResult = fetchGitHubJson(GITHUB_LATEST_RELEASE_URL)
             var usedFallback = false
             val resolvedOutcome = when (latestResult) {
@@ -135,9 +144,18 @@ class GitHubUpdateManager {
                     }
                 }
                 is HttpFetchResult.HttpError -> {
-                    if (latestResult.code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    if (latestResult.code == HttpURLConnection.HTTP_NOT_FOUND ||
+                        latestResult.code == HttpURLConnection.HTTP_FORBIDDEN
+                    ) {
                         usedFallback = true
-                        fetchFromReleasesFallback()
+                        val fallback = fetchFromReleasesFallback()
+                        if (fallback is ResolveOutcome.Found || latestResult.code == HttpURLConnection.HTTP_NOT_FOUND) {
+                            fallback
+                        } else {
+                            ResolveOutcome.Failure(
+                                formatHttpErrorMessage(latestResult.code, latestResult.message)
+                            )
+                        }
                     } else {
                         ResolveOutcome.Failure(
                             formatHttpErrorMessage(latestResult.code, latestResult.message)
@@ -148,15 +166,18 @@ class GitHubUpdateManager {
 
             val nextState = when (resolvedOutcome) {
                 is ResolveOutcome.Found -> {
-                    val currentVersion = runCatching { BuildConfig.VERSION_NAME }
-                        .getOrNull()
-                        ?.trim()
-                        ?.takeIf { it.isNotBlank() }
-                        ?: "0.0.0"
                     val candidate = resolvedOutcome.releaseInfo
-                    if (parseSemanticVersion(candidate.tagName) == null) {
+                    val candidateVersionText = candidate.versionName.ifBlank {
+                        candidate.tagName.ifBlank { candidate.releaseName }
+                    }
+                    if (parseVersionComponents(candidateVersionText) == null) {
                         UpdateState.Error("Invalid release version tag '${candidate.tagName}'.")
-                    } else if (isNewerVersion(candidate.tagName, currentVersion)) {
+                    } else if (isNewerVersion(
+                            remoteTag = candidateVersionText,
+                            currentVersion = currentVersion,
+                            currentVersionCode = currentVersionCode
+                        )
+                    ) {
                         UpdateState.Available(candidate)
                     } else {
                         val fallbackRelease = if (!usedFallback) {
@@ -165,9 +186,17 @@ class GitHubUpdateManager {
                         } else {
                             null
                         }
+                        val fallbackVersionText = fallbackRelease?.let {
+                            it.versionName.ifBlank { it.tagName.ifBlank { it.releaseName } }
+                        }
                         if (fallbackRelease != null &&
-                            parseSemanticVersion(fallbackRelease.tagName) != null &&
-                            isNewerVersion(fallbackRelease.tagName, currentVersion)
+                            !fallbackVersionText.isNullOrBlank() &&
+                            parseVersionComponents(fallbackVersionText) != null &&
+                            isNewerVersion(
+                                remoteTag = fallbackVersionText,
+                                currentVersion = currentVersion,
+                                currentVersionCode = currentVersionCode
+                            )
                         ) {
                             UpdateState.Available(fallbackRelease)
                         } else {
@@ -180,13 +209,24 @@ class GitHubUpdateManager {
                     UpdateState.Error(resolvedOutcome.message)
                 }
             }
-            _updateState.value = nextState
+            if (!emitCheckingState && nextState is UpdateState.Error && previousState is UpdateState.Available) {
+                _updateState.value = previousState
+            } else {
+                _updateState.value = nextState
+            }
             nextState
         } catch (ce: CancellationException) {
+            if (!emitCheckingState && previousState is UpdateState.Available) {
+                _updateState.value = previousState
+            }
             throw ce
         } catch (e: Exception) {
             val errorState = UpdateState.Error(formatExceptionMessage(e))
-            _updateState.value = errorState
+            if (!emitCheckingState && previousState is UpdateState.Available) {
+                _updateState.value = previousState
+            } else {
+                _updateState.value = errorState
+            }
             errorState
         }
     }
@@ -518,22 +558,100 @@ class GitHubUpdateManager {
             return "$USER_AGENT/$version"
         }
 
+        private val STRICT_SEMVER_TOKEN_REGEX =
+            Regex("""(?i)(?:^|[^0-9.])v?\s*(\d+\.\d+(?:\.\d+)?)(?=$|[^0-9.])""")
+        private val SINGLE_VER_TOKEN_REGEX =
+            Regex("""(?i)^\s*v?\s*(\d+)\s*$""")
+
+        fun getInstalledVersionName(context: Context? = null): String {
+            val buildConfigVer = runCatching { BuildConfig.VERSION_NAME }
+                .getOrNull()
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && it != "0.0.0" }
+            val pkgVersion = runCatching {
+                val ctx = context ?: return@runCatching null
+                val pm = ctx.packageManager
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(ctx.packageName, 0)
+                }
+                pkgInfo.versionName?.trim()?.takeIf {
+                    it.isNotBlank() && it != "0.0.0" && parseVersionComponents(it) != null
+                }
+            }.getOrNull()
+            return pkgVersion ?: buildConfigVer ?: "0.0.0"
+        }
+
+        fun getInstalledVersionCode(context: Context? = null): Long {
+            val buildConfigCode = runCatching { BuildConfig.VERSION_CODE.toLong() }.getOrDefault(0L)
+            val pkgCode = runCatching {
+                val ctx = context ?: return@runCatching null
+                val pm = ctx.packageManager
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(ctx.packageName, 0)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pkgInfo.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION")
+                    pkgInfo.versionCode.toLong()
+                }
+            }.getOrNull()
+            return when {
+                pkgCode != null && pkgCode > 1L -> pkgCode
+                buildConfigCode > 0L -> buildConfigCode
+                pkgCode != null && pkgCode > 0L -> pkgCode
+                else -> 0L
+            }
+        }
+
         fun normalizeVersionTag(tag: String): String {
             val trimmed = tag.trim()
-            val withoutPrefix = trimmed.trimStart { it == 'v' || it == 'V' }.trim()
-            return withoutPrefix.substringBefore('-').substringBefore('+').trim()
+            if (trimmed.isBlank()) return ""
+            val directWithoutPrefix = trimmed.trimStart { it == 'v' || it == 'V' || it.isWhitespace() }
+                .substringBefore('-')
+                .substringBefore('+')
+                .substringBefore(' ')
+                .trim()
+            if (directWithoutPrefix.isNotEmpty() && directWithoutPrefix.all { it.isDigit() || it == '.' }) {
+                val segments = directWithoutPrefix.split('.')
+                return if (segments.size in 1..3 && segments.all { it.isNotEmpty() && it.all(Char::isDigit) }) {
+                    directWithoutPrefix
+                } else {
+                    // Reject 4+ segment or malformed dot-number strings (e.g. "v1.2.3.4", "1..2")
+                    directWithoutPrefix
+                }
+            }
+            val tokenMatch = STRICT_SEMVER_TOKEN_REGEX.find(trimmed)
+            if (tokenMatch != null) {
+                val extracted = tokenMatch.groupValues.getOrNull(1)?.trim().orEmpty()
+                val segments = extracted.split('.')
+                if (extracted.isNotBlank() && segments.size in 2..3 && segments.all { it.isNotEmpty() && it.all(Char::isDigit) }) {
+                    return extracted
+                }
+            }
+            val singleMatch = SINGLE_VER_TOKEN_REGEX.matchEntire(trimmed)
+            if (singleMatch != null) {
+                return singleMatch.groupValues[1]
+            }
+            return directWithoutPrefix
         }
 
         internal fun parseVersionComponents(tag: String): List<Int>? {
             val cleaned = normalizeVersionTag(tag)
             if (cleaned.isBlank()) return null
             val parts = cleaned.split('.')
-            if (parts.isEmpty()) return null
+            if (parts.isEmpty() || parts.size > 3) return null
             val numbers = ArrayList<Int>(parts.size)
             for (part in parts) {
-                val digits = part.trim().takeWhile { it.isDigit() }
-                if (digits.isEmpty()) return null
-                val value = digits.toIntOrNull() ?: return null
+                val trimmedPart = part.trim()
+                if (trimmedPart.isEmpty() || !trimmedPart.all { it.isDigit() }) return null
+                val value = trimmedPart.toIntOrNull() ?: return null
                 numbers.add(value)
             }
             return numbers
@@ -547,9 +665,27 @@ class GitHubUpdateManager {
             return Triple(major, minor, patch)
         }
 
+        internal fun computeSyntheticVersionCode(tag: String): Long? {
+            val semver = parseSemanticVersion(tag) ?: return null
+            val (major, minor, patch) = semver
+            return (major.toLong() * 100L) + (minor.toLong() * 10L) + patch.toLong()
+        }
+
         fun isNewerVersion(
             remoteTag: String,
             currentVersion: String = BuildConfig.VERSION_NAME
+        ): Boolean {
+            return isNewerVersion(
+                remoteTag = remoteTag,
+                currentVersion = currentVersion,
+                currentVersionCode = null
+            )
+        }
+
+        fun isNewerVersion(
+            remoteTag: String,
+            currentVersion: String,
+            currentVersionCode: Long?
         ): Boolean {
             val remote = parseVersionComponents(remoteTag) ?: return false
             val current = parseVersionComponents(currentVersion) ?: return false
@@ -559,17 +695,30 @@ class GitHubUpdateManager {
                 val c = current.getOrElse(i) { 0 }
                 if (r != c) return r > c
             }
+            if (currentVersionCode != null && currentVersionCode > 0L) {
+                val remoteCode = computeSyntheticVersionCode(remoteTag)
+                val currentSyntheticCode = computeSyntheticVersionCode(currentVersion)
+                if (remoteCode != null && currentSyntheticCode == currentVersionCode && remoteCode > currentVersionCode) {
+                    return true
+                }
+            }
             return false
         }
 
         @Suppress("UNCHECKED_CAST")
-        internal fun parseReleaseMap(root: Map<String, Any?>): GitHubReleaseInfo? = runCatching {
+        internal fun parseReleaseMap(
+            root: Map<String, Any?>,
+            allowPrerelease: Boolean = true
+        ): GitHubReleaseInfo? = runCatching {
             if ((root["draft"] as? Boolean) == true) return@runCatching null
+            if (!allowPrerelease && (root["prerelease"] as? Boolean) == true) return@runCatching null
 
-            val tagName = (root["tag_name"] as? String)?.trim().orEmpty()
+            val rawTagName = (root["tag_name"] as? String)?.trim().orEmpty()
+            val rawReleaseName = (root["name"] as? String)?.trim().orEmpty()
+            val tagName = rawTagName.ifBlank { rawReleaseName }
             if (tagName.isBlank()) return@runCatching null
 
-            val releaseName = (root["name"] as? String)?.trim().takeUnless { it.isNullOrBlank() } ?: tagName
+            val releaseName = rawReleaseName.ifBlank { tagName }
             val releaseNotes = (root["body"] as? String)?.trim().orEmpty()
             val publishedAt = (root["published_at"] as? String)?.trim().orEmpty()
             val assets = root["assets"] as? List<Any?> ?: emptyList()
@@ -619,9 +768,23 @@ class GitHubUpdateManager {
 
             if (matchedUrl.isBlank()) return@runCatching null
 
-            val normalizedVersion = normalizeVersionTag(tagName).ifBlank { tagName }
+            val normalizedFromTag = normalizeVersionTag(tagName)
+            val normalizedFromName = normalizeVersionTag(releaseName)
+            val normalizedFromAsset = normalizeVersionTag(matchedName)
+            val normalizedVersion = when {
+                parseVersionComponents(normalizedFromTag) != null -> normalizedFromTag
+                parseVersionComponents(normalizedFromName) != null -> normalizedFromName
+                parseVersionComponents(normalizedFromAsset) != null -> normalizedFromAsset
+                else -> normalizedFromTag.ifBlank { tagName }
+            }
+            val effectiveTagName = if (parseVersionComponents(tagName) != null) {
+                tagName
+            } else {
+                "v$normalizedVersion"
+            }
+
             GitHubReleaseInfo(
-                tagName = tagName,
+                tagName = effectiveTagName,
                 versionName = normalizedVersion,
                 releaseName = releaseName,
                 releaseNotes = releaseNotes,
