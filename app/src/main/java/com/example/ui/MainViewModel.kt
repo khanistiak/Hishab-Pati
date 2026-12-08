@@ -682,6 +682,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _launchWhatsNewRelease = MutableStateFlow<ReleaseNoteEntry?>(null)
     val launchWhatsNewRelease: StateFlow<ReleaseNoteEntry?> = _launchWhatsNewRelease.asStateFlow()
     private val hasEvaluatedLaunchWhatsNew = AtomicBoolean(false)
+
+    private val _showHomeOnboardingTutorial = MutableStateFlow(
+        !UserSettingsPreferences.hasCompletedHomeOnboarding(application)
+    )
+    val showHomeOnboardingTutorial: StateFlow<Boolean> = _showHomeOnboardingTutorial.asStateFlow()
+
+    fun completeOrSkipHomeOnboarding() {
+        if (_showHomeOnboardingTutorial.value) {
+            _showHomeOnboardingTutorial.value = false
+        }
+        UserSettingsPreferences.setHomeOnboardingCompleted(getApplication(), true)
+    }
     @Volatile
     private var sessionDismissedUpdateVersion: String? = null
     private var lastObservedAuthUid: String? = currentUser.value?.uid
@@ -2343,6 +2355,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     performRecalculateDebt(resolvedDebtId)
                 }
             }
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
             clearTransactionDraft()
         }
     }
@@ -2352,10 +2365,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val existing = transactions.value.firstOrNull { it.id == id }
                 ?: repository.getTransactionById(id)
             repository.deleteTransaction(id)
-            val linkedDebtId = existing?.debtId
-            if (!linkedDebtId.isNullOrBlank()) {
+            val linkedDebtId = existing?.debtId?.takeIf { it.isNotBlank() }
+                ?: extractDebtIdFromNotes(existing?.notes)
+            if (!linkedDebtId.isNullOrBlank() && existing != null) {
                 syncDebtAfterTransactionDeleted(linkedDebtId, existing)
             }
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -2369,7 +2384,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?: repository.getTransactionById(id)
                 if (existing != null) {
                     repository.deleteTransaction(id)
-                    val linkedDebtId = existing.debtId
+                    val linkedDebtId = existing.debtId?.takeIf { it.isNotBlank() }
+                        ?: extractDebtIdFromNotes(existing.notes)
                     if (!linkedDebtId.isNullOrBlank()) {
                         syncDebtAfterTransactionDeleted(linkedDebtId, existing)
                     }
@@ -2727,7 +2743,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         voiceParsedResult.value = VoiceTransactionParser.parse(
             spokenText = spokenText,
             accounts = accounts.value,
-            categories = categories.value
+            categories = categories.value,
+            subcategories = subcategories.value
         )
     }
 
@@ -2749,10 +2766,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             subcategory = effectiveSubcategory,
             accountId = parsed.matchedAccountId ?: defaultAccId,
             toAccountId = parsed.matchedToAccountId,
+            timestamp = parsed.dateMillis ?: System.currentTimeMillis(),
             notes = parsed.rawText
         )
         voiceParsedResult.value = null
         isVoiceDialogVisible.value = false
+    }
+
+    fun openAddTransactionWithVoiceDraft(parsed: ParsedVoiceTransaction) {
+        val defaultAccId = UserSettingsPreferences.resolveDefaultWallet(
+            accounts.value,
+            extendedSettings.value.defaultWalletId
+        )?.id ?: accounts.value.firstOrNull()?.id ?: "acc_cash"
+        val fromId = parsed.matchedAccountId ?: defaultAccId
+        val toId = parsed.matchedToAccountId
+            ?: accounts.value.firstOrNull { it.id != fromId }?.id
+            ?: ""
+        val expr = if (parsed.amount > 0.0) {
+            if (parsed.amount % 1.0 == 0.0) parsed.amount.toLong().toString()
+            else String.format(java.util.Locale.US, "%.2f", parsed.amount)
+        } else {
+            ""
+        }
+        val effectiveCategory = parsed.categoryName.ifBlank {
+            categories.value.firstOrNull {
+                when (parsed.type) {
+                    TransactionType.INCOME -> it.isIncome && !it.isTransfer
+                    TransactionType.TRANSFER -> it.isTransfer
+                    else -> !it.isIncome && !it.isTransfer
+                }
+            }?.name ?: "Food & Dining"
+        }
+        val effectiveSub = if (extendedSettings.value.enableSubcategories) {
+            parsed.subcategoryName.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        clearTransactionDraft()
+        transactionToEdit.value = null
+        newTransactionInitialType.value = parsed.type
+        preselectedAccountIdForNewTx.value = fromId
+        updateTransactionDraft(
+            TransactionDraftState(
+                editingTransactionId = null,
+                selectedType = parsed.type,
+                expression = expr,
+                isCalculatorVisible = false,
+                title = parsed.description,
+                selectedCategoryName = effectiveCategory,
+                selectedSubcategoryName = effectiveSub,
+                selectedAccountId = fromId,
+                selectedToAccountId = toId,
+                userManuallyChangedWallet = parsed.hasConfidentAccount,
+                selectedDateTimestamp = parsed.dateMillis ?: System.currentTimeMillis(),
+                notes = if (parsed.rawText.isNotBlank()) "Voice: \"${parsed.rawText}\"" else ""
+            )
+        )
+        voiceParsedResult.value = null
+        isVoiceDialogVisible.value = false
+        openSubScreen(SubScreen.ADD_EDIT_TRANSACTION)
     }
 
     fun addCategory(
@@ -2952,26 +3024,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun buildDebtNotesWithTag(rawNotes: String?, debtId: String): String {
+        val clean = stripInternalDebtTags(rawNotes)
+        return buildString {
+            if (clean.isNotBlank()) append(clean).append(" ")
+            append("[Debt:$debtId]")
+        }.trim()
+    }
+
+    private suspend fun findAllTransactionsForDebt(debtId: String): List<TransactionEntity> {
+        val fromDao = repository.getTransactionsForDebt(debtId).filter { tx ->
+            tx.debtId == debtId ||
+                tx.id == "tx_debt_init_$debtId" ||
+                tx.id.startsWith("tx_debt_${debtId}_") ||
+                tx.id.startsWith("tx_repay_${debtId}_") ||
+                extractDebtIdFromNotes(tx.notes) == debtId
+        }
+        val fromState = transactions.value.filter { tx ->
+            tx.debtId == debtId ||
+                tx.id == "tx_debt_init_$debtId" ||
+                tx.id.startsWith("tx_debt_${debtId}_") ||
+                tx.id.startsWith("tx_repay_${debtId}_") ||
+                extractDebtIdFromNotes(tx.notes) == debtId
+        }
+        return (fromDao + fromState).distinctBy { it.id }
+    }
+
     suspend fun performRecalculateDebt(debtId: String): DebtEntity? {
         val debt = repository.getDebtById(debtId) ?: return null
-        val txs = repository.getTransactionsForDebt(debtId)
+        val txs = findAllTransactionsForDebt(debtId)
         if (txs.isEmpty()) return debt
         val isPayable = debt.type == DebtType.BORROWED
-        val hasInit = txs.any {
+        val initTx = txs.firstOrNull {
             it.subcategory.equals("Initial Debt", ignoreCase = true) ||
                 it.id == "tx_debt_init_${debt.id}"
-        }
-        if (!hasInit) return debt
+        } ?: return debt
         val additions = txs.filter { isDebtAdditionTransaction(it, isPayable) }.sumOf { it.amount }
         val payments = txs.filter { !isDebtAdditionTransaction(it, isPayable) }.sumOf { it.amount }
         val newPaid = payments.coerceAtMost(additions)
         val newRemaining = (additions - newPaid).coerceAtLeast(0.0)
         val newSettled = additions > 0.0 && newRemaining <= 0.001
+        val syncedBind = initTx.accountId.isNotBlank()
         val reconciled = debt.copy(
             totalAmount = additions,
             paidAmount = newPaid,
             amount = newRemaining,
-            isSettled = newSettled
+            isSettled = newSettled,
+            bindToWallet = if (syncedBind) true else debt.bindToWallet,
+            accountId = if (syncedBind) initTx.accountId else debt.accountId
         )
         if (reconciled != debt) {
             repository.updateDebt(reconciled)
@@ -3006,7 +3106,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun insertDebt(debt: DebtEntity) {
         viewModelScope.launch {
-            repository.insertDebt(normalizeDebtDueDates(debt))
+            val normalizedTotal = (if (debt.totalAmount > 0.0) debt.totalAmount else (debt.amount + debt.paidAmount))
+                .coerceAtLeast(0.0)
+            val normalizedPaid = debt.paidAmount.coerceIn(0.0, normalizedTotal)
+            val initialRemaining = (normalizedTotal - normalizedPaid).coerceAtLeast(0.0)
+            val hasValidAccount = debt.bindToWallet && debt.accountId.isNotBlank()
+            val normalizedDebt = normalizeDebtDueDates(
+                debt.copy(
+                    totalAmount = normalizedTotal,
+                    paidAmount = normalizedPaid,
+                    amount = initialRemaining,
+                    bindToWallet = hasValidAccount,
+                    accountId = if (hasValidAccount) debt.accountId else "",
+                    isSettled = normalizedTotal > 0.0 && initialRemaining <= 0.001
+                )
+            )
+            repository.insertDebt(normalizedDebt)
+            if (hasValidAccount && normalizedTotal > 0.0) {
+                val isPayable = normalizedDebt.type == DebtType.BORROWED
+                val initTx = TransactionEntity(
+                    id = "tx_debt_init_${normalizedDebt.id}",
+                    type = if (isPayable) TransactionType.BORROW else TransactionType.LEND,
+                    amount = normalizedTotal,
+                    title = if (isPayable) {
+                        "Borrowed from ${normalizedDebt.personName}"
+                    } else {
+                        "Lent to ${normalizedDebt.personName}"
+                    },
+                    category = if (isPayable) "Debt / Borrow" else "Debt / Lend",
+                    subcategory = "Initial Debt",
+                    accountId = normalizedDebt.accountId,
+                    timestamp = normalizedDebt.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    notes = buildDebtNotesWithTag(normalizedDebt.notes, normalizedDebt.id),
+                    payeeOrPayer = normalizedDebt.personName,
+                    debtId = normalizedDebt.id
+                )
+                repository.insertTransaction(initTx)
+                com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+            }
         }
     }
 
@@ -3016,12 +3153,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateDebt(debt: DebtEntity) {
         viewModelScope.launch {
-            val normalizedTotal = if (debt.totalAmount > 0.0) debt.totalAmount else (debt.amount + debt.paidAmount)
-            val newRemaining = (normalizedTotal - debt.paidAmount).coerceAtLeast(0.0)
+            val oldDebt = repository.getDebtById(debt.id)
+                ?: debts.value.firstOrNull { it.id == debt.id }
+            val txs = findAllTransactionsForDebt(debt.id)
+            val oldIsPayable = (oldDebt?.type ?: debt.type) == DebtType.BORROWED
+            val newIsPayable = debt.type == DebtType.BORROWED
+            val existingInitTx = txs.firstOrNull {
+                it.id == "tx_debt_init_${debt.id}" || it.subcategory.equals("Initial Debt", ignoreCase = true)
+            }
+            val otherAdditions = txs
+                .filter { it.id != existingInitTx?.id && isDebtAdditionTransaction(it, oldIsPayable) }
+                .sumOf { it.amount }
+            val totalPayments = txs
+                .filter { !isDebtAdditionTransaction(it, oldIsPayable) }
+                .sumOf { it.amount }
+
+            val normalizedTotal = (if (debt.totalAmount > 0.0) debt.totalAmount else (debt.amount + debt.paidAmount))
+                .coerceAtLeast(0.0)
+            val effectivePaid = if (existingInitTx != null) {
+                totalPayments.coerceAtMost(normalizedTotal)
+            } else {
+                debt.paidAmount.coerceIn(0.0, normalizedTotal)
+            }
+            val newRemaining = (normalizedTotal - effectivePaid).coerceAtLeast(0.0)
+            val hasValidAccount = debt.bindToWallet && debt.accountId.isNotBlank()
             val normalizedDebt = normalizeDebtDueDates(
                 debt.copy(
                     totalAmount = normalizedTotal,
+                    paidAmount = effectivePaid,
                     amount = newRemaining,
+                    bindToWallet = hasValidAccount,
+                    accountId = if (hasValidAccount) debt.accountId else "",
                     isSettled = normalizedTotal > 0.0 && newRemaining <= 0.001
                 )
             )
@@ -3029,12 +3191,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (selectedDebt.value?.id == normalizedDebt.id) {
                 selectedDebt.value = normalizedDebt
             }
+
+            val newInitAmount = (normalizedDebt.totalAmount - otherAdditions).coerceAtLeast(0.0)
+            val initTimestamp = normalizedDebt.createdAt.takeIf { it > 0L }
+                ?: existingInitTx?.timestamp
+                ?: System.currentTimeMillis()
+            val updatedInitTx = TransactionEntity(
+                id = existingInitTx?.id ?: "tx_debt_init_${normalizedDebt.id}",
+                type = if (newIsPayable) TransactionType.BORROW else TransactionType.LEND,
+                amount = newInitAmount,
+                title = if (newIsPayable) {
+                    "Borrowed from ${normalizedDebt.personName}"
+                } else {
+                    "Lent to ${normalizedDebt.personName}"
+                },
+                category = if (newIsPayable) "Debt / Borrow" else "Debt / Lend",
+                subcategory = "Initial Debt",
+                accountId = normalizedDebt.accountId,
+                timestamp = initTimestamp,
+                notes = buildDebtNotesWithTag(normalizedDebt.notes, normalizedDebt.id),
+                payeeOrPayer = normalizedDebt.personName,
+                debtId = normalizedDebt.id
+            )
+
+            when {
+                existingInitTx != null && hasValidAccount && newInitAmount > 0.0 -> {
+                    repository.updateTransaction(existingInitTx, updatedInitTx)
+                }
+                existingInitTx != null -> {
+                    repository.deleteTransaction(existingInitTx.id)
+                }
+                hasValidAccount && newInitAmount > 0.0 && oldDebt?.bindToWallet != true -> {
+                    repository.insertTransaction(updatedInitTx)
+                }
+            }
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
     fun deleteDebt(id: String) {
         viewModelScope.launch {
+            val linkedTxs = findAllTransactionsForDebt(id)
+            linkedTxs.forEach { tx ->
+                repository.deleteTransaction(tx.id)
+            }
             repository.deleteDebt(id)
+            if (selectedDebt.value?.id == id) {
+                selectedDebt.value = null
+            }
+            if (selectedDebtForTransaction.value?.id == id) {
+                selectedDebtForTransaction.value = null
+            }
+            if (debtToEdit.value?.id == id) {
+                debtToEdit.value = null
+            }
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -3044,6 +3255,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ?: debts.value.firstOrNull { it.id == debtId }
                 ?: return@launch
             val baseTotal = if (existing.totalAmount > 0.0) existing.totalAmount else (existing.amount + existing.paidAmount)
+            val remaining = (baseTotal - existing.paidAmount).coerceAtLeast(0.0)
             val updated = existing.copy(
                 amount = 0.0,
                 totalAmount = baseTotal,
@@ -3054,6 +3266,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (selectedDebt.value?.id == debtId) {
                 selectedDebt.value = updated
             }
+
+            if (remaining > 0.001 && existing.bindToWallet && existing.accountId.isNotBlank()) {
+                val isPayable = existing.type == DebtType.BORROWED
+                val settlementTx = TransactionEntity(
+                    id = "tx_repay_${existing.id}_${UUID.randomUUID().toString().take(8)}",
+                    type = if (isPayable) TransactionType.EXPENSE else TransactionType.INCOME,
+                    amount = remaining,
+                    title = "Final Settlement",
+                    category = if (isPayable) "Debt Repayment" else "Debt Collection",
+                    subcategory = "Final Settlement",
+                    accountId = existing.accountId,
+                    timestamp = System.currentTimeMillis(),
+                    notes = "[Debt:${existing.id}]",
+                    payeeOrPayer = existing.personName,
+                    debtId = existing.id
+                )
+                repository.insertTransaction(settlementTx)
+            }
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -3106,6 +3337,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 assignedBudgetIds = cleanAssignedBudgetIds
             )
             repository.insertTransaction(tx)
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -3169,6 +3401,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 debtId = existing.id
             )
             repository.insertTransaction(tx)
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -3217,6 +3450,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 debtId = existing.id
             )
             repository.insertTransaction(tx)
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
 
@@ -3226,8 +3460,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ?: return
         val isPayable = existing.type == DebtType.BORROWED
         val isAddition = isDebtAdditionTransaction(deletedTx, isPayable)
+        val isInitialTx = deletedTx.id == "tx_debt_init_$debtId" ||
+            deletedTx.subcategory.equals("Initial Debt", ignoreCase = true)
         val baseTotal = if (existing.totalAmount > 0.0) existing.totalAmount else (existing.amount + existing.paidAmount)
-        val updated = if (isAddition) {
+        val updatedBase = if (isAddition) {
             val newTotal = (baseTotal - deletedTx.amount).coerceAtLeast(0.0)
             val newPaid = existing.paidAmount.coerceAtMost(newTotal)
             val newRemaining = (newTotal - newPaid).coerceAtLeast(0.0)
@@ -3247,6 +3483,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isSettled = baseTotal > 0.0 && newRemaining <= 0.001
             )
         }
+        val updated = if (isInitialTx) {
+            updatedBase.copy(bindToWallet = false, accountId = "")
+        } else {
+            updatedBase
+        }
         repository.updateDebt(updated)
         if (selectedDebt.value?.id == debtId) {
             selectedDebt.value = updated
@@ -3264,11 +3505,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val isPayable = existing.type == DebtType.BORROWED
         val oldIsAddition = isDebtAdditionTransaction(oldTx, isPayable)
         val newIsAddition = isDebtAdditionTransaction(newTx, isPayable)
+        val isInitialTx = newTx.id == "tx_debt_init_$debtId" ||
+            newTx.subcategory.equals("Initial Debt", ignoreCase = true)
+        val accountChanged = isInitialTx && (
+            existing.accountId != newTx.accountId ||
+                existing.bindToWallet != newTx.accountId.isNotBlank()
+            )
         val delta = newTx.amount - oldTx.amount
-        if (delta == 0.0 && oldIsAddition == newIsAddition) return
+        if (delta == 0.0 && oldIsAddition == newIsAddition && !accountChanged) return
 
         val baseTotal = if (existing.totalAmount > 0.0) existing.totalAmount else (existing.amount + existing.paidAmount)
-        val updated = when {
+        val updatedAmounts = when {
+            delta == 0.0 && oldIsAddition == newIsAddition -> existing
             oldIsAddition && newIsAddition -> {
                 val newTotal = (baseTotal + delta).coerceAtLeast(0.0)
                 val newPaid = existing.paidAmount.coerceAtMost(newTotal)
@@ -3312,6 +3560,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     isSettled = newTotal > 0.0 && newRemaining <= 0.001
                 )
             }
+        }
+        val updated = if (isInitialTx) {
+            updatedAmounts.copy(
+                bindToWallet = newTx.accountId.isNotBlank(),
+                accountId = newTx.accountId
+            )
+        } else {
+            updatedAmounts
         }
         repository.updateDebt(updated)
         if (selectedDebt.value?.id == debtId) {
@@ -4037,50 +4293,83 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Checks SharedPreferences on app launch to detect if the app was updated to a new
-     * BuildConfig.VERSION_NAME.
-     * - Fresh install: records current version silently without showing a popup.
-     * - Same version: does nothing.
-     * - New version after update: resolves ONLY the current version's smart-filtered changes
-     *   (GitHub Releases when available, with local bundled fallback) and shows the one-time
-     *   Liquid Glass "What's New" launch dialog.
+     * Checks SharedPreferences on app launch to detect if the installed BuildConfig.VERSION_CODE
+     * / BuildConfig.VERSION_NAME has not yet been seen.
+     * - Immediately populates the bundled local entry for the current version so the popup appears
+     *   reliably once Home is ready without network delay or racing the onboarding overlay.
+     * - Refreshes GitHub release cache asynchronously in the background and upgrades the visible
+     *   entry if a richer remote release note for this exact version is returned while open.
      */
     fun checkWhatsNewOnLaunch() {
         if (!hasEvaluatedLaunchWhatsNew.compareAndSet(false, true)) return
         val appContext = getApplication<Application>()
         val currentVersion = BuildConfig.VERSION_NAME
+        val currentVersionCode = BuildConfig.VERSION_CODE
         val shouldShowPopup = UserSettingsPreferences.evaluateLaunchWhatsNewStatus(
             context = appContext,
-            currentVersion = currentVersion
+            currentVersion = currentVersion,
+            currentVersionCode = currentVersionCode
         )
         if (!shouldShowPopup) return
+
+        // Show local bundled notes for this version immediately (no network stall or onboarding race)
+        val localEntry = LocalBundledChangelog.findByVersion(currentVersion)
+            ?.copy(isLatest = true, isCurrentInstalled = true, source = ChangelogSource.LOCAL_FALLBACK)
+        val showedLocalImmediately = localEntry != null && localEntry.highlightsEn.isNotEmpty()
+        if (showedLocalImmediately) {
+            _launchWhatsNewRelease.value = localEntry
+        }
 
         viewModelScope.launch {
             try {
                 val (currentEntry, fullCache) = whatsNewRepository.loadCurrentVersionRelease(currentVersion)
                 if (fullCache != null) {
+                    val normalizedCurrent = GitHubUpdateManager.normalizeVersionTag(currentVersion)
+                        .ifBlank { currentVersion }
+                    val hasInstalled = fullCache.first.any { entry ->
+                        GitHubUpdateManager.normalizeVersionTag(entry.version)
+                            .equals(normalizedCurrent, ignoreCase = true)
+                    }
+                    val mergedReleases = if (!hasInstalled && localEntry != null) {
+                        listOf(localEntry) + fullCache.first.map { it.copy(isLatest = false) }
+                    } else {
+                        fullCache.first
+                    }
                     _whatsNewState.value = WhatsNewUiState(
-                        releases = fullCache.first,
+                        releases = mergedReleases,
                         source = fullCache.second,
                         isLoading = false,
                         hasLoadedRemote = true
                     )
                 }
                 if (currentEntry != null && currentEntry.highlightsEn.isNotEmpty()) {
-                    _launchWhatsNewRelease.value = currentEntry
-                } else {
-                    // No changes to display for this version; record as seen so we don't retry needlessly
-                    UserSettingsPreferences.setLastSeenWhatsNewVersion(appContext, currentVersion)
+                    // Only show/update if we didn't already dismiss the locally shown dialog
+                    if (!showedLocalImmediately || _launchWhatsNewRelease.value != null) {
+                        _launchWhatsNewRelease.value = currentEntry
+                    }
+                } else if (!showedLocalImmediately) {
+                    // Neither local nor remote has highlights for this version
+                    UserSettingsPreferences.setLastSeenWhatsNewVersion(
+                        appContext,
+                        currentVersion,
+                        currentVersionCode
+                    )
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
-                val fallbackEntry = LocalBundledChangelog.findByVersion(currentVersion)
-                    ?.copy(isLatest = true, isCurrentInstalled = true)
-                if (fallbackEntry != null && fallbackEntry.highlightsEn.isNotEmpty()) {
-                    _launchWhatsNewRelease.value = fallbackEntry
-                } else {
-                    UserSettingsPreferences.setLastSeenWhatsNewVersion(appContext, currentVersion)
+                if (!showedLocalImmediately) {
+                    val fallbackEntry = LocalBundledChangelog.findByVersion(currentVersion)
+                        ?.copy(isLatest = true, isCurrentInstalled = true)
+                    if (fallbackEntry != null && fallbackEntry.highlightsEn.isNotEmpty()) {
+                        _launchWhatsNewRelease.value = fallbackEntry
+                    } else {
+                        UserSettingsPreferences.setLastSeenWhatsNewVersion(
+                            appContext,
+                            currentVersion,
+                            currentVersionCode
+                        )
+                    }
                 }
             }
         }
@@ -4088,7 +4377,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissLaunchWhatsNewDialog() {
         val appContext = getApplication<Application>()
-        UserSettingsPreferences.setLastSeenWhatsNewVersion(appContext, BuildConfig.VERSION_NAME)
+        UserSettingsPreferences.setLastSeenWhatsNewVersion(
+            appContext,
+            BuildConfig.VERSION_NAME,
+            BuildConfig.VERSION_CODE
+        )
         _launchWhatsNewRelease.value = null
     }
 

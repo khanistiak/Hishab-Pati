@@ -101,6 +101,14 @@ import com.example.ui.screens.insights.ExportScope
 import com.example.ui.screens.insights.InsightsDateRange
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.semanticExpenseButtonGradient
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticExpenseEndColor
+import com.example.ui.theme.semanticIncomeButtonGradient
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.theme.semanticIncomeEndColor
+import com.example.ui.theme.semanticTransferColor
+import com.example.ui.theme.semanticTransferEndColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -877,21 +885,24 @@ fun FilteredReportsScreen(
 
                     // Transaction Type Pill (toggles quick 4-type selector row)
                     item {
+                        val expColor = semanticExpenseColor(isDark)
+                        val incColor = semanticIncomeColor(isDark)
+                        val trfColor = semanticTransferColor(isDark)
                         val (typeLabel, typeBg, typeFg) = when (filterType) {
                             ActivityFilterType.EXPENSES -> Triple(
                                 if (isBn) "খরচ" else "Expense",
-                                ExpenseRed.copy(alpha = 0.16f),
-                                ExpenseRed
+                                expColor.copy(alpha = if (isDark) 0.22f else 0.14f),
+                                expColor
                             )
                             ActivityFilterType.INCOME -> Triple(
                                 if (isBn) "আয়" else "Income",
-                                IncomeGreen.copy(alpha = 0.16f),
-                                IncomeGreen
+                                incColor.copy(alpha = if (isDark) 0.22f else 0.14f),
+                                incColor
                             )
                             ActivityFilterType.TRANSFERS -> Triple(
                                 if (isBn) "ট্রান্সফার" else "Transfer",
-                                ReportTransferBlue.copy(alpha = 0.16f),
-                                ReportTransferBlue
+                                trfColor.copy(alpha = if (isDark) 0.22f else 0.14f),
+                                trfColor
                             )
                             ActivityFilterType.ALL -> Triple(
                                 if (isBn) "সকল" else "All",
@@ -1086,7 +1097,16 @@ fun FilteredReportsScreen(
                                     .clip(RoundedCornerShape(17.dp))
                                     .background(
                                         brush = if (selected) {
-                                            Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
+                                            when (typeVal) {
+                                                ActivityFilterType.EXPENSES -> semanticExpenseButtonGradient(isDark)
+                                                ActivityFilterType.INCOME -> semanticIncomeButtonGradient(isDark)
+                                                ActivityFilterType.TRANSFERS -> Brush.linearGradient(
+                                                    listOf(semanticTransferColor(isDark), semanticTransferEndColor(isDark))
+                                                )
+                                                ActivityFilterType.ALL -> Brush.linearGradient(
+                                                    listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+                                                )
+                                            }
                                         } else {
                                             val bg = if (isDark) Color(0xFF1E293B) else Color.White
                                             Brush.linearGradient(listOf(bg, bg))
@@ -1476,15 +1496,15 @@ private fun InteractiveDailyBarChartCard(
     val themePrimary = MaterialTheme.colorScheme.primary
     val themeSecondary = MaterialTheme.colorScheme.secondary
     val activeAccent = when (filterType) {
-        ActivityFilterType.EXPENSES -> themePrimary
-        ActivityFilterType.INCOME -> IncomeGreen
-        ActivityFilterType.TRANSFERS -> ReportTransferBlue
+        ActivityFilterType.EXPENSES -> semanticExpenseColor(isDark)
+        ActivityFilterType.INCOME -> semanticIncomeColor(isDark)
+        ActivityFilterType.TRANSFERS -> semanticTransferColor(isDark)
         ActivityFilterType.ALL -> themePrimary
     }
     val activeAccentEnd = when (filterType) {
-        ActivityFilterType.EXPENSES -> themeSecondary
-        ActivityFilterType.INCOME -> Color(0xFF059669)
-        ActivityFilterType.TRANSFERS -> themePrimary
+        ActivityFilterType.EXPENSES -> semanticExpenseEndColor(isDark)
+        ActivityFilterType.INCOME -> semanticIncomeEndColor(isDark)
+        ActivityFilterType.TRANSFERS -> semanticTransferEndColor(isDark)
         ActivityFilterType.ALL -> themeSecondary
     }
 

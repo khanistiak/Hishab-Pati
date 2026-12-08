@@ -62,6 +62,8 @@ import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.TranslucentCard
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -280,13 +282,13 @@ fun AccountMonthlyFlowSparklineCard(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val cardBg = if (isDark) Color(0xFF192234) else Color.White
-    val emerald = if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-    val coral = if (isDark) Color(0xFFFB7185) else Color(0xFFDC2626)
+    val emerald = semanticIncomeColor(isDark)
+    val coral = semanticExpenseColor(isDark)
     val mutedText = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
 
     val netPrefix = if (stats.last90DaysNet >= 0.0) "+" else "-"
     val netColor = if (stats.last90DaysNet > 0.0) emerald else if (stats.last90DaysNet < 0.0) coral else MaterialTheme.colorScheme.onSurface
-    val lineColor = if (stats.last90DaysNet >= 0.0) emerald else accentColor
+    val lineColor = if (stats.last90DaysNet >= 0.0) emerald else coral
 
     TranslucentCard(
         modifier = modifier

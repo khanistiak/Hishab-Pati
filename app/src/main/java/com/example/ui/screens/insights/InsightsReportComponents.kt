@@ -105,6 +105,13 @@ import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.getIconForName
 import com.example.ui.components.rememberReducedMotionEnabled
+import com.example.ui.theme.semanticExpenseButtonGradient
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticExpenseEndColor
+import com.example.ui.theme.semanticExpenseHorizontalGradient
+import com.example.ui.theme.semanticIncomeButtonGradient
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.theme.semanticIncomeEndColor
 import com.example.ui.util.CurrencyFormatter
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -117,9 +124,6 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 import androidx.compose.ui.graphics.lerp
-
-private val CashFlowIncomeEmerald = Color(0xFF10B981)
-private val CashFlowExpenseRose = Color(0xFFF43F5E)
 
 @Composable
 private fun rememberInsightsThemeGradient(): Brush {
@@ -389,6 +393,8 @@ fun FinancialOverviewCard(
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isBn = language == AppLanguage.BANGLA
+    val incomeColor = semanticIncomeColor(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
     val hairlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.42f)
 
     // Summary comparison badge prioritizing net cash flow delta (fallback to expense delta)
@@ -425,7 +431,7 @@ fun FinancialOverviewCard(
 
                 if (headlineDelta != null) {
                     val (pctVal, isFavorable) = headlineDelta
-                    val badgeColor = if (isFavorable) CashFlowIncomeEmerald else CashFlowExpenseRose
+                    val badgeColor = if (isFavorable) incomeColor else expenseColor
                     val sign = if (pctVal > 0) "+" else if (pctVal < 0) "-" else ""
                     val roundedPct = abs(pctVal).roundToInt()
                     val localizedPct = if (isBn) {
@@ -466,7 +472,7 @@ fun FinancialOverviewCard(
                 OverviewMetricColumn(
                     title = if (isBn) "মোট আয়" else "Income",
                     amount = comparison.currentIncome,
-                    color = CashFlowIncomeEmerald,
+                    color = incomeColor,
                     icon = Icons.Default.TrendingUp,
                     changePct = if (comparison.previousIncome > 0) comparison.incomeChangePct else null,
                     isExpenseMetric = false,
@@ -486,7 +492,7 @@ fun FinancialOverviewCard(
                 OverviewMetricColumn(
                     title = if (isBn) "মোট ব্যয়" else "Expenses",
                     amount = comparison.currentExpense,
-                    color = CashFlowExpenseRose,
+                    color = expenseColor,
                     icon = Icons.Default.TrendingDown,
                     changePct = if (comparison.previousExpense > 0) comparison.expenseChangePct else null,
                     isExpenseMetric = true,
@@ -503,7 +509,7 @@ fun FinancialOverviewCard(
                         .background(hairlineColor)
                 )
 
-                val netColor = if (comparison.currentNet >= 0) CashFlowIncomeEmerald else CashFlowExpenseRose
+                val netColor = if (comparison.currentNet >= 0) incomeColor else expenseColor
                 OverviewMetricColumn(
                     title = if (isBn) "নিট ফ্লো" else "Net Flow",
                     amount = comparison.currentNet,
@@ -589,8 +595,9 @@ private fun OverviewMetricColumn(
         Spacer(modifier = Modifier.height(3.dp))
 
         if (changePct != null) {
+            val isDarkMetric = MaterialTheme.colorScheme.background.luminance() < 0.5f
             val isFavorable = if (isExpenseMetric) changePct <= 0 else changePct >= 0
-            val deltaColor = if (isFavorable) CashFlowIncomeEmerald else CashFlowExpenseRose
+            val deltaColor = if (isFavorable) semanticIncomeColor(isDarkMetric) else semanticExpenseColor(isDarkMetric)
             val signStr = if (changePct > 0) "+" else if (changePct < 0) "-" else ""
             val rounded = abs(changePct).roundToInt()
             val numStr = if (isBn) CurrencyFormatter.convertToBanglaDigits(rounded.toString()) else rounded.toString()
@@ -712,19 +719,18 @@ fun BudgetStatusCard(
 
     val isBn = language == AppLanguage.BANGLA
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val themePrimary = MaterialTheme.colorScheme.primary
-    val themeGradient = rememberInsightsThemeGradient()
-    val themeAccentTint = rememberInsightsAccentTint(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
+    val incomeColor = semanticIncomeColor(isDark)
 
     val progressColor = when {
-        isOverBudget -> CashFlowExpenseRose
+        isOverBudget -> expenseColor
         percentageUsed > 80f -> Color(0xFFF59E0B)
-        else -> themePrimary
+        else -> expenseColor
     }
     val progressBrush = when {
-        isOverBudget -> Brush.horizontalGradient(listOf(CashFlowExpenseRose, Color(0xFFFB7185)))
+        isOverBudget -> semanticExpenseHorizontalGradient(isDark)
         percentageUsed > 80f -> Brush.horizontalGradient(listOf(Color(0xFFF59E0B), Color(0xFFFBBF24)))
-        else -> themeGradient
+        else -> semanticExpenseHorizontalGradient(isDark)
     }
 
     val pctStr = if (isBn) {
@@ -787,7 +793,7 @@ fun BudgetStatusCard(
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark && !isOverBudget && percentageUsed <= 80f) themeAccentTint else progressColor,
+                            color = progressColor,
                             fontSize = 11.sp,
                             fontFeatureSettings = "tnum"
                         ),
@@ -832,7 +838,7 @@ fun BudgetStatusCard(
                         text = CurrencyFormatter.format(amountSpent, currencySymbol, language = language),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isDark && !isOverBudget && percentageUsed <= 80f) themeAccentTint else progressColor,
+                            color = expenseColor,
                             fontFeatureSettings = "tnum"
                         )
                     )
@@ -850,7 +856,7 @@ fun BudgetStatusCard(
                         text = CurrencyFormatter.format(remaining, currencySymbol, language = language),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isOverBudget) CashFlowExpenseRose else CashFlowIncomeEmerald,
+                            color = if (isOverBudget) expenseColor else incomeColor,
                             fontFeatureSettings = "tnum"
                         )
                     )
@@ -913,9 +919,9 @@ fun SpendingTrendCard(
     val isBn = language == AppLanguage.BANGLA
     val maxAmount = points.maxOfOrNull { it.amount }?.coerceAtLeast(1.0) ?: 1.0
     val themePrimary = MaterialTheme.colorScheme.primary
-    val themeSecondary = MaterialTheme.colorScheme.secondary
-    val themeGradient = rememberInsightsThemeGradient()
-    val accentTint = rememberInsightsAccentTint(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
+    val expenseEndColor = semanticExpenseEndColor(isDark)
+    val expensePillBrush = semanticExpenseButtonGradient(isDark)
 
     TranslucentCard(
         modifier = modifier
@@ -957,7 +963,7 @@ fun SpendingTrendCard(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(themeGradient, CircleShape)
+                            .background(expensePillBrush, CircleShape)
                             .padding(horizontal = 11.dp, vertical = 5.dp)
                             .testTag("spending_trend_tooltip")
                     ) {
@@ -976,12 +982,12 @@ fun SpendingTrendCard(
                 } else {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = themePrimary.copy(alpha = 0.14f)
+                        color = expenseColor.copy(alpha = 0.14f)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ShowChart,
                             contentDescription = null,
-                            tint = accentTint,
+                            tint = expenseColor,
                             modifier = Modifier
                                 .padding(6.dp)
                                 .size(18.dp)
@@ -1063,7 +1069,7 @@ fun SpendingTrendCard(
                         } else "—",
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            color = CashFlowExpenseRose,
+                            color = expenseColor,
                             fontFeatureSettings = "tnum"
                         ),
                         maxLines = 1,
@@ -1156,13 +1162,13 @@ fun SpendingTrendCard(
                             }
                         }
 
-                        // Soft vertical dynamic theme area fill
+                        // Soft vertical semantic expense area fill
                         drawPath(
                             path = fillPath,
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    themePrimary.copy(alpha = if (isDark) 0.30f else 0.24f),
-                                    themeSecondary.copy(alpha = if (isDark) 0.10f else 0.07f),
+                                    expenseColor.copy(alpha = if (isDark) 0.30f else 0.24f),
+                                    expenseEndColor.copy(alpha = if (isDark) 0.10f else 0.07f),
                                     Color.Transparent
                                 ),
                                 startY = topPad,
@@ -1170,11 +1176,11 @@ fun SpendingTrendCard(
                             )
                         )
 
-                        // Smooth 2.5.dp dynamic theme gradient curve
+                        // Smooth 2.5.dp semantic Expense Red gradient curve
                         drawPath(
                             path = path,
                             brush = Brush.horizontalGradient(
-                                colors = listOf(themePrimary, themeSecondary)
+                                colors = listOf(expenseColor, expenseEndColor)
                             ),
                             style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                         )
@@ -1189,8 +1195,8 @@ fun SpendingTrendCard(
                                 drawLine(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
-                                            themeSecondary.copy(alpha = 0.55f),
-                                            themePrimary.copy(alpha = 0.12f)
+                                            expenseEndColor.copy(alpha = 0.55f),
+                                            expenseColor.copy(alpha = 0.12f)
                                         ),
                                         startY = ptY,
                                         endY = availableH
@@ -1201,7 +1207,7 @@ fun SpendingTrendCard(
                                 )
 
                                 drawCircle(
-                                    color = themeSecondary.copy(alpha = 0.26f),
+                                    color = expenseEndColor.copy(alpha = 0.26f),
                                     radius = 8.5.dp.toPx(),
                                     center = Offset(ptX, ptY)
                                 )
@@ -1211,7 +1217,7 @@ fun SpendingTrendCard(
                                     center = Offset(ptX, ptY)
                                 )
                                 drawCircle(
-                                    color = themePrimary,
+                                    color = expenseColor,
                                     radius = 3.2.dp.toPx(),
                                     center = Offset(ptX, ptY)
                                 )
@@ -1440,6 +1446,10 @@ fun CategorySpendingCard(
                     )
                 )
         ) {
+            val expenseColor = semanticExpenseColor(isDark)
+            val incomeColor = semanticIncomeColor(isDark)
+            val modeColor = if (activeType == TransactionType.EXPENSE) expenseColor else incomeColor
+
             // Card Header + Category Count Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1467,9 +1477,6 @@ fun CategorySpendingCard(
                     )
                 }
 
-                val themePrimary = MaterialTheme.colorScheme.primary
-                val themeAccentTint = rememberInsightsAccentTint(isDark)
-
                 val countLabel = if (isBn) {
                     "${CurrencyFormatter.convertToBanglaDigits(categoryItems.size.toString())}টি খাত"
                 } else {
@@ -1477,13 +1484,13 @@ fun CategorySpendingCard(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = themePrimary.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    color = modeColor.copy(alpha = if (isDark) 0.18f else 0.10f)
                 ) {
                     Text(
                         text = countLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            color = themeAccentTint,
+                            color = modeColor,
                             fontSize = 11.sp
                         ),
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
@@ -1492,8 +1499,6 @@ fun CategorySpendingCard(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-
-            val themeGradient = rememberInsightsThemeGradient()
 
             // Top ↓ Expense / ↑ Income Segmented Pill Toggle
             val toggleTrackBg = if (isDark) Color(0xFF0F172A).copy(alpha = 0.72f) else Color(0xFFF1F5F9)
@@ -1516,7 +1521,7 @@ fun CategorySpendingCard(
                         .clip(RoundedCornerShape(11.dp))
                         .background(
                             brush = if (isExpenseSelected) {
-                                themeGradient
+                                semanticExpenseButtonGradient(isDark)
                             } else {
                                 Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
                             }
@@ -1537,7 +1542,7 @@ fun CategorySpendingCard(
                         Icon(
                             imageVector = Icons.Default.ArrowDownward,
                             contentDescription = null,
-                            tint = if (isExpenseSelected) Color.White else CashFlowExpenseRose,
+                            tint = if (isExpenseSelected) Color.White else expenseColor,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
@@ -1558,7 +1563,7 @@ fun CategorySpendingCard(
                         .clip(RoundedCornerShape(11.dp))
                         .background(
                             brush = if (isIncomeSelected) {
-                                Brush.linearGradient(listOf(CashFlowIncomeEmerald, Color(0xFF059669)))
+                                semanticIncomeButtonGradient(isDark)
                             } else {
                                 Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
                             }
@@ -1579,7 +1584,7 @@ fun CategorySpendingCard(
                         Icon(
                             imageVector = Icons.Default.ArrowUpward,
                             contentDescription = null,
-                            tint = if (isIncomeSelected) Color.White else CashFlowIncomeEmerald,
+                            tint = if (isIncomeSelected) Color.White else incomeColor,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
@@ -1808,7 +1813,7 @@ fun CategorySpendingCard(
                                 .border(
                                     width = 1.dp,
                                     color = if (selItem != null) selItem.color.copy(alpha = 0.45f)
-                                    else if (isDark) Color.White.copy(alpha = 0.12f) else Color(0xFFE2E8F0),
+                                    else modeColor.copy(alpha = if (isDark) 0.24f else 0.18f),
                                     shape = CircleShape
                                 )
                                 .padding(horizontal = 8.dp),
@@ -1821,7 +1826,7 @@ fun CategorySpendingCard(
                                         fontSize = if (selItem != null) 9.5.sp else 9.sp,
                                         letterSpacing = if (isBn || selItem != null) 0.sp else 0.55.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = selItem?.color ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f)
+                                        color = selItem?.color ?: modeColor.copy(alpha = if (isDark) 0.88f else 0.82f)
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -2175,7 +2180,7 @@ fun CategorySpendingCard(
                                                 brush = Brush.linearGradient(
                                                     colors = listOf(
                                                         item.color.copy(alpha = if (isDark) 0.24f else 0.14f),
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.11f)
+                                                        modeColor.copy(alpha = if (isDark) 0.20f else 0.11f)
                                                     )
                                                 )
                                             )
@@ -2264,6 +2269,8 @@ fun SpendingHighlightsCard(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isBn = language == AppLanguage.BANGLA
     val accentColor = rememberInsightsAccentTint(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
+    val incomeColor = semanticIncomeColor(isDark)
 
     var expandedType by remember(dateRange, period) { mutableStateOf<HighlightDetailType?>(null) }
 
@@ -2277,7 +2284,7 @@ fun SpendingHighlightsCard(
         InsightsCalculator.calculateSpendingTrend(transactions, period, dateRange)
     }
 
-    val highlights = remember(comparison, catExpenses, trend, categories, accentColor, language, currencySymbol) {
+    val highlights = remember(comparison, catExpenses, trend, categories, expenseColor, incomeColor, language, currencySymbol) {
         val list = mutableListOf<HighlightItem>()
 
         // 1. Highest-spending category
@@ -2346,7 +2353,7 @@ fun SpendingHighlightsCard(
                 HighlightItem(
                     type = HighlightDetailType.PERIOD_COMPARISON,
                     icon = if (isDecrease) Icons.Default.TrendingDown else Icons.Default.TrendingUp,
-                    color = if (isDecrease) CashFlowIncomeEmerald else CashFlowExpenseRose,
+                    color = if (isDecrease) incomeColor else expenseColor,
                     title = if (language == AppLanguage.BANGLA) "পূর্ববর্তী সময়ের তুলনা" else "Period Comparison",
                     description = desc
                 )
@@ -2360,7 +2367,7 @@ fun SpendingHighlightsCard(
                 HighlightItem(
                     type = HighlightDetailType.PEAK_DAY,
                     icon = Icons.Default.ShowChart,
-                    color = accentColor,
+                    color = expenseColor,
                     title = if (language == AppLanguage.BANGLA) "সর্বোচ্চ খরচের দিন" else "Peak Spending Day",
                     description = if (language == AppLanguage.BANGLA) {
                         "${trend.highestDayLabel}-এ সর্বোচ্চ খরচ হয়েছে (${CurrencyFormatter.format(trend.highestDayAmount, currencySymbol, language = language)})"
@@ -2722,7 +2729,7 @@ fun SpendingHighlightsCard(
 
                                     HighlightDetailType.PERIOD_COMPARISON -> {
                                         val isDec = comparison.expenseDiff <= 0
-                                        val diffColor = if (isDec) CashFlowIncomeEmerald else CashFlowExpenseRose
+                                        val diffColor = if (isDec) incomeColor else expenseColor
                                         val pctAbs = abs(comparison.expenseChangePct).roundToInt()
                                         val pctDisp = if (isBn) {
                                             "${CurrencyFormatter.convertToBanglaDigits(pctAbs.toString())}%"
@@ -2946,7 +2953,7 @@ fun SpendingHighlightsCard(
                                                     text = CurrencyFormatter.format(tx.amount, currencySymbol, language = language),
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         fontWeight = FontWeight.Bold,
-                                                        color = CashFlowExpenseRose,
+                                                        color = expenseColor,
                                                         fontFeatureSettings = "tnum",
                                                         fontSize = 12.sp
                                                     )
@@ -3282,7 +3289,11 @@ fun CashFlowCard(
     )
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val netColor = if (net >= 0) CashFlowIncomeEmerald else CashFlowExpenseRose
+    val incomeColor = semanticIncomeColor(isDark)
+    val incomeEndColor = semanticIncomeEndColor(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
+    val expenseEndColor = semanticExpenseEndColor(isDark)
+    val netColor = if (net >= 0) incomeColor else expenseColor
     val themeAccentTint = rememberInsightsAccentTint(isDark)
 
     var fallbackReportSheetMode by remember(dateRange) { mutableStateOf<CashFlowDetailMode?>(null) }
@@ -3609,7 +3620,7 @@ fun CashFlowCard(
                 val isIncomeExpanded = expandedMode == CashFlowDetailMode.INCOME
                 val incomeRowBg by animateColorAsState(
                     targetValue = if (isIncomeExpanded) {
-                        CashFlowIncomeEmerald.copy(alpha = if (isDark) 0.16f else 0.10f)
+                        incomeColor.copy(alpha = if (isDark) 0.16f else 0.10f)
                     } else {
                         rowBg
                     },
@@ -3618,7 +3629,7 @@ fun CashFlowCard(
                 )
                 val incomeRowBorder by animateColorAsState(
                     targetValue = if (isIncomeExpanded) {
-                        CashFlowIncomeEmerald.copy(alpha = 0.45f)
+                        incomeColor.copy(alpha = 0.45f)
                     } else {
                         rowBorder
                     },
@@ -3666,7 +3677,7 @@ fun CashFlowCard(
                                         modifier = Modifier
                                             .size(9.dp)
                                             .clip(CircleShape)
-                                            .background(CashFlowIncomeEmerald)
+                                            .background(incomeColor)
                                     )
                                     Text(
                                         text = if (isBn) "মোট আয়" else "Income",
@@ -3697,7 +3708,7 @@ fun CashFlowCard(
                                         text = CurrencyFormatter.format(income, currencySymbol, language = language),
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = CashFlowIncomeEmerald,
+                                            color = incomeColor,
                                             fontFeatureSettings = "tnum"
                                         )
                                     )
@@ -3708,7 +3719,7 @@ fun CashFlowCard(
                                             Icons.AutoMirrored.Filled.KeyboardArrowRight
                                         },
                                         contentDescription = if (isBn) "আয়ের বিবরণ" else "Income details",
-                                        tint = CashFlowIncomeEmerald.copy(alpha = if (isIncomeExpanded) 0.95f else 0.75f),
+                                        tint = incomeColor.copy(alpha = if (isIncomeExpanded) 0.95f else 0.75f),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -3728,7 +3739,7 @@ fun CashFlowCard(
                                         .clip(RoundedCornerShape(4.5.dp))
                                         .background(
                                             Brush.horizontalGradient(
-                                                listOf(CashFlowIncomeEmerald, Color(0xFF34D399))
+                                                listOf(incomeColor, incomeEndColor)
                                             )
                                         )
                                 )
@@ -3767,7 +3778,7 @@ fun CashFlowCard(
                                 .background(panelBg)
                                 .border(
                                     width = 1.dp,
-                                    color = CashFlowIncomeEmerald.copy(alpha = if (isDark) 0.35f else 0.25f),
+                                    color = incomeColor.copy(alpha = if (isDark) 0.35f else 0.25f),
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 .padding(12.dp)
@@ -3783,7 +3794,7 @@ fun CashFlowCard(
                                     text = if (isBn) "আয়ের বিস্তারিত বিশ্লেষণ" else "Income Breakdown",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = CashFlowIncomeEmerald,
+                                        color = incomeColor,
                                         fontSize = 12.sp
                                     )
                                 )
@@ -3805,7 +3816,7 @@ fun CashFlowCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(CashFlowIncomeEmerald.copy(alpha = if (isDark) 0.14f else 0.09f))
+                                        .background(incomeColor.copy(alpha = if (isDark) 0.14f else 0.09f))
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     Text(
@@ -3820,7 +3831,7 @@ fun CashFlowCard(
                                         text = CurrencyFormatter.format(income, currencySymbol, language = language),
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = CashFlowIncomeEmerald,
+                                            color = incomeColor,
                                             fontFeatureSettings = "tnum",
                                             fontSize = 12.5.sp
                                         ),
@@ -3842,7 +3853,7 @@ fun CashFlowCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(themeAccentTint.copy(alpha = if (isDark) 0.14f else 0.09f))
+                                        .background(incomeColor.copy(alpha = if (isDark) 0.14f else 0.09f))
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     Text(
@@ -3910,7 +3921,7 @@ fun CashFlowCard(
                                                         modifier = Modifier
                                                             .size(7.dp)
                                                             .clip(CircleShape)
-                                                            .background(CashFlowIncomeEmerald)
+                                                            .background(incomeColor)
                                                     )
                                                     Spacer(modifier = Modifier.width(7.dp))
                                                     Text(
@@ -3937,7 +3948,7 @@ fun CashFlowCard(
                                                     text = CurrencyFormatter.format(slice.amount, currencySymbol, language = language),
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         fontWeight = FontWeight.Bold,
-                                                        color = CashFlowIncomeEmerald,
+                                                        color = incomeColor,
                                                         fontFeatureSettings = "tnum",
                                                         fontSize = 12.sp
                                                     )
@@ -3958,7 +3969,7 @@ fun CashFlowCard(
                                                         .fillMaxWidth((slice.percentageOfType / 100f).coerceIn(0.03f, 1f))
                                                         .height(4.dp)
                                                         .clip(RoundedCornerShape(2.dp))
-                                                        .background(CashFlowIncomeEmerald)
+                                                        .background(incomeColor)
                                                 )
                                             }
                                         }
@@ -3980,10 +3991,10 @@ fun CashFlowCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(50))
-                                    .background(CashFlowIncomeEmerald.copy(alpha = if (isDark) 0.20f else 0.12f))
+                                    .background(incomeColor.copy(alpha = if (isDark) 0.20f else 0.12f))
                                     .border(
                                         width = 1.dp,
-                                        color = CashFlowIncomeEmerald.copy(alpha = 0.35f),
+                                        color = incomeColor.copy(alpha = 0.35f),
                                         shape = RoundedCornerShape(50)
                                     )
                                     .clickable(
@@ -4004,7 +4015,7 @@ fun CashFlowCard(
                                         text = incomeReportLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = CashFlowIncomeEmerald,
+                                            color = incomeColor,
                                             fontSize = 11.5.sp
                                         ),
                                         maxLines = 1,
@@ -4013,7 +4024,7 @@ fun CashFlowCard(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                         contentDescription = incomeReportLabel,
-                                        tint = CashFlowIncomeEmerald,
+                                        tint = incomeColor,
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }
@@ -4023,12 +4034,12 @@ fun CashFlowCard(
                 }
 
                 // =========================================================================
-                // 2. Clickable Expense Row (#F43F5E) + Dedicated Expense Details Panel
+                // 2. Clickable Expense Row (#EF4444 / #DC2626) + Dedicated Expense Details Panel
                 // =========================================================================
                 val isExpenseExpanded = expandedMode == CashFlowDetailMode.EXPENSES
                 val expenseRowBg by animateColorAsState(
                     targetValue = if (isExpenseExpanded) {
-                        CashFlowExpenseRose.copy(alpha = if (isDark) 0.16f else 0.10f)
+                        expenseColor.copy(alpha = if (isDark) 0.16f else 0.10f)
                     } else {
                         rowBg
                     },
@@ -4037,7 +4048,7 @@ fun CashFlowCard(
                 )
                 val expenseRowBorder by animateColorAsState(
                     targetValue = if (isExpenseExpanded) {
-                        CashFlowExpenseRose.copy(alpha = 0.45f)
+                        expenseColor.copy(alpha = 0.45f)
                     } else {
                         rowBorder
                     },
@@ -4085,7 +4096,7 @@ fun CashFlowCard(
                                         modifier = Modifier
                                             .size(9.dp)
                                             .clip(CircleShape)
-                                            .background(CashFlowExpenseRose)
+                                            .background(expenseColor)
                                     )
                                     Text(
                                         text = if (isBn) "মোট ব্যয়" else "Expenses",
@@ -4116,7 +4127,7 @@ fun CashFlowCard(
                                         text = CurrencyFormatter.format(expense, currencySymbol, language = language),
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = CashFlowExpenseRose,
+                                            color = expenseColor,
                                             fontFeatureSettings = "tnum"
                                         )
                                     )
@@ -4127,7 +4138,7 @@ fun CashFlowCard(
                                             Icons.AutoMirrored.Filled.KeyboardArrowRight
                                         },
                                         contentDescription = if (isBn) "ব্যয়ের বিবরণ" else "Expense details",
-                                        tint = CashFlowExpenseRose.copy(alpha = if (isExpenseExpanded) 0.95f else 0.75f),
+                                        tint = expenseColor.copy(alpha = if (isExpenseExpanded) 0.95f else 0.75f),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -4147,7 +4158,7 @@ fun CashFlowCard(
                                         .clip(RoundedCornerShape(4.5.dp))
                                         .background(
                                             Brush.horizontalGradient(
-                                                listOf(CashFlowExpenseRose, Color(0xFFFB7185))
+                                                listOf(expenseColor, expenseEndColor)
                                             )
                                         )
                                 )
@@ -4191,7 +4202,7 @@ fun CashFlowCard(
                                 .background(panelBg)
                                 .border(
                                     width = 1.dp,
-                                    color = CashFlowExpenseRose.copy(alpha = if (isDark) 0.35f else 0.25f),
+                                    color = expenseColor.copy(alpha = if (isDark) 0.35f else 0.25f),
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 .padding(12.dp)
@@ -4207,7 +4218,7 @@ fun CashFlowCard(
                                     text = if (isBn) "ব্যয়ের বিস্তারিত বিশ্লেষণ" else "Expense Breakdown",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = CashFlowExpenseRose,
+                                        color = expenseColor,
                                         fontSize = 12.sp
                                     )
                                 )
@@ -4229,7 +4240,7 @@ fun CashFlowCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(CashFlowExpenseRose.copy(alpha = if (isDark) 0.14f else 0.09f))
+                                        .background(expenseColor.copy(alpha = if (isDark) 0.14f else 0.09f))
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     Text(
@@ -4244,7 +4255,7 @@ fun CashFlowCard(
                                         text = CurrencyFormatter.format(expense, currencySymbol, language = language),
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = CashFlowExpenseRose,
+                                            color = expenseColor,
                                             fontFeatureSettings = "tnum",
                                             fontSize = 12.5.sp
                                         ),
@@ -4266,7 +4277,7 @@ fun CashFlowCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(themeAccentTint.copy(alpha = if (isDark) 0.14f else 0.09f))
+                                        .background(expenseColor.copy(alpha = if (isDark) 0.14f else 0.09f))
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     Text(
@@ -4342,7 +4353,7 @@ fun CashFlowCard(
                                                         modifier = Modifier
                                                             .size(7.dp)
                                                             .clip(CircleShape)
-                                                            .background(CashFlowExpenseRose)
+                                                            .background(expenseColor)
                                                     )
                                                     Spacer(modifier = Modifier.width(7.dp))
                                                     Text(
@@ -4369,7 +4380,7 @@ fun CashFlowCard(
                                                     text = CurrencyFormatter.format(slice.amount, currencySymbol, language = language),
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         fontWeight = FontWeight.Bold,
-                                                        color = CashFlowExpenseRose,
+                                                        color = expenseColor,
                                                         fontFeatureSettings = "tnum",
                                                         fontSize = 12.sp
                                                     )
@@ -4390,7 +4401,7 @@ fun CashFlowCard(
                                                         .fillMaxWidth((slice.percentageOfType / 100f).coerceIn(0.03f, 1f))
                                                         .height(4.dp)
                                                         .clip(RoundedCornerShape(2.dp))
-                                                        .background(CashFlowExpenseRose)
+                                                        .background(expenseColor)
                                                 )
                                             }
                                         }
@@ -4412,10 +4423,10 @@ fun CashFlowCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(50))
-                                    .background(CashFlowExpenseRose.copy(alpha = if (isDark) 0.20f else 0.12f))
+                                    .background(expenseColor.copy(alpha = if (isDark) 0.20f else 0.12f))
                                     .border(
                                         width = 1.dp,
-                                        color = CashFlowExpenseRose.copy(alpha = 0.35f),
+                                        color = expenseColor.copy(alpha = 0.35f),
                                         shape = RoundedCornerShape(50)
                                     )
                                     .clickable(
@@ -4436,7 +4447,7 @@ fun CashFlowCard(
                                         text = expenseReportLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = CashFlowExpenseRose,
+                                            color = expenseColor,
                                             fontSize = 11.5.sp
                                         ),
                                         maxLines = 1,
@@ -4445,7 +4456,7 @@ fun CashFlowCard(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                         contentDescription = expenseReportLabel,
-                                        tint = CashFlowExpenseRose,
+                                        tint = expenseColor,
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }

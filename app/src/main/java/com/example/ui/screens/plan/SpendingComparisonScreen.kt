@@ -61,6 +61,8 @@ import com.example.ui.components.getIconForName
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.CardBackgroundDark
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.ComparisonCategoryItem
 import com.example.ui.util.CurrencyFormatter
@@ -102,6 +104,10 @@ fun SpendingComparisonScreen(
     val transactions by viewModel.transactions.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val expenseColor = semanticExpenseColor(isDark)
+    val incomeColor = semanticIncomeColor(isDark)
+    val expenseBg = expenseColor.copy(alpha = if (isDark) 0.18f else 0.12f)
+    val incomeBg = incomeColor.copy(alpha = if (isDark) 0.18f else 0.12f)
 
     val now = remember { Calendar.getInstance() }
     val todayYear = now.get(Calendar.YEAR)
@@ -382,8 +388,8 @@ fun SpendingComparisonScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 color = when {
                                     !hasExpenseData -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                    isExpenseSaved -> SoftEmeraldBg
-                                    else -> SoftCoralBg
+                                    isExpenseSaved -> incomeBg
+                                    else -> expenseBg
                                 }
                             ) {
                                 Text(
@@ -392,8 +398,8 @@ fun SpendingComparisonScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = when {
                                         !hasExpenseData -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                        isExpenseSaved -> SoftEmeraldText
-                                        else -> SoftCoralText
+                                        isExpenseSaved -> incomeColor
+                                        else -> expenseColor
                                     },
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp)
                                 )
@@ -488,8 +494,8 @@ fun SpendingComparisonScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 color = when {
                                     !hasIncomeData -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                    isIncomeHigher -> SoftEmeraldBg
-                                    else -> SoftCoralBg
+                                    isIncomeHigher -> incomeBg
+                                    else -> expenseBg
                                 }
                             ) {
                                 Text(
@@ -498,8 +504,8 @@ fun SpendingComparisonScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = when {
                                         !hasIncomeData -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                        isIncomeHigher -> SoftEmeraldText
-                                        else -> SoftCoralText
+                                        isIncomeHigher -> incomeColor
+                                        else -> expenseColor
                                     },
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp)
                                 )
@@ -579,8 +585,8 @@ fun SpendingComparisonScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 color = when {
                                     !hasCashflowData -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                    isNetImproved -> SoftEmeraldBg
-                                    else -> SoftCoralBg
+                                    isNetImproved -> incomeBg
+                                    else -> expenseBg
                                 }
                             ) {
                                 Text(
@@ -589,8 +595,8 @@ fun SpendingComparisonScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = when {
                                         !hasCashflowData -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                        isNetImproved -> SoftEmeraldText
-                                        else -> SoftCoralText
+                                        isNetImproved -> incomeColor
+                                        else -> expenseColor
                                     },
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp)
                                 )
@@ -615,8 +621,8 @@ fun SpendingComparisonScreen(
                                     fontSize = 16.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = when {
-                                        currentNetSavings > 0.001 -> SoftEmeraldText
-                                        currentNetSavings < -0.001 -> SoftCoralText
+                                        currentNetSavings > 0.001 -> incomeColor
+                                        currentNetSavings < -0.001 -> expenseColor
                                         else -> MaterialTheme.colorScheme.onSurface
                                     }
                                 )
@@ -633,8 +639,8 @@ fun SpendingComparisonScreen(
                                     fontSize = 16.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = when {
-                                        previousNetSavings > 0.001 -> SoftEmeraldText
-                                        previousNetSavings < -0.001 -> SoftCoralText
+                                        previousNetSavings > 0.001 -> incomeColor
+                                        previousNetSavings < -0.001 -> expenseColor
                                         else -> MaterialTheme.colorScheme.onSurface
                                     }
                                 )
@@ -668,14 +674,14 @@ fun SpendingComparisonScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(9.dp),
-                                    color = SoftCoralBg,
+                                    color = expenseBg,
                                     modifier = Modifier.size(30.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                                             contentDescription = null,
-                                            tint = SoftCoralText,
+                                            tint = expenseColor,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -684,7 +690,7 @@ fun SpendingComparisonScreen(
                                     text = AppStrings.t("biggest_increase", language),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SoftCoralText,
+                                    color = expenseColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -726,7 +732,7 @@ fun SpendingComparisonScreen(
                                     },
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (incCat != null) SoftCoralText else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                    color = if (incCat != null) expenseColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                                     maxLines = 1
                                 )
                                 Text(
@@ -756,14 +762,14 @@ fun SpendingComparisonScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(9.dp),
-                                    color = SoftEmeraldBg,
+                                    color = incomeBg,
                                     modifier = Modifier.size(30.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.TrendingDown,
                                             contentDescription = null,
-                                            tint = SoftEmeraldText,
+                                            tint = incomeColor,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -772,7 +778,7 @@ fun SpendingComparisonScreen(
                                     text = AppStrings.t("biggest_decrease", language),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SoftEmeraldText,
+                                    color = incomeColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -814,7 +820,7 @@ fun SpendingComparisonScreen(
                                     },
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (decCat != null) SoftEmeraldText else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                    color = if (decCat != null) incomeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                                     maxLines = 1
                                 )
                                 Text(
@@ -1217,11 +1223,13 @@ private fun ComparisonCategoryBentoCard(
                 Spacer(modifier = Modifier.width(10.dp))
 
                 // Soft-Tinted Delta Pill
+                val badgeExpenseColor = semanticExpenseColor(isDark)
+                val badgeIncomeColor = semanticIncomeColor(isDark)
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = when {
-                        item.percentageChange > 0.0 -> SoftCoralBg
-                        item.percentageChange < 0.0 -> SoftEmeraldBg
+                        item.percentageChange > 0.0 -> badgeExpenseColor.copy(alpha = if (isDark) 0.18f else 0.12f)
+                        item.percentageChange < 0.0 -> badgeIncomeColor.copy(alpha = if (isDark) 0.18f else 0.12f)
                         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                     }
                 ) {
@@ -1230,8 +1238,8 @@ private fun ComparisonCategoryBentoCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = when {
-                            item.percentageChange > 0.0 -> SoftCoralText
-                            item.percentageChange < 0.0 -> SoftEmeraldText
+                            item.percentageChange > 0.0 -> badgeExpenseColor
+                            item.percentageChange < 0.0 -> badgeIncomeColor
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp)

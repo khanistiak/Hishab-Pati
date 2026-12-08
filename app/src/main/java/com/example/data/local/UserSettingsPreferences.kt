@@ -386,6 +386,7 @@ object UserSettingsPreferences {
     private const val KEY_LAST_NOTIFIED_UPDATE_VERSION = "lastNotifiedUpdateVersion"
     private const val KEY_CACHED_AVAILABLE_UPDATE_JSON = "cachedAvailableUpdateJson"
     private const val KEY_LAST_SEEN_WHATS_NEW_VERSION = "lastSeenWhatsNewVersion"
+    private const val KEY_LAST_SEEN_WHATS_NEW_VERSION_CODE = "lastSeenWhatsNewVersionCode"
     const val UPDATE_CHECK_THROTTLE_MS = 60L * 1000L
     const val DAILY_UPDATE_POPUP_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
@@ -536,37 +537,61 @@ object UserSettingsPreferences {
         return prefs.getString(KEY_LAST_SEEN_WHATS_NEW_VERSION, null)?.trim()?.takeIf { it.isNotBlank() }
     }
 
-    fun setLastSeenWhatsNewVersion(context: Context, version: String) {
-        val normalized = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(version)
-            .ifBlank { version.trim() }
-        if (normalized.isBlank()) return
+    fun getLastSeenWhatsNewVersionCode(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_LAST_SEEN_WHATS_NEW_VERSION, normalized).apply()
+        return prefs.getInt(KEY_LAST_SEEN_WHATS_NEW_VERSION_CODE, -1)
+    }
+
+    fun setLastSeenWhatsNewVersion(
+        context: Context,
+        version: String,
+        versionCode: Int = com.example.BuildConfig.VERSION_CODE
+    ) {
+        val normalized = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(version)
+            .ifBlank { version.trim().trimStart('v', 'V') }
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            if (normalized.isNotBlank()) {
+                putString(KEY_LAST_SEEN_WHATS_NEW_VERSION, normalized)
+            }
+            if (versionCode > 0) {
+                putInt(KEY_LAST_SEEN_WHATS_NEW_VERSION_CODE, versionCode)
+            }
+        }.apply()
     }
 
     /**
-     * Compares [currentVersion] against the previously seen version in SharedPreferences.
-     * - Fresh install (no prior stored version): records [currentVersion] silently and returns false.
-     * - Same version: returns false.
-     * - Updated to a different version: returns true so the one-time launch What's New dialog is shown
-     *   (caller persists [currentVersion] via [setLastSeenWhatsNewVersion] upon dismissal).
+     * Compares [currentVersionCode] and normalized [currentVersion] against previously seen state
+     * in SharedPreferences.
+     * - Fresh install or prior build without seen versionCode: returns true so the What's New
+     *   popup reliably displays once when Home is ready.
+     * - Upgrade where stored versionCode < [currentVersionCode] or normalized version differs:
+     *   returns true (caller persists both versionName and versionCode on dismissal).
+     * - Already seen for this exact [currentVersionCode] and normalized [currentVersion]: returns false.
      */
     fun evaluateLaunchWhatsNewStatus(
         context: Context,
-        currentVersion: String = com.example.BuildConfig.VERSION_NAME
+        currentVersion: String = com.example.BuildConfig.VERSION_NAME,
+        currentVersionCode: Int = com.example.BuildConfig.VERSION_CODE
     ): Boolean {
         val normalizedCurrent = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(currentVersion)
-            .ifBlank { currentVersion.trim() }
-        if (normalizedCurrent.isBlank()) return false
+            .ifBlank { currentVersion.trim().trimStart('v', 'V') }
+        if (normalizedCurrent.isBlank() && currentVersionCode <= 0) return false
 
-        val stored = getLastSeenWhatsNewVersion(context)
-        if (stored == null) {
-            setLastSeenWhatsNewVersion(context, normalizedCurrent)
-            return false
+        val storedCode = getLastSeenWhatsNewVersionCode(context)
+        val storedVersion = getLastSeenWhatsNewVersion(context)
+
+        // Unseen if versionCode was never recorded or is older than the installed build
+        if (storedCode < currentVersionCode) {
+            return true
         }
 
-        val normalizedStored = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(stored)
-            .ifBlank { stored.trim() }
+        if (storedVersion == null) {
+            return true
+        }
+
+        val normalizedStored = com.example.data.update.GitHubUpdateManager.normalizeVersionTag(storedVersion)
+            .ifBlank { storedVersion.trim().trimStart('v', 'V') }
         return !normalizedStored.equals(normalizedCurrent, ignoreCase = true)
     }
 
@@ -665,6 +690,21 @@ object UserSettingsPreferences {
 
     private const val KEY_PINNED_BUDGET_KEYS = "pinned_budget_keys"
     private const val KEY_LAST_LOCAL_BACKUP_TS = "last_local_json_backup_timestamp"
+    private const val KEY_HOME_ONBOARDING_COMPLETED = "has_completed_home_onboarding_v1"
+
+    fun hasCompletedHomeOnboarding(context: Context): Boolean {
+        return runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.getBoolean(KEY_HOME_ONBOARDING_COMPLETED, false)
+        }.getOrDefault(false)
+    }
+
+    fun setHomeOnboardingCompleted(context: Context, completed: Boolean) {
+        runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(KEY_HOME_ONBOARDING_COMPLETED, completed).apply()
+        }
+    }
 
     fun loadPinnedBudgetKeys(context: Context): Set<String> {
         return runCatching {

@@ -1,0 +1,975 @@
+package com.example.ui.screens.home
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.backup.FinancialIntegrityValidator
+import com.example.data.local.entity.BudgetEntity
+import com.example.data.local.entity.TransactionEntity
+import com.example.data.model.AppLanguage
+import com.example.ui.components.BentoCardDefaults
+import com.example.ui.components.TranslucentCard
+import com.example.ui.screens.transaction.DisableSheetForceDark
+import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.isRoyalIndigoSignature
+import com.example.ui.util.CurrencyFormatter
+import com.example.ui.util.DateFormatter
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+data class SpendingStreakDay(
+    val dayOfMonth: Int,
+    val dateMillis: Long,
+    val spent: Double,
+    val isUnderAverage: Boolean,
+    val isToday: Boolean
+)
+
+data class SpendingStreakSummary(
+    val hasExpenses: Boolean,
+    val currentStreak: Int,
+    val bestStreak: Int,
+    val dailyAverage: Double,
+    val todaySpent: Double,
+    val todayRemaining: Double,
+    val todayExceededBy: Double,
+    val isTodayUnderAverage: Boolean,
+    val underAverageDaysCount: Int,
+    val totalDaysTracked: Int,
+    val recentDays: List<SpendingStreakDay>
+)
+
+internal fun computeSpendingStreakSummary(
+    transactions: List<TransactionEntity>,
+    @Suppress("UNUSED_PARAMETER") budgets: List<BudgetEntity> = emptyList()
+): SpendingStreakSummary {
+    val nowCal = FinancialIntegrityValidator.resolveActiveCalendar()
+    val refYear = nowCal.get(Calendar.YEAR)
+    val refMonth = nowCal.get(Calendar.MONTH)
+    val todayDay = nowCal.get(Calendar.DAY_OF_MONTH)
+
+    val monthExpenses = transactions.filter {
+        FinancialIntegrityValidator.isEligibleExpense(it) &&
+            FinancialIntegrityValidator.isInYearMonth(it.timestamp, refYear, refMonth)
+    }
+
+    val totalMonthSpend = monthExpenses.sumOf { it.amount }
+    if (monthExpenses.isEmpty() || totalMonthSpend <= 0.0) {
+        return SpendingStreakSummary(
+            hasExpenses = false,
+            currentStreak = 0,
+            bestStreak = 0,
+            dailyAverage = 0.0,
+            todaySpent = 0.0,
+            todayRemaining = 0.0,
+            todayExceededBy = 0.0,
+            isTodayUnderAverage = true,
+            underAverageDaysCount = 0,
+            totalDaysTracked = 0,
+            recentDays = emptyList()
+        )
+    }
+
+    val tz = FinancialIntegrityValidator.resolveActiveTimeZone()
+    val cal = Calendar.getInstance(tz)
+    val byDay = mutableMapOf<Int, Double>()
+    var maxDay = 1
+    for (tx in monthExpenses) {
+        cal.timeInMillis = tx.timestamp
+        val dom = cal.get(Calendar.DAY_OF_MONTH)
+        if (dom > maxDay) maxDay = dom
+        byDay[dom] = (byDay[dom] ?: 0.0) + tx.amount
+    }
+
+    val anchorDay = maxOf(maxDay, todayDay)
+    val dailyAverage = totalMonthSpend / anchorDay.coerceAtLeast(1)
+    val threshold = dailyAverage.coerceAtLeast(1.0)
+
+    var currentStreak = 0
+    for (d in anchorDay downTo 1) {
+        val spend = byDay[d] ?: 0.0
+        if (spend <= threshold) {
+            currentStreak++
+        } else {
+            break
+        }
+    }
+
+    var bestStreak = 0
+    var running = 0
+    for (d in 1..anchorDay) {
+        val spend = byDay[d] ?: 0.0
+        if (spend <= threshold) {
+            running++
+            if (running > bestStreak) bestStreak = running
+        } else {
+            running = 0
+        }
+    }
+
+    val todaySpent = byDay[anchorDay] ?: 0.0
+    val isTodayUnderAverage = todaySpent <= threshold
+    val todayRemaining = (dailyAverage - todaySpent).coerceAtLeast(0.0)
+    val todayExceededBy = (todaySpent - dailyAverage).coerceAtLeast(0.0)
+
+    val windowStart = (anchorDay - 13).coerceAtLeast(1)
+    val recentDays = (windowStart..anchorDay).map { day ->
+        val dayCal = Calendar.getInstance(tz).apply {
+            set(Calendar.YEAR, refYear)
+            set(Calendar.MONTH, refMonth)
+            set(Calendar.DAY_OF_MONTH, day)
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val daySpend = byDay[day] ?: 0.0
+        SpendingStreakDay(
+            dayOfMonth = day,
+            dateMillis = dayCal.timeInMillis,
+            spent = daySpend,
+            isUnderAverage = daySpend <= threshold,
+            isToday = day == anchorDay
+        )
+    }
+
+    return SpendingStreakSummary(
+        hasExpenses = true,
+        currentStreak = currentStreak,
+        bestStreak = bestStreak,
+        dailyAverage = dailyAverage,
+        todaySpent = todaySpent,
+        todayRemaining = todayRemaining,
+        todayExceededBy = todayExceededBy,
+        isTodayUnderAverage = isTodayUnderAverage,
+        underAverageDaysCount = recentDays.count { it.isUnderAverage },
+        totalDaysTracked = recentDays.size,
+        recentDays = recentDays
+    )
+}
+
+internal fun formatStreakDurationLabel(days: Int, isBangla: Boolean): String {
+    return if (isBangla) {
+        "${CurrencyFormatter.convertToBanglaDigits(days.toString())} দিন"
+    } else {
+        "$days ${if (days == 1) "day" else "days"}"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SpendingStreakBottomSheet(
+    transactions: List<TransactionEntity>,
+    budgets: List<BudgetEntity>,
+    currencySymbol: String,
+    isBalanceVisible: Boolean,
+    language: AppLanguage,
+    isBangla: Boolean,
+    isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
+    onDismiss: () -> Unit,
+    onViewFullInsights: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val themeColor = LocalThemeColorOption.current
+    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryTint = if (isDarkTheme) lerp(primaryColor, Color.White, 0.28f) else primaryColor
+    val greenTint = if (isDarkTheme) Color(0xFF34D399) else Color(0xFF059669)
+    val redTint = if (isDarkTheme) Color(0xFFF87171) else Color(0xFFDC2626)
+    val amberTint = if (isDarkTheme) Color(0xFFFBBF24) else Color(0xFFD97706)
+
+    val sheetContainerColor = remember(isDarkTheme, isRoyalIndigo, primaryColor) {
+        if (isDarkTheme) {
+            if (isRoyalIndigo) Color(0xFF141522) else lerp(Color(0xFF121720), primaryColor, 0.06f)
+        } else {
+            if (isRoyalIndigo) Color(0xFFF6F7FB) else lerp(Color(0xFFF6F8FA), primaryColor, 0.03f)
+        }
+    }
+
+    val summary = remember(transactions, budgets) {
+        computeSpendingStreakSummary(transactions, budgets)
+    }
+
+    val dayFormat = remember { SimpleDateFormat("dd MMM", Locale.US) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = sheetContainerColor,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 4.dp)
+                    .size(width = 40.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isDarkTheme) Color.White.copy(alpha = 0.22f)
+                        else Color(0xFF0F172A).copy(alpha = 0.16f)
+                    )
+            )
+        }
+    ) {
+        DisableSheetForceDark()
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .testTag("spending_streak_bottom_sheet")
+        ) {
+            // Sheet Header
+            val titleText = if (isBangla) "ব্যয় নিয়ন্ত্রণ স্ট্রিক" else "Spending streak"
+            val subtitleText = if (isBangla) {
+                "দৈনিক গড় ব্যয়ের নিচে থাকার ধারাবাহিকতা"
+            } else {
+                "Days under your daily spending average"
+            }
+            val closeDesc = if (isBangla) "বন্ধ করুন" else "Close"
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isDarkTheme) Color(0xFFFB923C).copy(alpha = 0.18f) else Color(0xFFFFEDD5),
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (isDarkTheme) Color(0xFFFB923C).copy(alpha = 0.30f) else Color(0xFFFED7AA)
+                    ),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(text = "🔥", fontSize = 22.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = bilingualFontFamily(titleText, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 19.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = bilingualFontFamily(subtitleText, OutfitFontFamily),
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant.copy(
+                                alpha = if (isDarkTheme) 0.45f else 0.65f
+                            )
+                        )
+                        .border(
+                            0.75.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            CircleShape
+                        )
+                        .clickable(onClick = onDismiss)
+                        .testTag("spending_streak_sheet_close"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = closeDesc,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            // Scrollable Body
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // 1. Summary Tiles: Current Streak | Best Streak | Daily Average
+                val currentLabel = if (isBangla) "বর্তমান" else "Current"
+                val bestLabel = if (isBangla) "সর্বোচ্চ" else "Best"
+                val avgLabel = if (isBangla) "দৈনিক গড়" else "Daily Avg"
+
+                val currentVal = formatStreakDurationLabel(summary.currentStreak, isBangla)
+                val bestVal = formatStreakDurationLabel(summary.bestStreak, isBangla)
+                val avgVal = if (!summary.hasExpenses) {
+                    if (isBangla) "${currencySymbol}০" else "${currencySymbol}0"
+                } else if (isBalanceVisible) {
+                    CurrencyFormatter.format(summary.dailyAverage, currencySymbol, language = language)
+                } else {
+                    "••••••"
+                }
+
+                val currentAccent = when {
+                    !summary.hasExpenses -> MaterialTheme.colorScheme.onSurfaceVariant
+                    summary.currentStreak > 0 -> greenTint
+                    else -> amberTint
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StreakSummaryTile(
+                        label = currentLabel,
+                        value = currentVal,
+                        accentColor = currentAccent,
+                        icon = Icons.Default.LocalFireDepartment,
+                        isDarkTheme = isDarkTheme,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StreakSummaryTile(
+                        label = bestLabel,
+                        value = bestVal,
+                        accentColor = primaryTint,
+                        icon = Icons.Default.EmojiEvents,
+                        isDarkTheme = isDarkTheme,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StreakSummaryTile(
+                        label = avgLabel,
+                        value = avgVal,
+                        accentColor = primaryTint,
+                        icon = Icons.Default.BarChart,
+                        isDarkTheme = isDarkTheme,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // 2. Today's Pace Indicator
+                TranslucentCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("spending_streak_today_pace_card"),
+                    cornerRadius = 20.dp,
+                    elevation = 2.dp,
+                    isDarkTheme = isDarkTheme
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val paceTitle = if (isBangla) "আজকের গতি" else "Today's Pace"
+                        val statusLabel = when {
+                            !summary.hasExpenses -> if (isBangla) "ব্যয় নেই" else "No data"
+                            summary.isTodayUnderAverage -> if (isBangla) "নিয়ন্ত্রণে" else "On track"
+                            else -> if (isBangla) "গড়ের উপরে" else "Over avg"
+                        }
+                        val statusColor = when {
+                            !summary.hasExpenses -> MaterialTheme.colorScheme.onSurfaceVariant
+                            summary.isTodayUnderAverage -> greenTint
+                            else -> redTint
+                        }
+                        val todaySpentText = if (isBalanceVisible) {
+                            CurrencyFormatter.format(summary.todaySpent, currencySymbol, language = language)
+                        } else {
+                            "••••••"
+                        }
+                        val avgBenchmarkText = if (isBalanceVisible) {
+                            CurrencyFormatter.format(summary.dailyAverage, currencySymbol, language = language)
+                        } else {
+                            "••••••"
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = paceTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = bilingualFontFamily(paceTitle, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = statusColor.copy(alpha = if (isDarkTheme) 0.20f else 0.12f)
+                                ) {
+                                    Text(
+                                        text = statusLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(statusLabel, OutfitFontFamily),
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 10.5.sp,
+                                            color = statusColor
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            if (summary.hasExpenses) {
+                                val ratioText = "$todaySpentText / $avgBenchmarkText"
+                                Text(
+                                    text = ratioText,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = bilingualFontFamily(ratioText, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                            }
+                        }
+
+                        val rawProgress = if (summary.hasExpenses && summary.dailyAverage > 0.0) {
+                            (summary.todaySpent / summary.dailyAverage).toFloat().coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        val animatedProgress by animateFloatAsState(
+                            targetValue = rawProgress,
+                            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                            label = "today_pace_progress"
+                        )
+                        val barColor = when {
+                            !summary.hasExpenses -> primaryColor
+                            !summary.isTodayUnderAverage -> ExpenseRed
+                            rawProgress >= 0.75f -> Color(0xFFF59E0B)
+                            else -> IncomeGreen
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(CircleShape)
+                                .background(barColor.copy(alpha = if (isDarkTheme) 0.18f else 0.14f))
+                        ) {
+                            if (animatedProgress > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(animatedProgress)
+                                        .fillMaxHeight()
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(barColor.copy(alpha = 0.85f), barColor)
+                                            )
+                                        )
+                                )
+                            }
+                        }
+
+                        val paceMessage = when {
+                            !summary.hasExpenses -> if (isBangla) {
+                                "দৈনিক গড় হিসাব করতে এই মাসে ব্যয় যোগ করুন।"
+                            } else {
+                                "Log expenses this month to track your daily average pace."
+                            }
+                            summary.isTodayUnderAverage -> {
+                                val remText = if (isBalanceVisible) {
+                                    CurrencyFormatter.format(summary.todayRemaining, currencySymbol, language = language)
+                                } else {
+                                    "••••••"
+                                }
+                                if (isBangla) {
+                                    "স্ট্রিক ধরে রাখতে আজ আরও $remText পর্যন্ত ব্যয় করতে পারবেন"
+                                } else {
+                                    "$remText left today to keep your streak alive"
+                                }
+                            }
+                            else -> {
+                                val overText = if (isBalanceVisible) {
+                                    CurrencyFormatter.format(summary.todayExceededBy, currencySymbol, language = language)
+                                } else {
+                                    "••••••"
+                                }
+                                if (isBangla) {
+                                    "আজ দৈনিক গড়ের চেয়ে $overText বেশি ব্যয় হয়েছে"
+                                } else {
+                                    "Exceeded daily average by $overText today"
+                                }
+                            }
+                        }
+                        Text(
+                            text = paceMessage,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = bilingualFontFamily(paceMessage, OutfitFontFamily),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (!summary.hasExpenses) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else if (summary.isTodayUnderAverage) {
+                                    greenTint
+                                } else {
+                                    redTint
+                                }
+                            )
+                        )
+                    }
+                }
+
+                // 3. Recent Day-by-Day Streak Tracker
+                TranslucentCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("spending_streak_recent_days_card"),
+                    cornerRadius = 20.dp,
+                    elevation = 2.dp,
+                    isDarkTheme = isDarkTheme
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val recentTitle = if (isBangla) "সাম্প্রতিক দিনসমূহ" else "Recent Days"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = recentTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = bilingualFontFamily(recentTitle, OutfitFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+                            if (summary.totalDaysTracked > 0) {
+                                val countBadge = if (isBangla) {
+                                    val underBn = CurrencyFormatter.convertToBanglaDigits(summary.underAverageDaysCount.toString())
+                                    val totalBn = CurrencyFormatter.convertToBanglaDigits(summary.totalDaysTracked.toString())
+                                    "$totalBn দিনে $underBn দিন নিচে"
+                                } else {
+                                    "${summary.underAverageDaysCount}/${summary.totalDaysTracked} under avg"
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = primaryColor.copy(alpha = if (isDarkTheme) 0.18f else 0.10f)
+                                ) {
+                                    Text(
+                                        text = countBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(countBadge, OutfitFontFamily),
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.sp,
+                                            color = primaryTint,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!summary.hasExpenses || summary.recentDays.isEmpty()) {
+                            val emptyDaysText = if (isBangla) {
+                                "ব্যয় যোগ করলে সাম্প্রতিক দিনগুলোর তালিকা এখানে দেখাবে।"
+                            } else {
+                                "Your day-by-day streak breakdown will appear here once you log expenses."
+                            }
+                            Text(
+                                text = emptyDaysText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(emptyDaysText, OutfitFontFamily),
+                                    fontSize = 12.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+                        } else {
+                            // Visual Pill Strip (Oldest -> Newest)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                summary.recentDays.forEach { day ->
+                                    val dotColor = if (day.isUnderAverage) IncomeGreen else ExpenseRed
+                                    val dayNum = if (isBangla) {
+                                        CurrencyFormatter.convertToBanglaDigits(day.dayOfMonth.toString())
+                                    } else {
+                                        day.dayOfMonth.toString()
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                dotColor.copy(
+                                                    alpha = if (day.isToday) {
+                                                        if (isDarkTheme) 0.24f else 0.16f
+                                                    } else {
+                                                        if (isDarkTheme) 0.12f else 0.08f
+                                                    }
+                                                )
+                                            )
+                                            .then(
+                                                if (day.isToday) {
+                                                    Modifier.border(1.dp, dotColor.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                                                } else Modifier
+                                            )
+                                            .padding(vertical = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = dayNum,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = bilingualFontFamily(dayNum, OutfitFontFamily),
+                                                fontSize = 10.sp,
+                                                fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor)
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.26f),
+                                thickness = 0.75.dp
+                            )
+
+                            // Day-by-Day Rows (Newest First)
+                            val maxReference = maxOf(
+                                summary.dailyAverage,
+                                summary.recentDays.maxOfOrNull { it.spent } ?: 1.0,
+                                1.0
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                summary.recentDays.asReversed().forEach { day ->
+                                    val rawDate = DateFormatter.localizeText(
+                                        dayFormat.format(Date(day.dateMillis)),
+                                        language
+                                    )
+                                    val dayLabel = if (day.isToday) {
+                                        if (isBangla) "আজ · $rawDate" else "Today · $rawDate"
+                                    } else {
+                                        rawDate
+                                    }
+                                    val dayAmountStr = if (isBalanceVisible) {
+                                        CurrencyFormatter.format(day.spent, currencySymbol, language = language)
+                                    } else {
+                                        "••••••"
+                                    }
+                                    val statusColor = if (day.isUnderAverage) greenTint else redTint
+                                    val barFill = (day.spent / maxReference).toFloat().coerceIn(0f, 1f)
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    (if (day.isUnderAverage) IncomeGreen else ExpenseRed)
+                                                        .copy(alpha = if (isDarkTheme) 0.20f else 0.12f)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (day.isUnderAverage) Icons.Default.Check else Icons.Rounded.TrendingUp,
+                                                contentDescription = null,
+                                                tint = statusColor,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = dayLabel,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = bilingualFontFamily(dayLabel, OutfitFontFamily),
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        MaterialTheme.colorScheme.surfaceVariant.copy(
+                                                            alpha = if (isDarkTheme) 0.40f else 0.55f
+                                                        )
+                                                    )
+                                            ) {
+                                                if (barFill > 0f) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth(barFill)
+                                                            .fillMaxHeight()
+                                                            .clip(CircleShape)
+                                                            .background(if (day.isUnderAverage) IncomeGreen else ExpenseRed)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = dayAmountStr,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = bilingualFontFamily(dayAmountStr, OutfitFontFamily),
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = statusColor,
+                                                    fontFeatureSettings = "tnum"
+                                                )
+                                            )
+                                            val tagLabel = if (day.isUnderAverage) {
+                                                if (isBangla) "গড়ের নিচে" else "Under avg"
+                                            } else {
+                                                if (isBangla) "গড়ের উপরে" else "Over avg"
+                                            }
+                                            Text(
+                                                text = tagLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = bilingualFontFamily(tagLabel, OutfitFontFamily),
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
+            // 4. Subtle Bottom Action Button: View Full Insights
+            val insightsBtnLabel = if (isBangla) "বিস্তারিত ইনসাইটস দেখুন" else "View Full Insights"
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = primaryColor.copy(alpha = if (isDarkTheme) 0.18f else 0.10f),
+                    border = BorderStroke(
+                        1.dp,
+                        primaryColor.copy(alpha = if (isDarkTheme) 0.34f else 0.24f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onViewFullInsights)
+                        .testTag("spending_streak_view_insights_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BarChart,
+                            contentDescription = null,
+                            tint = primaryTint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = insightsBtnLabel,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = bilingualFontFamily(insightsBtnLabel, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = primaryTint
+                            )
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            contentDescription = null,
+                            tint = primaryTint,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreakSummaryTile(
+    label: String,
+    value: String,
+    accentColor: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    isDarkTheme: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val tileShape = RoundedCornerShape(18.dp)
+    val baseSurface = BentoCardDefaults.containerColor(isDarkTheme)
+    val tileBg = lerp(baseSurface, accentColor, if (isDarkTheme) 0.10f else 0.05f)
+    val borderBrush = Brush.verticalGradient(
+        colors = listOf(
+            if (isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.90f),
+            accentColor.copy(alpha = if (isDarkTheme) 0.22f else 0.16f)
+        )
+    )
+
+    Surface(
+        shape = tileShape,
+        color = tileBg,
+        border = BorderStroke(1.dp, borderBrush),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    maxLines = 2
+                )
+            }
+            val valueFontSize = when {
+                value.length > 9 -> 13.sp
+                value.length > 6 -> 14.sp
+                else -> 15.5.sp
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = bilingualFontFamily(value, OutfitFontFamily),
+                    fontSize = valueFontSize,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor,
+                    fontFeatureSettings = "tnum"
+                ),
+                maxLines = 2
+            )
+        }
+    }
+}

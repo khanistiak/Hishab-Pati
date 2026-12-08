@@ -128,12 +128,44 @@ object LocalBundledChangelog {
 
     private fun rawEntries(): List<ReleaseNoteEntry> = listOf(
         bundledEntry(
-            version = BuildConfig.VERSION_NAME,
+            version = "3.0.6",
+            titleEn = "Smoother Onboarding & Smarter Review",
+            titleBn = "মসৃণ অনবোর্ডিং ও স্মার্ট রিভিউ",
+            dateEn = "December 2026",
+            dateBn = "ডিসেম্বর ২০২৬",
+            isLatest = true,
+            newEn = listOf(
+                "Inline subcategory pills on category tap in Review Transaction",
+                "Slide-up calculator bottom sheet when editing Review amounts"
+            ),
+            improvedEn = listOf(
+                "Top-to-bottom Home onboarding tour with solid, readable callouts",
+                "Silky lag-free tutorial transitions without mid-scroll jumps"
+            ),
+            fixedEn = listOf(
+                "Removed white card shadow around the app icon on the splash screen",
+                "Full onboarding callout descriptions wrap cleanly without truncation"
+            ),
+            newBn = listOf(
+                "লেনদেন যাচাইয়ে ক্যাটাগরিতে ট্যাপ করলেই ইনলাইন সাবক্যাটাগরি পিল",
+                "রিভিউ পরিমাণ সম্পাদনায় নিচ থেকে স্লাইড-আপ ক্যালকুলেটর শিট"
+            ),
+            improvedBn = listOf(
+                "স্পষ্ট ও সলিড কলআউটসহ ওপর থেকে নিচে সাজানো হোম অনবোর্ডিং ট্যুর",
+                "কোনো ঝাঁকুনি ছাড়াই মসৃণ ও দ্রুত টিউটোরিয়াল ধাপ পরিবর্তন"
+            ),
+            fixedBn = listOf(
+                "স্প্ল্যাশ স্ক্রিনে অ্যাপ আইকনের পেছনের সাদা কার্ড শ্যাডো সরানো হয়েছে",
+                "অনবোর্ডিং বিবরণ কেটে না গিয়ে সম্পূর্ণ লেখা স্পষ্টভাবে দেখা যাবে"
+            )
+        ),
+        bundledEntry(
+            version = "3.0.5",
             titleEn = "Cash Flow Analytics & Insights Polish",
             titleBn = "ক্যাশ ফ্লো অ্যানালিটিক্স ও ইনসাইটস উন্নতি",
             dateEn = "December 2026",
             dateBn = "ডিসেম্বর ২০২৬",
-            isLatest = true,
+            isLatest = false,
             newEn = listOf(
                 "Dedicated Cash Flow Report sheet for period analytics",
                 "3M, 6M, and Yearly timeline filters in Insights"
@@ -996,7 +1028,22 @@ class WhatsNewRepository {
         }.getOrNull()
 
         if (!remoteReleases.isNullOrEmpty()) {
-            remoteReleases to ChangelogSource.GITHUB
+            val hasInstalled = remoteReleases.any { entry ->
+                GitHubUpdateManager.normalizeVersionTag(entry.version)
+                    .equals(normalizedInstalled, ignoreCase = true)
+            }
+            val merged = if (!hasInstalled) {
+                val localCurrent = LocalBundledChangelog.findByVersion(normalizedInstalled)
+                    ?.copy(isLatest = true, isCurrentInstalled = true, source = ChangelogSource.LOCAL_FALLBACK)
+                if (localCurrent != null) {
+                    listOf(localCurrent) + remoteReleases.map { it.copy(isLatest = false) }
+                } else {
+                    remoteReleases
+                }
+            } else {
+                remoteReleases
+            }
+            merged to ChangelogSource.GITHUB
         } else {
             localFallback to ChangelogSource.LOCAL_FALLBACK
         }

@@ -941,8 +941,8 @@ internal object FinanceWidgetRenderer {
         } else {
             if (isBn) "মোট ব্যালেন্স" else "TOTAL BALANCE"
         }
-        val maxLabelWidthDp = (safeWidthDp - typo.padStartDp - typo.padEndDp - 36 - 12 - 33)
-            .coerceAtLeast(56)
+        val maxLabelWidthDp = (safeWidthDp - typo.padStartDp - typo.padEndDp - 28 - 6 - 28 - 10 - 33)
+            .coerceAtLeast(44)
             .toFloat()
         val labelDp = fitHeaderTitleForEye(
             titleText = balanceLabelText,
@@ -1319,6 +1319,24 @@ internal object FinanceWidgetRenderer {
             views.setOnClickPendingIntent(R.id.widget_month_in_pill_stacked, togglePeriodPi)
             views.setOnClickPendingIntent(R.id.widget_month_out_pill_stacked, togglePeriodPi)
         }
+
+        runCatching {
+            views.setContentDescription(
+                R.id.widget_hero_voice_button,
+                if (isBn) "ভয়েস এন্ট্রি" else "Voice Entry"
+            )
+            views.setContentDescription(
+                R.id.widget_hero_add_button,
+                if (isBn) "নতুন লেনদেন" else "Add Transaction"
+            )
+        }
+
+        FinanceWidgetContracts.createLaunchPendingIntent(
+            context = context,
+            appWidgetId = appWidgetId,
+            slot = FinanceWidgetContracts.SLOT_VOICE,
+            widgetAction = FinanceWidgetContracts.ACTION_VOICE
+        )?.let { views.setOnClickPendingIntent(R.id.widget_hero_voice_button, it) }
 
         FinanceWidgetContracts.createLaunchPendingIntent(
             context = context,
@@ -1823,7 +1841,7 @@ internal object FinanceWidgetRenderer {
 
         // Ensure primary balance figure fits inside remaining vertical height without bottom clipping
         val innerHeightDp = (h - (padVertDp * 2f + 1.5f)).coerceAtLeast(78f)
-        val topRowChromeDp = 28f + 4f
+        val topRowChromeDp = 23f + 4f
         val pillHeightDp = (pillPadVertDp * 2f) + maxOf(15f, pillValuePreferredDp * 1.28f)
         val bottomSectionHeightDp = (thisMonthDp * 1.22f) + 5f + (pillHeightDp * 2f) + 5f
         val maxBalanceBoxDp = (innerHeightDp - topRowChromeDp - bottomSectionHeightDp - 5f).coerceAtLeast(20f)
@@ -1926,7 +1944,7 @@ internal object FinanceWidgetRenderer {
         val rawBalancePreferredDp = (31.5f * heroScale * device.userFontFactor).coerceIn(22.5f, 41.0f)
         val balancePreferredDp = if (!isExpanded && !useStackedPills) {
             val innerH = (h - padVertDp * 2f).coerceAtLeast(86f)
-            val topChrome = 36f + 4f
+            val topChrome = 28f + 4f
             val bottomChrome = (9f + thisMonthDp * 1.20f) +
                 (6f + sidePillPadVertDp * 2f + maxOf(16f, pillValuePreferredDp * 1.28f))
             val maxSafeBalanceDp = ((innerH - topChrome - bottomChrome - 4f) / 1.24f).coerceIn(20.0f, 38.0f)
@@ -1996,7 +2014,7 @@ internal object FinanceWidgetRenderer {
         actualPillValueDp: Float = spec.pillValuePreferredDp,
         actualPillLabelDp: Float = spec.pillLabelPreferredDp
     ): Float {
-        val topRowDp = 36f
+        val topRowDp = 28f
         val balanceBlockDp = 4f + (actualBalanceDp * 1.24f).coerceAtLeast(22f)
         val thisMonthBlockDp = 9f + (spec.thisMonthDp * 1.20f)
         val pillTextH = maxOf(15f, actualPillValueDp * 1.28f, actualPillLabelDp * 1.22f)

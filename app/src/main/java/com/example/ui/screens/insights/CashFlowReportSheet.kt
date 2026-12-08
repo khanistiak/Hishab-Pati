@@ -70,13 +70,16 @@ import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalThemeColorOption
 import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.isRoyalIndigoSignature
+import com.example.ui.theme.semanticExpenseButtonGradient
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticExpenseEndColor
+import com.example.ui.theme.semanticIncomeButtonGradient
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.theme.semanticIncomeEndColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
 import kotlin.math.roundToInt
-
-private val SheetIncomeEmerald = Color(0xFF10B981)
-private val SheetExpenseRose = Color(0xFFF43F5E)
 
 private data class CashFlowReportCategorySlice(
     val categoryName: String,
@@ -119,6 +122,10 @@ fun CashFlowReportModalSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val isBn = language == AppLanguage.BANGLA
+    val incomeColor = semanticIncomeColor(isDark)
+    val incomeEndColor = semanticIncomeEndColor(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
+    val expenseEndColor = semanticExpenseEndColor(isDark)
 
     val themePrimary = MaterialTheme.colorScheme.primary
     val themeSecondary = MaterialTheme.colorScheme.secondary
@@ -226,7 +233,7 @@ fun CashFlowReportModalSheet(
         )
     }
 
-    val netColor = if (reportData.net >= 0) SheetIncomeEmerald else SheetExpenseRose
+    val netColor = if (reportData.net >= 0) incomeColor else expenseColor
     val maxComparison = maxOf(reportData.totalIncome, reportData.totalExpense).coerceAtLeast(1.0)
     val animatedIncomeFraction by animateFloatAsState(
         targetValue = (reportData.totalIncome / maxComparison).toFloat().coerceIn(0f, 1f),
@@ -274,8 +281,8 @@ fun CashFlowReportModalSheet(
 
     val headerAccentColor = when (activeMode) {
         CashFlowDetailMode.NET_OVERVIEW -> themeAccentTint
-        CashFlowDetailMode.INCOME -> SheetIncomeEmerald
-        CashFlowDetailMode.EXPENSES -> SheetExpenseRose
+        CashFlowDetailMode.INCOME -> incomeColor
+        CashFlowDetailMode.EXPENSES -> expenseColor
     }
     val headerIcon = when (activeMode) {
         CashFlowDetailMode.NET_OVERVIEW -> Icons.Default.AccountBalanceWallet
@@ -417,12 +424,8 @@ fun CashFlowReportModalSheet(
                         val isSelected = activeMode == mode
                         val pillBrush = when {
                             !isSelected -> null
-                            mode == CashFlowDetailMode.INCOME -> Brush.horizontalGradient(
-                                listOf(SheetIncomeEmerald, Color(0xFF34D399))
-                            )
-                            mode == CashFlowDetailMode.EXPENSES -> Brush.horizontalGradient(
-                                listOf(SheetExpenseRose, Color(0xFFFB7185))
-                            )
+                            mode == CashFlowDetailMode.INCOME -> semanticIncomeButtonGradient(isDark)
+                            mode == CashFlowDetailMode.EXPENSES -> semanticExpenseButtonGradient(isDark)
                             else -> themeGradient
                         }
                         val textColor by animateColorAsState(
@@ -575,7 +578,7 @@ fun CashFlowReportModalSheet(
                                                 modifier = Modifier
                                                     .size(8.dp)
                                                     .clip(CircleShape)
-                                                    .background(SheetIncomeEmerald)
+                                                    .background(incomeColor)
                                             )
                                             Text(
                                                 text = if (isBn) "মোট আয়" else "Total Income",
@@ -601,7 +604,7 @@ fun CashFlowReportModalSheet(
                                             text = CurrencyFormatter.format(reportData.totalIncome, currencySymbol, language = language),
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = SheetIncomeEmerald,
+                                                color = incomeColor,
                                                 fontFeatureSettings = "tnum"
                                             )
                                         )
@@ -620,7 +623,7 @@ fun CashFlowReportModalSheet(
                                                 .clip(RoundedCornerShape(4.5.dp))
                                                 .background(
                                                     Brush.horizontalGradient(
-                                                        listOf(SheetIncomeEmerald, Color(0xFF34D399))
+                                                        listOf(incomeColor, incomeEndColor)
                                                     )
                                                 )
                                         )
@@ -642,7 +645,7 @@ fun CashFlowReportModalSheet(
                                                 modifier = Modifier
                                                     .size(8.dp)
                                                     .clip(CircleShape)
-                                                    .background(SheetExpenseRose)
+                                                    .background(expenseColor)
                                             )
                                             Text(
                                                 text = if (isBn) "মোট ব্যয়" else "Total Expenses",
@@ -668,7 +671,7 @@ fun CashFlowReportModalSheet(
                                             text = CurrencyFormatter.format(reportData.totalExpense, currencySymbol, language = language),
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = SheetExpenseRose,
+                                                color = expenseColor,
                                                 fontFeatureSettings = "tnum"
                                             )
                                         )
@@ -687,7 +690,7 @@ fun CashFlowReportModalSheet(
                                                 .clip(RoundedCornerShape(4.5.dp))
                                                 .background(
                                                     Brush.horizontalGradient(
-                                                        listOf(SheetExpenseRose, Color(0xFFFB7185))
+                                                        listOf(expenseColor, expenseEndColor)
                                                     )
                                                 )
                                         )
@@ -711,7 +714,7 @@ fun CashFlowReportModalSheet(
                                                     modifier = Modifier
                                                         .weight(incWeight)
                                                         .height(5.dp)
-                                                        .background(SheetIncomeEmerald)
+                                                        .background(incomeColor)
                                                 )
                                             }
                                             if (expWeight > 0f) {
@@ -719,7 +722,7 @@ fun CashFlowReportModalSheet(
                                                     modifier = Modifier
                                                         .weight(expWeight)
                                                         .height(5.dp)
-                                                        .background(SheetExpenseRose)
+                                                        .background(expenseColor)
                                                 )
                                             }
                                         }
@@ -734,7 +737,7 @@ fun CashFlowReportModalSheet(
                                                     "${CurrencyFormatter.formatPercent(incomeSharePct, language)} Income share"
                                                 },
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = SheetIncomeEmerald,
+                                                    color = incomeColor,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 10.5.sp,
                                                     fontFeatureSettings = "tnum"
@@ -747,7 +750,7 @@ fun CashFlowReportModalSheet(
                                                     "${CurrencyFormatter.formatPercent(expenseSharePct, language)} Expense share"
                                                 },
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = SheetExpenseRose,
+                                                    color = expenseColor,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 10.5.sp,
                                                     fontFeatureSettings = "tnum"
@@ -796,15 +799,20 @@ fun CashFlowReportModalSheet(
                                     } else {
                                         "—"
                                     },
-                                    valueColor = SheetExpenseRose,
-                                    tileBg = SheetExpenseRose.copy(alpha = if (isDark) 0.14f else 0.09f),
+                                    valueColor = expenseColor,
+                                    tileBg = expenseColor.copy(alpha = if (isDark) 0.14f else 0.09f),
                                     modifier = Modifier.weight(1f)
                                 )
+                                val avgTileColor = when (activeMode) {
+                                    CashFlowDetailMode.INCOME -> incomeColor
+                                    CashFlowDetailMode.EXPENSES -> expenseColor
+                                    CashFlowDetailMode.NET_OVERVIEW -> themeAccentTint
+                                }
                                 CashFlowSheetMetricTile(
                                     label = avgTileTitle,
                                     value = CurrencyFormatter.format(avgPerTxAmount, currencySymbol, language = language),
-                                    valueColor = themeAccentTint,
-                                    tileBg = themeAccentTint.copy(alpha = if (isDark) 0.14f else 0.09f),
+                                    valueColor = avgTileColor,
+                                    tileBg = avgTileColor.copy(alpha = if (isDark) 0.14f else 0.09f),
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -818,7 +826,7 @@ fun CashFlowReportModalSheet(
                         CashFlowSheetSectionHeader(
                             title = if (isBn) "আয়ের খাতভিত্তিক বিবরণ" else "Income Categories",
                             trailing = CurrencyFormatter.format(reportData.totalIncome, currencySymbol, language = language),
-                            accentColor = SheetIncomeEmerald,
+                            accentColor = incomeColor,
                             count = reportData.incomeSlices.size,
                             language = language
                         )
@@ -839,7 +847,7 @@ fun CashFlowReportModalSheet(
                             val isSelected = selectedCategoryFilter == (slice.categoryName to true)
                             CashFlowSheetCategoryRow(
                                 slice = slice,
-                                accentColor = SheetIncomeEmerald,
+                                accentColor = incomeColor,
                                 currencySymbol = currencySymbol,
                                 language = language,
                                 isDark = isDark,
@@ -860,7 +868,7 @@ fun CashFlowReportModalSheet(
                         CashFlowSheetSectionHeader(
                             title = if (isBn) "ব্যয়ের খাতভিত্তিক বিবরণ" else "Expense Categories",
                             trailing = CurrencyFormatter.format(reportData.totalExpense, currencySymbol, language = language),
-                            accentColor = SheetExpenseRose,
+                            accentColor = expenseColor,
                             count = reportData.expenseSlices.size,
                             language = language
                         )
@@ -881,7 +889,7 @@ fun CashFlowReportModalSheet(
                             val isSelected = selectedCategoryFilter == (slice.categoryName to false)
                             CashFlowSheetCategoryRow(
                                 slice = slice,
-                                accentColor = SheetExpenseRose,
+                                accentColor = expenseColor,
                                 currencySymbol = currencySymbol,
                                 language = language,
                                 isDark = isDark,
@@ -949,7 +957,7 @@ fun CashFlowReportModalSheet(
                         }
 
                         selectedCategoryFilter?.let { (catName, isInc) ->
-                            val chipColor = if (isInc) SheetIncomeEmerald else SheetExpenseRose
+                            val chipColor = if (isInc) incomeColor else expenseColor
                             val matchedDisplay = categories.firstOrNull {
                                 it.name.equals(catName, ignoreCase = true)
                             }?.getDisplayName(language) ?: catName
@@ -1026,7 +1034,7 @@ fun CashFlowReportModalSheet(
                         key = { "cf_tx_${it.id}" }
                     ) { tx ->
                         val isTxIncome = InsightsCalculator.isIncome(tx)
-                        val txAccent = if (isTxIncome) SheetIncomeEmerald else SheetExpenseRose
+                        val txAccent = if (isTxIncome) incomeColor else expenseColor
                         val defaultCat = if (isTxIncome) {
                             if (isBn) "সাধারণ আয়" else "General Income"
                         } else {

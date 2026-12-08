@@ -38,6 +38,13 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.rounded.CalendarToday
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticExpenseButtonColor
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeButtonColor
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.theme.semanticTransferColor
 import com.example.ui.util.AppStrings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -164,6 +171,7 @@ internal fun BentoTransactionTextField(
         maxLines = maxLines,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         textStyle = MaterialTheme.typography.bodyLarge.copy(
+            fontFamily = bilingualFontFamily(value, OutfitFontFamily),
             fontSize = 15.sp,
             fontWeight = if (singleLine) FontWeight.Medium else FontWeight.Normal,
             color = MaterialTheme.colorScheme.onSurface
@@ -239,6 +247,7 @@ internal fun BentoTransactionTextField(
                             Text(
                                 text = placeholder,
                                 style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = bilingualFontFamily(placeholder, OutfitFontFamily),
                                     fontSize = 14.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                                 )
@@ -342,6 +351,7 @@ internal fun BentoTransactionDateField(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
@@ -351,6 +361,7 @@ internal fun BentoTransactionDateField(
                 Text(
                     text = formattedDate,
                     style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = bilingualFontFamily(formattedDate, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp,
                         color = MaterialTheme.colorScheme.onSurface
@@ -396,16 +407,16 @@ internal fun TransactionTypeSegmentedTabs(
         else -> 0
     }
 
-    val expenseAccent = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
-    val incomeAccent = if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-    val transferAccent = if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+    val expenseAccent = semanticExpenseColor(isDark)
+    val incomeAccent = semanticIncomeColor(isDark)
+    val transferAccent = semanticTransferColor(isDark)
     val mutedSlate = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
 
     val activeAccentColor by animateColorAsState(
         targetValue = when (selectedIndex) {
-            0 -> Color(0xFFDC2626)
-            1 -> Color(0xFF059669)
-            else -> Color(0xFF2563EB)
+            0 -> semanticExpenseButtonColor(isDark)
+            1 -> semanticIncomeButtonColor(isDark)
+            else -> transferAccent
         },
         animationSpec = tween(durationMillis = 220),
         label = "tabActiveAccentColor"
@@ -560,6 +571,7 @@ private fun SegmentedTabItem(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = bilingualFontFamily(label, OutfitFontFamily),
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 13.sp,
                 color = animatedTint

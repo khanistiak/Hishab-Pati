@@ -21,7 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Compact 2×2 Android home-screen finance widget displaying total or selected-wallet BALANCE,
- * an inline eye visibility toggle beside the balance title, a top-right `+` quick-add button,
+ * an inline eye visibility toggle beside the balance title, compact top-right Voice & `+` quick actions,
  * and THIS MONTH's Income & Expense pills with Settings-synced theme gradient.
  */
 class FinanceCompactWidgetProvider : AppWidgetProvider() {
@@ -293,8 +293,8 @@ internal object FinanceCompactWidgetRenderer {
             } else {
                 defaultBalanceTitle ?: if (isBn) "ব্যালেন্স" else "BALANCE"
             }
-            val maxLabelWidthDp = (safeWidthDp - typo.padHorizDp * 2 - 28 - 10 - 27)
-                .coerceAtLeast(48)
+            val maxLabelWidthDp = (safeWidthDp - typo.padHorizDp * 2 - 23 - 5 - 23 - 6 - 27)
+                .coerceAtLeast(28)
                 .toFloat()
             val headerLabelDp = FinanceWidgetRenderer.fitHeaderTitleForEye(
                 titleText = balanceLabelText,
@@ -459,7 +459,18 @@ internal object FinanceCompactWidgetRenderer {
                 minBoxDp = 15f
             )
 
-            // 5. Working Tap PendingIntents (Card -> Home, Eye -> Toggle Hide, Top-Right + -> Add Transaction)
+            runCatching {
+                views.setContentDescription(
+                    R.id.widget_compact_voice_button,
+                    if (isBn) "ভয়েস এন্ট্রি" else "Voice Entry"
+                )
+                views.setContentDescription(
+                    R.id.widget_compact_add_button,
+                    if (isBn) "নতুন লেনদেন" else "Add Transaction"
+                )
+            }
+
+            // 5. Working Tap PendingIntents (Card -> Home, Eye -> Toggle Hide, Top-Right Voice -> Voice Entry, + -> Add Transaction)
             FinanceWidgetContracts.createLaunchPendingIntent(
                 context = context,
                 appWidgetId = appWidgetId,
@@ -488,6 +499,13 @@ internal object FinanceCompactWidgetRenderer {
                 views.setOnClickPendingIntent(R.id.widget_compact_income_row, togglePeriodPi)
                 views.setOnClickPendingIntent(R.id.widget_compact_expense_row, togglePeriodPi)
             }
+
+            FinanceWidgetContracts.createLaunchPendingIntent(
+                context = context,
+                appWidgetId = appWidgetId,
+                slot = FinanceWidgetContracts.SLOT_COMPACT_VOICE,
+                widgetAction = FinanceWidgetContracts.ACTION_VOICE
+            )?.let { views.setOnClickPendingIntent(R.id.widget_compact_voice_button, it) }
 
             FinanceWidgetContracts.createLaunchPendingIntent(
                 context = context,

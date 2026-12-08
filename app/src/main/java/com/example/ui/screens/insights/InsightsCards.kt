@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +51,8 @@ import com.example.data.model.AppLanguage
 import com.example.ui.components.TranslucentCard
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.CurrencyFormatter
 import kotlin.math.abs
 
@@ -83,6 +86,11 @@ fun SmartFinancialInsightsCard(
         if (language == AppLanguage.BANGLA) "বাস্তব লেনদেনের তথ্যের ওপর ভিত্তি করে তৈরি" else "Generated automatically from your actual records"
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val incomeColor = semanticIncomeColor(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
+    val modeColor = if (isIncomeMode) incomeColor else expenseColor
+
     TranslucentCard(
         modifier = modifier
             .fillMaxWidth()
@@ -100,15 +108,15 @@ fun SmartFinancialInsightsCard(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = (if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary).copy(alpha = 0.15f),
-                    contentColor = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary,
+                    color = modeColor.copy(alpha = 0.15f),
+                    contentColor = modeColor,
                     modifier = Modifier.size(32.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary,
+                            tint = modeColor,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -118,7 +126,7 @@ fun SmartFinancialInsightsCard(
                     Text(
                         text = headerTitle,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary,
+                            color = modeColor,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
                         )
@@ -152,7 +160,7 @@ fun SmartFinancialInsightsCard(
                                     .padding(top = 4.dp)
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(if (item.isPositive) IncomeGreen else MaterialTheme.colorScheme.primary)
+                                    .background(if (item.isPositive) incomeColor else expenseColor)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
@@ -1475,6 +1483,8 @@ fun DailySpendingSection(
     val avgDaily = dailyData.third.first
     val maxDaily = dailyData.third.second
     val daysList = dailyData.third.third
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val expenseColor = semanticExpenseColor(isDark)
 
     TranslucentCard(
         modifier = modifier
@@ -1511,14 +1521,14 @@ fun DailySpendingSection(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    color = expenseColor.copy(alpha = 0.12f)
                 ) {
                     Text(
                         text = if (isBangla) "দৈনিক" else "Daily",
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = expenseColor
                         )
                     )
                 }
@@ -1534,7 +1544,7 @@ fun DailySpendingSection(
                 // Today
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = ExpenseRed.copy(alpha = 0.1f),
+                    color = expenseColor.copy(alpha = 0.1f),
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
@@ -1550,7 +1560,7 @@ fun DailySpendingSection(
                             text = CurrencyFormatter.format(todaySpent, currencySymbol, language = language),
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = ExpenseRed,
+                                color = expenseColor,
                                 fontSize = 13.sp
                             )
                         )
@@ -1586,7 +1596,7 @@ fun DailySpendingSection(
                 // 7-day Average
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                    color = expenseColor.copy(alpha = 0.08f),
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
@@ -1602,7 +1612,7 @@ fun DailySpendingSection(
                             text = CurrencyFormatter.format(avgDaily, currencySymbol, language = language),
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = expenseColor,
                                 fontSize = 13.sp
                             )
                         )
@@ -1637,7 +1647,7 @@ fun DailySpendingSection(
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 12.sp,
                             fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = if (day.isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            color = if (day.isToday) expenseColor else MaterialTheme.colorScheme.onSurface
                         )
                     )
 
@@ -1654,7 +1664,7 @@ fun DailySpendingSection(
                                     .fillMaxWidth(ratio)
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(if (day.isToday) ExpenseRed else MaterialTheme.colorScheme.primary)
+                                    .background(if (day.isToday) expenseColor else expenseColor.copy(alpha = 0.72f))
                             )
                         }
                     }

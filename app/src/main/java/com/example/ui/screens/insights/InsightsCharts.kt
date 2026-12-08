@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +52,8 @@ import com.example.ui.InsightsPeriod
 import com.example.ui.components.TranslucentCard
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.CurrencyFormatter
 
 @Composable
@@ -75,7 +78,10 @@ fun SpendingTrendSection(
         mutableStateOf<Int?>(if (summary.points.isNotEmpty()) summary.points.lastIndex else null)
     }
 
-    val chartColor = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val incomeColor = semanticIncomeColor(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
+    val chartColor = if (isIncomeMode) incomeColor else expenseColor
 
     val title = if (isIncomeMode) {
         if (language == AppLanguage.BANGLA) "আয় প্রবণতা" else "Income Trend"
@@ -168,7 +174,7 @@ fun SpendingTrendSection(
                     )
                     Text(
                         text = CurrencyFormatter.format(summary.totalExpense, currencySymbol, language = language),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.onSurface)
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = if (isIncomeMode) incomeColor else MaterialTheme.colorScheme.onSurface)
                     )
                 }
 
@@ -186,7 +192,7 @@ fun SpendingTrendSection(
                         } else "-",
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = if (isIncomeMode) IncomeGreen else ExpenseRed
+                            color = if (isIncomeMode) incomeColor else expenseColor
                         )
                     )
                 }
@@ -371,7 +377,7 @@ fun SpendingTrendSection(
                                 text = p.label,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 10.sp,
-                                    color = if (i == selectedPointIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                    color = if (i == selectedPointIndex) chartColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                                     fontWeight = if (i == selectedPointIndex) FontWeight.Bold else FontWeight.Normal
                                 )
                             )
@@ -402,6 +408,8 @@ fun WhereYourMoneyWentSection(
         }
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val modeColor = if (isIncomeMode) semanticIncomeColor(isDark) else semanticExpenseColor(isDark)
     val totalExpense = categoryExpenses.sumOf { it.amount }
     var selectedCatName by remember(categoryExpenses) {
         mutableStateOf<String?>(categoryExpenses.firstOrNull()?.categoryName)
@@ -559,7 +567,7 @@ fun WhereYourMoneyWentSection(
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        color = if (isSel) modeColor else MaterialTheme.colorScheme.onSurface
                                     )
                                 )
                             }
@@ -662,6 +670,9 @@ fun CashFlowSection(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+    val isDarkCashFlow = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val cfIncomeColor = semanticIncomeColor(isDarkCashFlow)
+    val cfExpenseColor = semanticExpenseColor(isDarkCashFlow)
             // Overall Summary Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -669,7 +680,7 @@ fun CashFlowSection(
             ) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(IncomeGreen))
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(cfIncomeColor))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (language == AppLanguage.BANGLA) "মোট আয়" else "Total Income",
@@ -678,13 +689,13 @@ fun CashFlowSection(
                     }
                     Text(
                         text = CurrencyFormatter.format(summary.totalIncome, currencySymbol, language = language),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = IncomeGreen)
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = cfIncomeColor)
                     )
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(ExpenseRed))
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(cfExpenseColor))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (language == AppLanguage.BANGLA) "মোট ব্যয়" else "Total Expenses",
@@ -693,7 +704,7 @@ fun CashFlowSection(
                     }
                     Text(
                         text = CurrencyFormatter.format(summary.totalExpense, currencySymbol, language = language),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = ExpenseRed)
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = cfExpenseColor)
                     )
                 }
 
@@ -702,7 +713,7 @@ fun CashFlowSection(
                         text = if (language == AppLanguage.BANGLA) "নিট ক্যাশ ফ্লো" else "Net Cash Flow",
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                     )
-                    val netColor = if (summary.netCashFlow >= 0) IncomeGreen else ExpenseRed
+                    val netColor = if (summary.netCashFlow >= 0) cfIncomeColor else cfExpenseColor
                     Text(
                         text = CurrencyFormatter.format(summary.netCashFlow, currencySymbol, showSign = true, language = language),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = netColor)
@@ -761,7 +772,7 @@ fun CashFlowSection(
                                         .width(if (numMonths == 6) 12.dp else 7.dp)
                                         .height(incH)
                                         .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                        .background(IncomeGreen)
+                                        .background(cfIncomeColor)
                                 )
                                 // Expense bar
                                 Box(
@@ -769,7 +780,7 @@ fun CashFlowSection(
                                         .width(if (numMonths == 6) 12.dp else 7.dp)
                                         .height(expH)
                                         .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                        .background(ExpenseRed)
+                                        .background(cfExpenseColor)
                                 )
                             }
 
@@ -809,7 +820,7 @@ fun CashFlowSection(
                                 )
                             )
 
-                            val netColor = if (month.net >= 0) IncomeGreen else ExpenseRed
+                            val netColor = if (month.net >= 0) cfIncomeColor else cfExpenseColor
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = netColor.copy(alpha = 0.15f)
@@ -843,7 +854,7 @@ fun CashFlowSection(
                                     text = CurrencyFormatter.format(month.income, currencySymbol, language = language),
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = IncomeGreen
+                                        color = cfIncomeColor
                                     )
                                 )
                             }
@@ -860,7 +871,7 @@ fun CashFlowSection(
                                     text = CurrencyFormatter.format(month.expense, currencySymbol, language = language),
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        color = ExpenseRed
+                                        color = cfExpenseColor
                                     )
                                 )
                             }

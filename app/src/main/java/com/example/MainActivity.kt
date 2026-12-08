@@ -131,8 +131,13 @@ import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import com.example.ui.navigation.rememberScreenLazyListState
 import com.example.ui.components.CrystalLiquidSnackbarHost
+import com.example.ui.components.HomeOnboardingSpotlightOverlay
+import com.example.ui.components.HomeSpotlightRegistry
+import com.example.ui.components.HomeSpotlightTarget
+import com.example.ui.components.LocalHomeSpotlightRegistry
 import com.example.ui.components.VoiceTransactionDialog
 import com.example.ui.components.WhatsNewLaunchDialog
+import com.example.ui.components.homeSpotlightTarget
 import com.example.ui.screens.accounts.AccountDetailScreen
 import com.example.ui.screens.accounts.AccountsScreen
 import com.example.ui.screens.accounts.EditAccountScreen
@@ -613,10 +618,12 @@ fun MyWalletApp(viewModel: MainViewModel) {
     }
 
     val navSaveableStateHolder = rememberSaveableStateHolder()
+    val homeSpotlightRegistry = remember { HomeSpotlightRegistry() }
 
     CompositionLocalProvider(
         LocalFrostedBackdropState provides frostedBackdropState,
-        LocalHapticsEnabled provides extendedSettings.hapticFeedbackEnabled
+        LocalHapticsEnabled provides extendedSettings.hapticFeedbackEnabled,
+        LocalHomeSpotlightRegistry provides homeSpotlightRegistry
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -1122,7 +1129,7 @@ fun MyWalletApp(viewModel: MainViewModel) {
     }
 
     // Voice Transaction Entry Dialog
-    if (isVoiceDialogVisible) {
+    if (isVoiceDialogVisible && !isLocked) {
         VoiceTransactionDialog(
             viewModel = viewModel,
             onDismiss = { viewModel.isVoiceDialogVisible.value = false }
@@ -1162,13 +1169,38 @@ fun MyWalletApp(viewModel: MainViewModel) {
         onDismiss = { viewModel.dismissUpdateDialog() }
     )
 
-    // One-Time Liquid Glass "What's New" Launch Popup (Current Version Only, after app update)
+    // One-Time Liquid Glass "What's New" Launch Popup (Current Version Only, after install/upgrade)
     val launchWhatsNewRelease by viewModel.launchWhatsNewRelease.collectAsState()
-    if (launchWhatsNewRelease != null && !isLocked && !isUpdateDialogVisible) {
+    val shouldShowLaunchWhatsNew = launchWhatsNewRelease != null &&
+        currentTab == MainTab.HOME &&
+        currentSubScreenEntry == null &&
+        !isLocked &&
+        !isUpdateDialogVisible &&
+        restoreUiState is com.example.data.backup.RestoreUiState.Idle
+    if (shouldShowLaunchWhatsNew) {
         WhatsNewLaunchDialog(
             entry = launchWhatsNewRelease,
             language = settings?.language ?: AppLanguage.ENGLISH,
             onDismiss = { viewModel.dismissLaunchWhatsNewDialog() }
+        )
+    }
+
+    // Minimal, skippable first-time onboarding spotlight strictly on the Home screen
+    val showHomeOnboarding by viewModel.showHomeOnboardingTutorial.collectAsState()
+    val shouldShowHomeOnboardingOverlay = showHomeOnboarding &&
+        currentTab == MainTab.HOME &&
+        currentSubScreenEntry == null &&
+        !isLocked &&
+        !isVoiceDialogVisible &&
+        !isUpdateDialogVisible &&
+        launchWhatsNewRelease == null &&
+        restoreUiState is com.example.data.backup.RestoreUiState.Idle
+
+    if (shouldShowHomeOnboardingOverlay) {
+        HomeOnboardingSpotlightOverlay(
+            registry = homeSpotlightRegistry,
+            language = settings?.language ?: AppLanguage.ENGLISH,
+            onDismissOrComplete = { viewModel.completeOrSkipHomeOnboarding() }
         )
     }
 }
@@ -1419,11 +1451,18 @@ internal fun MyWalletBottomNavigationBar(
                         }
 
                         val tabInteractionSource = remember { MutableInteractionSource() }
+                        val tabSpotlightModifier = when (item.tab) {
+                            MainTab.ACTIVITY -> Modifier.homeSpotlightTarget(HomeSpotlightTarget.ACTIVITY_TAB)
+                            MainTab.PLAN -> Modifier.homeSpotlightTarget(HomeSpotlightTarget.PLAN_TAB)
+                            MainTab.INSIGHTS -> Modifier.homeSpotlightTarget(HomeSpotlightTarget.INSIGHTS_TAB)
+                            else -> Modifier
+                        }
 
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxSize()
+                                .then(tabSpotlightModifier)
                                 .clip(CircleShape)
                                 .clickable(
                                     interactionSource = tabInteractionSource,

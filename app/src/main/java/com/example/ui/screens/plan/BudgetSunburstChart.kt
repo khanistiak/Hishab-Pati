@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,7 @@ import com.example.ui.components.TranslucentCard
 import com.example.ui.components.getIconForName
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.semanticExpenseColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import java.util.Locale
@@ -180,7 +182,8 @@ fun BudgetSunburstCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (selectedSlice != null && isExpanded) {
-                        val pillAccent = MaterialTheme.colorScheme.primary
+                        val isDarkPill = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                        val pillAccent = semanticExpenseColor(isDarkPill)
                         Surface(
                             shape = CircleShape,
                             color = pillAccent.copy(alpha = 0.14f),

@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,8 +54,10 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AppLanguage
 import com.example.ui.components.TranslucentCard
-import com.example.ui.theme.IncomeGreen
-import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.semanticExpenseButtonColor
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeButtonColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.CurrencyFormatter
 
 import androidx.compose.material3.AlertDialog
@@ -229,6 +232,9 @@ private fun MainCategoryView(
         if (language == AppLanguage.BANGLA) "মোট ব্যয়" else "Total Spent"
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val modeColor = if (isIncomeMode) semanticIncomeColor(isDark) else semanticExpenseColor(isDark)
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -254,13 +260,13 @@ private fun MainCategoryView(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (isIncomeMode) IncomeGreen.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                contentColor = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary
+                color = modeColor.copy(alpha = 0.12f),
+                contentColor = modeColor
             ) {
                 Text(
                     text = "${categoryExpenses.size} ${if (language == AppLanguage.BANGLA) "খাত" else "Categories"}",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary,
+                        color = modeColor,
                         fontWeight = FontWeight.SemiBold
                     ),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -345,6 +351,7 @@ private fun MainCategoryView(
                         item = item,
                         currencySymbol = currencySymbol,
                         language = language,
+                        isIncomeMode = isIncomeMode,
                         onClick = { onCategoryClick(item.categoryName) }
                     )
                 }
@@ -358,8 +365,11 @@ private fun CategoryExpenseRow(
     item: CategoryExpenseItem,
     currencySymbol: String,
     language: AppLanguage,
+    isIncomeMode: Boolean = false,
     onClick: () -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val modeColor = if (isIncomeMode) semanticIncomeColor(isDark) else semanticExpenseColor(isDark)
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
@@ -425,7 +435,7 @@ private fun CategoryExpenseRow(
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary
+                                color = modeColor
                             )
                         )
                     }
@@ -483,6 +493,10 @@ private fun SubcategoryDetailView(
     } else {
         if (language == AppLanguage.BANGLA) "উপ-খাতভিত্তিক বিবরণ" else "Subcategory Breakdown"
     }
+
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val modeColor = if (isIncomeMode) semanticIncomeColor(isDark) else semanticExpenseColor(isDark)
+    val modeButtonColor = if (isIncomeMode) semanticIncomeButtonColor(isDark) else semanticExpenseButtonColor(isDark)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -590,7 +604,8 @@ private fun SubcategoryDetailView(
                 .testTag("view_transactions_btn"),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary
+                containerColor = modeButtonColor,
+                contentColor = Color.White
             )
         ) {
             Icon(
@@ -686,7 +701,7 @@ private fun SubcategoryDetailView(
                                         text = pct,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontSize = 11.sp,
-                                            color = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary,
+                                            color = modeColor,
                                             fontWeight = FontWeight.Medium
                                         )
                                     )
@@ -723,6 +738,10 @@ fun SubcategoryTransactionsDialog(
     onDismiss: () -> Unit,
     onViewInActivity: () -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val incomeColor = semanticIncomeColor(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
+    val modeColor = if (isIncomeMode) incomeColor else expenseColor
     val totalAmount = remember(transactions) { transactions.sumOf { it.amount } }
     val timeFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
 
@@ -747,12 +766,12 @@ fun SubcategoryTransactionsDialog(
                     )
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = (if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary).copy(alpha = 0.15f)
+                        color = modeColor.copy(alpha = 0.15f)
                     ) {
                         Text(
                             text = categoryName,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary,
+                                color = modeColor,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -823,7 +842,7 @@ fun SubcategoryTransactionsDialog(
                                         text = CurrencyFormatter.format(tx.amount, currencySymbol, language = language),
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isIncomeMode) IncomeGreen else ExpenseRed
+                                            color = modeColor
                                         )
                                     )
                                 }

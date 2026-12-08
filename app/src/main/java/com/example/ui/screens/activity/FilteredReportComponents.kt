@@ -115,6 +115,11 @@ import com.example.ui.components.CategoryIcon
 import com.example.ui.components.TranslucentCard
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.semanticExpenseButtonGradient
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeButtonGradient
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.theme.semanticTransferColor
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
 import java.text.SimpleDateFormat
@@ -367,8 +372,9 @@ fun BalanceTrendCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val isDarkBadge = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 val isPositive = netChange >= 0
-                val badgeColor = if (isPositive) IncomeGreen else ExpenseRed
+                val badgeColor = if (isPositive) semanticIncomeColor(isDarkBadge) else semanticExpenseColor(isDarkBadge)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = badgeColor.copy(alpha = 0.12f)
@@ -755,13 +761,18 @@ fun FilteredCategoryBreakdownCard(
                     val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     val chipUnselectedBg = if (isDarkSurface) Color(0xFF1E293B).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.85f)
                     val chipUnselectedBorder = if (isDarkSurface) Color.White.copy(alpha = 0.14f) else Color(0xFFE2E8F0)
+                    val allCategoriesSelectedBrush = if (isIncomeMode) {
+                        semanticIncomeButtonGradient(isDarkSurface)
+                    } else {
+                        semanticExpenseButtonGradient(isDarkSurface)
+                    }
                     Box(
                         modifier = Modifier
                             .height(44.dp)
                             .clip(RoundedCornerShape(22.dp))
                             .background(
                                 brush = if (isAllSelected) {
-                                    Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))
+                                    allCategoriesSelectedBrush
                                 } else {
                                     Brush.linearGradient(listOf(chipUnselectedBg, chipUnselectedBg))
                                 }
@@ -841,6 +852,9 @@ fun FilteredCategoryBreakdownCard(
             val isInspectingFilteredCategory = activeShare != null && selectedCategory?.equals(activeShare.categoryName, ignoreCase = true) == true
 
             if (activeShare != null || isCurrentlyFiltered) {
+                val isDarkActionSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                val actionBtnBg = if (isDarkActionSurface) Color(0xFF1E293B) else Color.White
+                val actionBtnBorder = if (isDarkActionSurface) Color.White.copy(alpha = 0.14f) else Color(0xFFCBD5E1)
                 Spacer(modifier = Modifier.height(16.dp))
 
                 if (isInspectingFilteredCategory) {
@@ -850,8 +864,8 @@ fun FilteredCategoryBreakdownCard(
                             onSelectCategory(null)
                         },
                         shape = RoundedCornerShape(14.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        color = actionBtnBg,
+                        border = BorderStroke(1.dp, actionBtnBorder),
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier
@@ -880,8 +894,8 @@ fun FilteredCategoryBreakdownCard(
                             onSelectCategory(activeShare.categoryName)
                         },
                         shape = RoundedCornerShape(14.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        color = actionBtnBg,
+                        border = BorderStroke(1.dp, actionBtnBorder),
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier
@@ -911,8 +925,8 @@ fun FilteredCategoryBreakdownCard(
                             onSelectCategory(null)
                         },
                         shape = RoundedCornerShape(14.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        color = actionBtnBg,
+                        border = BorderStroke(1.dp, actionBtnBorder),
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier
@@ -1144,6 +1158,10 @@ fun ApplyFiltersBottomSheet(
             }
 
             // 1. Transaction Type Selector (Expense, Income, Transfer)
+            val isDarkFilter = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val expSemantic = semanticExpenseColor(isDarkFilter)
+            val incSemantic = semanticIncomeColor(isDarkFilter)
+            val trfSemantic = semanticTransferColor(isDarkFilter)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1156,8 +1174,8 @@ fun ApplyFiltersBottomSheet(
                         tempCategory = null
                     },
                     shape = RoundedCornerShape(16.dp),
-                    color = if (isExp) ExpenseRed.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    border = if (isExp) BorderStroke(1.5.dp, ExpenseRed) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    color = if (isExp) expSemantic.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    border = if (isExp) BorderStroke(1.5.dp, expSemantic) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                     shadowElevation = 0.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier
@@ -1174,14 +1192,14 @@ fun ApplyFiltersBottomSheet(
                         Icon(
                             imageVector = Icons.Default.ArrowDownward,
                             contentDescription = null,
-                            tint = if (isExp) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isExp) expSemantic else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isBn) "খরচ" else "Expense",
                             fontWeight = if (isExp) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isExp) ExpenseRed else MaterialTheme.colorScheme.onSurface,
+                            color = if (isExp) expSemantic else MaterialTheme.colorScheme.onSurface,
                             fontSize = 13.sp
                         )
                     }
@@ -1195,8 +1213,8 @@ fun ApplyFiltersBottomSheet(
                         tempCategory = null
                     },
                     shape = RoundedCornerShape(16.dp),
-                    color = if (isInc) IncomeGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    border = if (isInc) BorderStroke(1.5.dp, IncomeGreen) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    color = if (isInc) incSemantic.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    border = if (isInc) BorderStroke(1.5.dp, incSemantic) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                     shadowElevation = 0.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier
@@ -1213,14 +1231,14 @@ fun ApplyFiltersBottomSheet(
                         Icon(
                             imageVector = Icons.Default.ArrowUpward,
                             contentDescription = null,
-                            tint = if (isInc) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isInc) incSemantic else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isBn) "আয়" else "Income",
                             fontWeight = if (isInc) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isInc) IncomeGreen else MaterialTheme.colorScheme.onSurface,
+                            color = if (isInc) incSemantic else MaterialTheme.colorScheme.onSurface,
                             fontSize = 13.sp
                         )
                     }
@@ -1228,15 +1246,14 @@ fun ApplyFiltersBottomSheet(
 
                 // Transfer
                 val isTrf = tempType == ActivityFilterType.TRANSFERS
-                val transferColor = MaterialTheme.colorScheme.primary
                 Surface(
                     onClick = {
                         tempType = ActivityFilterType.TRANSFERS
                         tempCategory = null
                     },
                     shape = RoundedCornerShape(16.dp),
-                    color = if (isTrf) transferColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    border = if (isTrf) BorderStroke(1.5.dp, transferColor) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    color = if (isTrf) trfSemantic.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    border = if (isTrf) BorderStroke(1.5.dp, trfSemantic) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                     shadowElevation = 0.dp,
                     tonalElevation = 0.dp,
                     modifier = Modifier
@@ -1253,14 +1270,14 @@ fun ApplyFiltersBottomSheet(
                         Icon(
                             imageVector = Icons.Default.SwapHoriz,
                             contentDescription = null,
-                            tint = if (isTrf) transferColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isTrf) trfSemantic else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isBn) "ট্রান্সফার" else "Transfer",
                             fontWeight = if (isTrf) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isTrf) transferColor else MaterialTheme.colorScheme.onSurface,
+                            color = if (isTrf) trfSemantic else MaterialTheme.colorScheme.onSurface,
                             fontSize = 13.sp
                         )
                     }
@@ -1686,9 +1703,11 @@ fun FilteredReportSummaryBar(
         ActivityFilterType.ALL -> if (isBn) "নেট ব্যালেন্স" else "Total Net"
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val amountColor = when (filterType) {
-        ActivityFilterType.EXPENSES -> ExpenseRed
-        ActivityFilterType.INCOME -> IncomeGreen
+        ActivityFilterType.EXPENSES -> semanticExpenseColor(isDark)
+        ActivityFilterType.INCOME -> semanticIncomeColor(isDark)
+        ActivityFilterType.TRANSFERS -> semanticTransferColor(isDark)
         else -> MaterialTheme.colorScheme.primary
     }
 
@@ -2438,21 +2457,25 @@ fun FilteredReportContent(
 
                 // Transaction Type Pill (e.g. Expense / Income / Transfer / All) - compact 34dp height
                 item {
+                    val isDarkPill = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    val expPillColor = semanticExpenseColor(isDarkPill)
+                    val incPillColor = semanticIncomeColor(isDarkPill)
+                    val trfPillColor = semanticTransferColor(isDarkPill)
                     val (typeLabel, typeBg, typeFg) = when (selectedFilter) {
                         ActivityFilterType.EXPENSES -> Triple(
                             if (isBn) "খরচ" else "Expense",
-                            ExpenseRed.copy(alpha = 0.16f),
-                            ExpenseRed
+                            expPillColor.copy(alpha = 0.16f),
+                            expPillColor
                         )
                         ActivityFilterType.INCOME -> Triple(
                             if (isBn) "আয়" else "Income",
-                            IncomeGreen.copy(alpha = 0.16f),
-                            IncomeGreen
+                            incPillColor.copy(alpha = 0.16f),
+                            incPillColor
                         )
                         ActivityFilterType.TRANSFERS -> Triple(
                             if (isBn) "ট্রান্সফার" else "Transfer",
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                            MaterialTheme.colorScheme.primary
+                            trfPillColor.copy(alpha = 0.16f),
+                            trfPillColor
                         )
                         ActivityFilterType.ALL -> Triple(
                             if (isBn) "সকল" else "All",

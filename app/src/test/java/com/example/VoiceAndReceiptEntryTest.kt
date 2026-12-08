@@ -158,6 +158,26 @@ class VoiceAndReceiptEntryTest {
         assertEquals("বাজারে ৫০০ টাকা খরচ বিকাশ থেকে", controller.state.value.recognizedText)
     }
 
+    @Test
+    fun testVoiceController_AutoCompleteToReview_TransitionsImmediatelyOnFinalSpeech() {
+        val controller = VoiceInputController(initialBanglaUi = false)
+        controller.onStartListeningRequested(hasPermission = true, isServiceAvailable = true)
+
+        val autoParsed = controller.onFinalTextCaptured(
+            finalSegment = "500 on groceries with cash",
+            autoCompleteToReview = true,
+            accounts = sampleAccounts,
+            categories = sampleCategories
+        )
+
+        assertNotNull(autoParsed)
+        assertTrue(controller.state.value.isReviewMode)
+        assertEquals(500.0, autoParsed!!.amount, 0.001)
+        assertEquals("Groceries", autoParsed.categoryName)
+        assertEquals("acc_cash", autoParsed.matchedAccountId)
+        assertEquals(TransactionType.EXPENSE, autoParsed.type)
+    }
+
     // Scenario 2: Server & Service errors show specific actionable messages (never generic server error)
     @Test
     fun testVoiceController_ServerAndServiceErrors_ShowActionableMessagesAndPreservePartialText() {

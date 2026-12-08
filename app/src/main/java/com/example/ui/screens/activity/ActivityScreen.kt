@@ -96,7 +96,9 @@ import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.ExpenseRed
-import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.theme.semanticTransferColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -635,17 +637,20 @@ fun ActivityScreen(
                     ) {
                         if (selectedFilter != ActivityFilterType.ALL) {
                             item(key = "filter_chip_type") {
-                                val typeLabel = when (selectedFilter) {
-                                    ActivityFilterType.EXPENSES -> AppStrings.t("expenses", language)
-                                    ActivityFilterType.INCOME -> AppStrings.t("income", language)
-                                    ActivityFilterType.TRANSFERS -> AppStrings.t("transfers", language)
-                                    else -> ""
+                                val isDarkChip = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                                val (typeLabel, typeTint) = when (selectedFilter) {
+                                    ActivityFilterType.EXPENSES -> AppStrings.t("expenses", language) to semanticExpenseColor(isDarkChip)
+                                    ActivityFilterType.INCOME -> AppStrings.t("income", language) to semanticIncomeColor(isDarkChip)
+                                    ActivityFilterType.TRANSFERS -> AppStrings.t("transfers", language) to semanticTransferColor(isDarkChip)
+                                    else -> "" to MaterialTheme.colorScheme.primary
                                 }
                                 AssistChip(
                                     onClick = { viewModel.activityFilter.value = ActivityFilterType.ALL },
-                                    label = { Text("$typeLabel ✕") },
+                                    label = { Text("$typeLabel ✕", color = typeTint, fontWeight = FontWeight.SemiBold) },
                                     shape = RoundedCornerShape(20.dp),
-                                    colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = typeTint.copy(alpha = if (isDarkChip) 0.22f else 0.14f)
+                                    )
                                 )
                             }
                         }
@@ -850,9 +855,9 @@ fun ActivityScreen(
                                     }
 
                                     val amountColor = when {
-                                        isIncome -> IncomeGreen
-                                        isExpense -> ExpenseRed
-                                        else -> MaterialTheme.colorScheme.onSurface
+                                        isIncome -> semanticIncomeColor(isDark)
+                                        isExpense -> semanticExpenseColor(isDark)
+                                        else -> semanticTransferColor(isDark)
                                     }
 
                                     val categorySubcategory = when {

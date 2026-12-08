@@ -68,8 +68,9 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
-import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -424,6 +425,8 @@ fun PlanScreen(
         }
 
         item(key = "monthly_budgets_card") {
+            val isDarkCard = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val expenseColor = semanticExpenseColor(isDarkCard)
             val hasBudget = totalBudget > 0.0
             val overallPct = if (hasBudget) ((totalSpent / totalBudget) * 100).toInt() else 0
             val overallProgress = if (hasBudget) (totalSpent / totalBudget).toFloat().coerceIn(0f, 1f) else 0f
@@ -448,7 +451,7 @@ fun PlanScreen(
                         )
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = (if (isOver) ExpenseRed else MaterialTheme.colorScheme.primary).copy(alpha = 0.12f)
+                            color = expenseColor.copy(alpha = 0.12f)
                         ) {
                             val badgeText = if (!hasBudget) {
                                 if (language == AppLanguage.BANGLA) "বাজেট সেট করুন" else "Set Budget"
@@ -461,7 +464,7 @@ fun PlanScreen(
                                 text = badgeText,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isOver) ExpenseRed else MaterialTheme.colorScheme.primary,
+                                color = expenseColor,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -491,7 +494,7 @@ fun PlanScreen(
                                 text = if (language == AppLanguage.BANGLA) "ব্যয়: ${CurrencyFormatter.format(totalSpent, currencySymbol)}" else "${CurrencyFormatter.format(totalSpent, currencySymbol)} spent",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isOver) ExpenseRed else MaterialTheme.colorScheme.onSurface
+                                color = if (isOver) expenseColor else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (language == AppLanguage.BANGLA) "সীমা: ${CurrencyFormatter.format(totalBudget, currencySymbol)}" else "Limit: ${CurrencyFormatter.format(totalBudget, currencySymbol)}",
@@ -508,7 +511,7 @@ fun PlanScreen(
                                 .fillMaxWidth()
                                 .height(7.dp)
                                 .clip(RoundedCornerShape(3.5.dp)),
-                            color = if (isOver) ExpenseRed else MaterialTheme.colorScheme.primary,
+                            color = expenseColor,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                     }
@@ -837,6 +840,9 @@ fun PlanDebtSummaryCard(
     language: AppLanguage = CurrencyFormatter.currentLanguage,
     onClick: () -> Unit
 ) {
+    val isDarkDebt = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val expenseColor = semanticExpenseColor(isDarkDebt)
+    val incomeColor = semanticIncomeColor(isDarkDebt)
     val isPayable = debt.type == DebtType.BORROWED
     val safePersonName = debt.personName.trim().ifEmpty {
         if (language == AppLanguage.BANGLA) "অজানা" else "Unknown"
@@ -864,7 +870,7 @@ fun PlanDebtSummaryCard(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (isPayable) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color(0xFFDCFCE7),
+                color = (if (isPayable) expenseColor else incomeColor).copy(alpha = if (isDarkDebt) 0.20f else 0.14f),
                 modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -875,7 +881,7 @@ fun PlanDebtSummaryCard(
                         } else {
                             if (language == AppLanguage.BANGLA) "ধার দেওয়া" else "Lent"
                         },
-                        tint = if (isPayable) MaterialTheme.colorScheme.primary else Color(0xFF16A34A),
+                        tint = if (isPayable) expenseColor else incomeColor,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -924,7 +930,7 @@ fun PlanDebtSummaryCard(
                     },
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        color = if (isEffectivelySettled) IncomeGreen else if (isPayable) MaterialTheme.colorScheme.onBackground else IncomeGreen
+                        color = if (isEffectivelySettled) incomeColor else if (isPayable) expenseColor else incomeColor
                     )
                 )
                 val resolvedDueStr = debt.resolvedDueDateStr(language)
@@ -934,7 +940,7 @@ fun PlanDebtSummaryCard(
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = IncomeGreen
+                            color = incomeColor
                         )
                     )
                 } else if (resolvedDueStr.isNotBlank()) {

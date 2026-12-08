@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.SubcategoryEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -331,25 +332,54 @@ class VoiceInputController(
         }
     }
 
-    fun onResults(resultsBundle: Bundle?) {
+    fun onResults(
+        resultsBundle: Bundle?,
+        autoCompleteToReview: Boolean = false,
+        accounts: List<AccountEntity> = emptyList(),
+        categories: List<CategoryEntity> = emptyList(),
+        subcategories: List<SubcategoryEntity> = emptyList()
+    ): ParsedVoiceTransaction? {
         val bestMatch = extractBestRecognitionCandidate(resultsBundle, SpeechRecognizer.RESULTS_RECOGNITION, RecognizerIntent.EXTRA_RESULTS)
         val hasMatch = bestMatch.isNotBlank()
         Log.d(TAG, "Callback received: onResults (hasTranscript=$hasMatch, charLength=${bestMatch.length})")
-        onFinalTextCaptured(bestMatch)
+        return onFinalTextCaptured(
+            finalSegment = bestMatch,
+            autoCompleteToReview = autoCompleteToReview,
+            accounts = accounts,
+            categories = categories,
+            subcategories = subcategories
+        )
     }
 
     /**
      * Handles final recognized speech segment from SpeechRecognizer or system RecognizerIntent.
-     * Updates recognizedText so the user can check what was captured, and waits for the user
-     * to tap "Complete Voice Input" (never auto-completes or auto-saves).
+     * Updates recognizedText and, when autoCompleteToReview = true and usable text was captured,
+     * immediately parses the speech and transitions to the Review Transaction screen.
      */
-    fun onFinalTextCaptured(finalSegment: String) {
+    fun onFinalTextCaptured(
+        finalSegment: String,
+        autoCompleteToReview: Boolean = false,
+        accounts: List<AccountEntity> = emptyList(),
+        categories: List<CategoryEntity> = emptyList(),
+        subcategories: List<SubcategoryEntity> = emptyList()
+    ): ParsedVoiceTransaction? {
         val isBn = _state.value.isBanglaUi
         val cleanSegment = finalSegment.trim()
         if (cleanSegment.isNotEmpty()) {
             val fullText = combineWithPrefix(committedPrefix, cleanSegment)
             committedPrefix = fullText
-            Log.d(TAG, "Final transcript delivered to state: totalLength=${fullText.length}")
+            val hasUsable = fullText.any { it.isLetterOrDigit() }
+            val autoParsed = if (autoCompleteToReview && hasUsable) {
+                VoiceTransactionParser.parse(
+                    spokenText = fullText,
+                    accounts = accounts,
+                    categories = categories,
+                    subcategories = subcategories
+                )
+            } else {
+                null
+            }
+            Log.d(TAG, "Final transcript delivered to state: totalLength=${fullText.length}, autoReview=${autoParsed != null}")
             _state.update {
                 it.copy(
                     isListening = false,
@@ -359,14 +389,27 @@ class VoiceInputController(
                     hasReceivedTranscript = true,
                     statusNotice = null,
                     errorMessage = null,
-                    lastErrorCode = null
+                    lastErrorCode = null,
+                    isReviewMode = if (autoParsed != null) true else it.isReviewMode,
+                    parsedTransaction = autoParsed ?: it.parsedTransaction
                 )
             }
+            return autoParsed
         } else {
             Log.d(TAG, "Final transcript empty/blank")
             val existing = _state.value.recognizedText.trim()
             if (existing.any { it.isLetterOrDigit() }) {
                 committedPrefix = existing
+                val autoParsed = if (autoCompleteToReview) {
+                    VoiceTransactionParser.parse(
+                        spokenText = existing,
+                        accounts = accounts,
+                        categories = categories,
+                        subcategories = subcategories
+                    )
+                } else {
+                    null
+                }
                 _state.update {
                     it.copy(
                         isListening = false,
@@ -374,9 +417,12 @@ class VoiceInputController(
                         lastCallback = "onResults(preserved)",
                         statusNotice = null,
                         errorMessage = null,
-                        lastErrorCode = null
+                        lastErrorCode = null,
+                        isReviewMode = if (autoParsed != null) true else it.isReviewMode,
+                        parsedTransaction = autoParsed ?: it.parsedTransaction
                     )
                 }
+                return autoParsed
             } else {
                 _state.update {
                     it.copy(
@@ -392,18 +438,25 @@ class VoiceInputController(
                         }
                     )
                 }
+                return null
             }
         }
     }
 
-    fun onError(errorCode: Int) {
+    fun onError(
+        errorCode: Int,
+        autoCompleteToReview: Boolean = false,
+        accounts: List<AccountEntity> = emptyList(),
+        categories: List<CategoryEntity> = emptyList(),
+        subcategories: List<SubcategoryEntity> = emptyList()
+    ): ParsedVoiceTransaction? {
         val isBn = _state.value.isBanglaUi
         val errorName = getErrorCodeName(errorCode)
         Log.w(TAG, "Callback received: onError: code=$errorCode ($errorName)")
 
         if (errorCode == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
             onPermissionResult(false)
-            return
+            return null
         }
 
         val currentHasUsableText = _state.value.hasUsableText
@@ -412,22 +465,35 @@ class VoiceInputController(
         }
 
         // If the user already captured valid speech before a trailing silence timeout or no-match,
-        // keep the captured text intact and allow them to review & tap Complete Voice Input.
+        // keep the captured text intact and auto-transition to Review Transaction if requested.
         if (currentHasUsableText && (
                 errorCode == SpeechRecognizer.ERROR_NO_MATCH ||
                     errorCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
                     errorCode == SpeechRecognizer.ERROR_CLIENT
                 )
         ) {
+            val autoParsed = if (autoCompleteToReview) {
+                VoiceTransactionParser.parse(
+                    spokenText = _state.value.recognizedText.trim(),
+                    accounts = accounts,
+                    categories = categories,
+                    subcategories = subcategories
+                )
+            } else {
+                null
+            }
             _state.update {
                 it.copy(
                     isListening = false,
+                    isSystemDialogLaunching = false,
                     lastCallback = "onError($errorCode:$errorName, ignored due to usable text)",
                     errorMessage = null,
-                    lastErrorCode = null
+                    lastErrorCode = null,
+                    isReviewMode = if (autoParsed != null) true else it.isReviewMode,
+                    parsedTransaction = autoParsed ?: it.parsedTransaction
                 )
             }
-            return
+            return autoParsed
         }
 
         val message = when (errorCode) {
@@ -522,6 +588,7 @@ class VoiceInputController(
                 errorMessage = message
             )
         }
+        return null
     }
 
     fun updateRecognizedText(text: String) {
@@ -561,7 +628,8 @@ class VoiceInputController(
      */
     fun completeVoiceInput(
         accounts: List<AccountEntity>,
-        categories: List<CategoryEntity>
+        categories: List<CategoryEntity>,
+        subcategories: List<SubcategoryEntity> = emptyList()
     ): ParsedVoiceTransaction? {
         val isBn = _state.value.isBanglaUi
         val currentText = _state.value.recognizedText.trim()
@@ -582,7 +650,12 @@ class VoiceInputController(
             return null
         }
 
-        val parsed = VoiceTransactionParser.parse(currentText, accounts, categories)
+        val parsed = VoiceTransactionParser.parse(
+            spokenText = currentText,
+            accounts = accounts,
+            categories = categories,
+            subcategories = subcategories
+        )
         _state.update {
             it.copy(
                 isListening = false,

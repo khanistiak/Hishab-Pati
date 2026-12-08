@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,8 +44,8 @@ import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
 import com.example.ui.components.TranslucentCard
-import com.example.ui.theme.ExpenseRed
-import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.CurrencyFormatter
 
 private data class DonutSegment(
@@ -125,6 +126,9 @@ fun Top5CategoriesCard(
         if (language == AppLanguage.BANGLA) "ব্যয়ের সামগ্রিক চিত্র ও বিশ্লেষণ" else "Unified spending analysis"
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val modeColor = if (isIncomeMode) semanticIncomeColor(isDark) else semanticExpenseColor(isDark)
+
     val centerLabel = if (isIncomeMode) {
         if (language == AppLanguage.BANGLA) "মোট আয়" else "Total Income"
     } else {
@@ -167,8 +171,8 @@ fun Top5CategoriesCard(
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = (if (isIncomeMode) IncomeGreen else ExpenseRed).copy(alpha = 0.12f),
-                    contentColor = if (isIncomeMode) IncomeGreen else ExpenseRed
+                    color = modeColor.copy(alpha = 0.12f),
+                    contentColor = modeColor
                 ) {
                     Text(
                         text = if (isIncomeMode) {
@@ -178,7 +182,7 @@ fun Top5CategoriesCard(
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            color = if (isIncomeMode) IncomeGreen else ExpenseRed
+                            color = modeColor
                         ),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
@@ -281,7 +285,7 @@ fun Top5CategoriesCard(
                                         // Rank Badge
                                         Surface(
                                             shape = CircleShape,
-                                            color = (if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary).copy(alpha = 0.15f),
+                                            color = modeColor.copy(alpha = 0.15f),
                                             modifier = Modifier.size(24.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
@@ -295,7 +299,7 @@ fun Top5CategoriesCard(
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary
+                                                        color = modeColor
                                                     )
                                                 )
                                             }
@@ -353,7 +357,7 @@ fun Top5CategoriesCard(
                                                 style = MaterialTheme.typography.bodySmall.copy(
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Medium,
-                                                    color = if (isIncomeMode) IncomeGreen else MaterialTheme.colorScheme.primary
+                                                    color = modeColor
                                                 )
                                             )
                                         }

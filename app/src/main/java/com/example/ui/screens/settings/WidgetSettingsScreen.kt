@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -926,35 +927,71 @@ private fun WidgetLivePreviewCard(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color(0x0D0F172A), Color(0x1A0F172A))
-                                    )
-                                )
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color(0x45FFFFFF), Color(0x22FFFFFF), Color(0x2CFFFFFF))
-                                    )
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(Color(0x99FFFFFF), Color(0x52FFFFFF), Color(0x6EFFFFFF))
-                                    ),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color(0x0D0F172A), Color(0x1A0F172A))
+                                        )
+                                    )
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color(0x45FFFFFF), Color(0x22FFFFFF), Color(0x2CFFFFFF))
+                                        )
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(Color(0x99FFFFFF), Color(0x52FFFFFF), Color(0x6EFFFFFF))
+                                        ),
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = if (isBangla) "ভয়েস এন্ট্রি" else "Voice Entry",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color(0x0D0F172A), Color(0x1A0F172A))
+                                        )
+                                    )
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color(0x45FFFFFF), Color(0x22FFFFFF), Color(0x2CFFFFFF))
+                                        )
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(Color(0x99FFFFFF), Color(0x52FFFFFF), Color(0x6EFFFFFF))
+                                        ),
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = if (isBangla) "নতুন লেনদেন" else "Add Transaction",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
 

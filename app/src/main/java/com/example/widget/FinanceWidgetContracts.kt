@@ -42,6 +42,7 @@ object FinanceWidgetContracts {
     const val SLOT_COMPACT_EYE_TOGGLE = 12
     const val SLOT_CASHFLOW_PERIOD_TOGGLE = 13
     const val SLOT_COMPACT_CASHFLOW_PERIOD_TOGGLE = 14
+    const val SLOT_COMPACT_VOICE = 15
     const val SLOT_TX_BASE = 20
     const val SLOT_SECTION_ROW_BASE = 40
 

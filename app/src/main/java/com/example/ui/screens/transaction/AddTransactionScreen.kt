@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -80,7 +81,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -127,7 +127,14 @@ import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.TransferBlue
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticExpenseButtonColor
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeButtonColor
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.theme.semanticTransferColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -142,6 +149,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.zIndex
 import com.example.ui.ActiveWalletSheet
@@ -512,15 +520,6 @@ fun AddTransactionScreen(
         }
     }
 
-    val notesInteractionSource = remember { MutableInteractionSource() }
-    LaunchedEffect(notesInteractionSource) {
-        notesInteractionSource.interactions.collect { interaction ->
-            if (interaction is PressInteraction.Release || interaction is FocusInteraction.Focus) {
-                isCalculatorVisible = false
-            }
-        }
-    }
-
     var pendingReceiptUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var capturedReceiptBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingReceiptReview by remember { mutableStateOf<ParsedReceiptData?>(null) }
@@ -848,7 +847,7 @@ fun AddTransactionScreen(
             scrollState = scrollState,
             defaultHeaderHeight = 56.dp,
             extraTopGap = 4.dp,
-            bottomNavClearance = 96.dp,
+            bottomNavClearance = 84.dp,
             isActive = isBackdropActive
         )
         val headerPillBg = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.72f else 0.78f)
@@ -869,7 +868,8 @@ fun AddTransactionScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Scrollable Content Underneath Seamless Frosted Header
+            // Scrollable Content Underneath Seamless Frosted Header & Pinned Bottom Save Button
+            val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -878,6 +878,7 @@ fun AddTransactionScreen(
                         contentLayer = glassLayout.contentGraphicsLayer,
                         isActive = isBackdropActive
                     )
+                    .imePadding()
                     .verticalScroll(scrollState)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -889,9 +890,8 @@ fun AddTransactionScreen(
                     .padding(horizontal = 16.dp)
                     .padding(
                         top = glassLayout.contentPadding.calculateTopPadding(),
-                        bottom = glassLayout.contentPadding.calculateBottomPadding()
+                        bottom = if (isImeVisible) 12.dp else glassLayout.contentPadding.calculateBottomPadding()
                     )
-                    .imePadding()
                     .testTag("add_transaction_scroll_content")
             ) {
                     // Voice or Receipt Feedback Banner
@@ -1056,45 +1056,89 @@ fun AddTransactionScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // 2. Segmented Tabs: Expense, Income, Transfer (Single Sliding Capsule Pill)
-                TransactionTypeSegmentedTabs(
-                    selectedType = selectedType,
-                    language = language,
-                    onSelectType = { newType ->
-                        if (newType != selectedType) {
-                            selectedType = newType
-                            when (newType) {
-                                TransactionType.EXPENSE -> {
-                                    val defaultCat = effectiveCategories.firstOrNull { !it.isIncome && !it.isTransfer && it.isActive }
-                                        ?: effectiveCategories.firstOrNull { !it.isIncome && !it.isTransfer }
-                                    if (defaultCat != null) {
-                                        selectedCategoryName = defaultCat.name
-                                        selectedSubcategoryName = ""
-                                    }
-                                }
-                                TransactionType.INCOME -> {
-                                    val defaultCat = effectiveCategories.firstOrNull { it.isIncome && it.isActive }
-                                        ?: effectiveCategories.firstOrNull { it.isIncome }
-                                    if (defaultCat != null) {
-                                        selectedCategoryName = defaultCat.name
-                                        selectedSubcategoryName = ""
-                                    }
-                                }
-                                else -> Unit
-                            }
+                // 2. Segmented Tabs: Expense, Income, Transfer (or locked flow badge for Lent/Borrowed debt records)
+                if (selectedType == TransactionType.LEND || selectedType == TransactionType.BORROW) {
+                    val isBorrowFlow = selectedType == TransactionType.BORROW
+                    val flowAccent = if (isBorrowFlow) IncomeGreen else ExpenseRed
+                    val flowLabel = if (isBorrowFlow) {
+                        if (isBn) "↓ ঋণ গ্রহণ (ওয়ালেটে যোগ)" else "Borrowed • Added to Wallet"
+                    } else {
+                        if (isBn) "↑ ঋণ প্রদান (ওয়ালেট থেকে বিয়োগ)" else "Lent • Deducted from Wallet"
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = flowAccent.copy(alpha = if (isDark) 0.16f else 0.10f),
+                        border = BorderStroke(1.dp, flowAccent.copy(alpha = if (isDark) 0.35f else 0.25f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .testTag("debt_tx_locked_type_pill")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = flowLabel,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = bilingualFontFamily(flowLabel, OutfitFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = flowAccent
+                                )
+                            )
                         }
                     }
-                )
+                } else {
+                    TransactionTypeSegmentedTabs(
+                        selectedType = selectedType,
+                        language = language,
+                        onSelectType = { newType ->
+                            if (newType != selectedType) {
+                                selectedType = newType
+                                when (newType) {
+                                    TransactionType.EXPENSE -> {
+                                        val defaultCat = effectiveCategories.firstOrNull { !it.isIncome && !it.isTransfer && it.isActive }
+                                            ?: effectiveCategories.firstOrNull { !it.isIncome && !it.isTransfer }
+                                        if (defaultCat != null) {
+                                            selectedCategoryName = defaultCat.name
+                                            selectedSubcategoryName = ""
+                                        }
+                                    }
+                                    TransactionType.INCOME -> {
+                                        val defaultCat = effectiveCategories.firstOrNull { it.isIncome && it.isActive }
+                                            ?: effectiveCategories.firstOrNull { it.isIncome }
+                                        if (defaultCat != null) {
+                                            selectedCategoryName = defaultCat.name
+                                            selectedSubcategoryName = ""
+                                        }
+                                    }
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // 3. Simplified, Compact Amount Section (with Prominent Calculator Button)
+                val isDarkSemantic = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                val activeTypeSemantic = when (selectedType) {
+                    TransactionType.EXPENSE, TransactionType.LEND -> semanticExpenseColor(isDarkSemantic)
+                    TransactionType.INCOME, TransactionType.BORROW -> semanticIncomeColor(isDarkSemantic)
+                    TransactionType.TRANSFER -> semanticTransferColor(isDarkSemantic)
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val calcButtonSemantic = when (selectedType) {
+                    TransactionType.EXPENSE, TransactionType.LEND -> semanticExpenseButtonColor(isDarkSemantic)
+                    TransactionType.INCOME, TransactionType.BORROW -> semanticIncomeButtonColor(isDarkSemantic)
+                    TransactionType.TRANSFER -> semanticTransferColor(isDarkSemantic)
+                    else -> MaterialTheme.colorScheme.primary
+                }
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
                         1.2.dp,
-                        if (isCalculatorVisible) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                        if (isCalculatorVisible) activeTypeSemantic.copy(alpha = 0.5f)
                         else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                     ),
                     shadowElevation = if (isCalculatorVisible) 3.dp else 1.dp,
@@ -1134,8 +1178,9 @@ fun AddTransactionScreen(
                             Text(
                                 text = currencySymbol,
                                 style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = activeTypeSemantic,
                                     fontSize = 24.sp
                                 )
                             )
@@ -1146,6 +1191,7 @@ fun AddTransactionScreen(
                             Text(
                                 text = displayStr,
                                 style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontFamily = bilingualFontFamily(displayStr, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = if (displayStr.length > 12) 20.sp else 24.sp,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -1158,11 +1204,13 @@ fun AddTransactionScreen(
                             val hasCalcOp = expression.contains("+") || expression.contains("-") ||
                                     expression.contains("×") || expression.contains("÷") || expression.contains("%")
                             if (hasCalcOp && liveEvaluatedAmount > 0) {
+                                val liveEvalText = " = ${CurrencyFormatter.format(liveEvaluatedAmount, "", language = language)}"
                                 Text(
-                                    text = " = ${CurrencyFormatter.format(liveEvaluatedAmount, "", language = language)}",
+                                    text = liveEvalText,
                                     style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = bilingualFontFamily(liveEvalText, OutfitFontFamily),
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = activeTypeSemantic,
                                         fontSize = 16.sp
                                     ),
                                     modifier = Modifier.padding(start = 8.dp)
@@ -1173,8 +1221,8 @@ fun AddTransactionScreen(
                         // Prominent Calculator Keypad Toggle Button
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isCalculatorVisible) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            color = if (isCalculatorVisible) calcButtonSemantic
+                            else calcButtonSemantic.copy(alpha = 0.12f),
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(12.dp))
@@ -1192,7 +1240,7 @@ fun AddTransactionScreen(
                                 Icon(
                                     imageVector = Icons.Default.Calculate,
                                     contentDescription = if (isBn) "ক্যালকুলেটর খুলুন" else "Toggle Calculator",
-                                    tint = if (isCalculatorVisible) Color.White else MaterialTheme.colorScheme.primary,
+                                    tint = if (isCalculatorVisible) Color.White else calcButtonSemantic,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -1274,9 +1322,11 @@ fun AddTransactionScreen(
 
                             // Category Selection Field (for Expense & Income)
                             Column(modifier = Modifier.fillMaxWidth()) {
+                                val categoryLabelText = if (isBn) "ক্যাটাগরি" else "Category"
                                 Text(
-                                    text = if (isBn) "ক্যাটাগরি" else "Category",
+                                    text = categoryLabelText,
                                     style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = bilingualFontFamily(categoryLabelText, OutfitFontFamily),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -1328,27 +1378,31 @@ fun AddTransactionScreen(
 
                                         Spacer(modifier = Modifier.width(12.dp))
 
-                                         Column(modifier = Modifier.weight(1f)) {
-                                             Text(
-                                                 text = currentCategory?.getDisplayName(language) ?: selectedCategoryName,
-                                                 style = MaterialTheme.typography.titleMedium.copy(
-                                                     fontWeight = FontWeight.Bold,
-                                                     fontSize = 15.sp,
-                                                     color = MaterialTheme.colorScheme.onSurface
-                                                 )
-                                             )
-                                             if (extendedSettings.enableSubcategories && selectedSubcategoryName.isNotBlank()) {
-                                                 Text(
-                                                     text = currentSubEntity?.getDisplayName(language) ?: selectedSubcategoryName,
-                                                     style = MaterialTheme.typography.bodySmall.copy(
-                                                         fontSize = 12.sp,
-                                                         color = MaterialTheme.colorScheme.primary
-                                                     ),
-                                                     maxLines = 1,
-                                                     overflow = TextOverflow.Ellipsis
-                                                 )
-                                             }
-                                         }
+                                        val categoryDisplayName = currentCategory?.getDisplayName(language) ?: selectedCategoryName
+                                        val subDisplayName = currentSubEntity?.getDisplayName(language) ?: selectedSubcategoryName
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = categoryDisplayName,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontFamily = bilingualFontFamily(categoryDisplayName, OutfitFontFamily),
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 15.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            )
+                                            if (extendedSettings.enableSubcategories && selectedSubcategoryName.isNotBlank()) {
+                                                Text(
+                                                    text = subDisplayName,
+                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                        fontFamily = bilingualFontFamily(subDisplayName, OutfitFontFamily),
+                                                        fontSize = 12.sp,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
 
                                         Surface(
                                             shape = CircleShape,
@@ -1424,19 +1478,20 @@ fun AddTransactionScreen(
 
                 val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 val activeTypeAccent = when (selectedType) {
-                    TransactionType.EXPENSE -> ExpenseRed
-                    TransactionType.INCOME -> IncomeGreen
-                    TransactionType.TRANSFER -> TransferBlue
+                    TransactionType.EXPENSE, TransactionType.LEND -> semanticExpenseColor(isDarkTheme)
+                    TransactionType.INCOME, TransactionType.BORROW -> semanticIncomeColor(isDarkTheme)
+                    TransactionType.TRANSFER -> semanticTransferColor(isDarkTheme)
                     else -> MaterialTheme.colorScheme.primary
                 }
                 val primaryBadgeAccent = MaterialTheme.colorScheme.primary
-                val secondaryBadgeAccent = MaterialTheme.colorScheme.secondary
 
                 // 6. Transaction Name (Elevated Tactile Bento Input)
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    val txNameLabel = AppStrings.t("transaction_name_label", language)
                     Text(
-                        text = AppStrings.t("transaction_name_label", language),
+                        text = txNameLabel,
                         style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = bilingualFontFamily(txNameLabel, OutfitFontFamily),
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
@@ -1463,7 +1518,7 @@ fun AddTransactionScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // 7. Date Selector Card (Elevated Tactile Bento Input)
                 BentoTransactionDateField(
@@ -1477,52 +1532,10 @@ fun AddTransactionScreen(
                     testTag = "transaction_date_picker"
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 8. Note Field (optional) (Elevated Tactile Bento Input)
-                BentoTransactionTextField(
-                    value = notes,
-                    onValueChange = {
-                        isCalculatorVisible = false
-                        notes = it
-                    },
-                    placeholder = AppStrings.t("note_optional", language),
-                    leadingIcon = Icons.Rounded.Notes,
-                    iconTint = if (isDarkTheme) androidx.compose.ui.graphics.lerp(secondaryBadgeAccent, Color.White, 0.28f) else secondaryBadgeAccent,
-                    badgeBackgroundColor = secondaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.20f else 0.10f),
-                    badgeBorderColor = secondaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.30f else 0.18f),
-                    activeAccentColor = activeTypeAccent,
-                    interactionSource = notesInteractionSource,
-                    singleLine = false,
-                    maxLines = 4,
-                    onFocusGained = { isCalculatorVisible = false },
-                    testTag = "transaction_notes_input"
-                )
-
-                // 8b. Additional Options: Exclude from budgets toggle (Expense mode only)
-                AnimatedVisibility(
-                    visible = selectedType == TransactionType.EXPENSE,
-                    enter = fadeIn(tween(180)) + expandVertically(tween(200)),
-                    exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        AdditionalOptionsBudgetToggleCard(
-                            excludeFromBudgets = excludeFromBudgets,
-                            onToggleExclude = {
-                                commitAndCloseCalculator()
-                                focusManager.clearFocus()
-                                excludeFromBudgets = it
-                            },
-                            language = language
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // 9. Fixed Save Pill Button (No Surrounding Box, Border, or Bottom Bar Container)
+            // 8. Always-Pinned Bottom Save Pill Button (Stays anchored at bottom even when IME or Calculator is open)
             val finalAmountToSave = if (liveEvaluatedAmount > 0) liveEvaluatedAmount else CalculatorEvaluator.evaluate(expression)
             val isDebtLinked = !linkedDebtId.isNullOrBlank()
             val isValidAccountSelection = if (selectedType == TransactionType.TRANSFER) {
@@ -1532,9 +1545,9 @@ fun AddTransactionScreen(
             }
             val saveButtonEnabled = finalAmountToSave > 0 && isValidAccountSelection
             val activeSaveColor = when (selectedType) {
-                TransactionType.EXPENSE -> MaterialTheme.colorScheme.primary
-                TransactionType.INCOME -> Color(0xFF10B981)
-                TransactionType.TRANSFER -> Color(0xFF3B82F6)
+                TransactionType.EXPENSE, TransactionType.LEND -> semanticExpenseButtonColor(isDark)
+                TransactionType.INCOME, TransactionType.BORROW -> semanticIncomeButtonColor(isDark)
+                TransactionType.TRANSFER -> semanticTransferColor(isDark)
                 else -> MaterialTheme.colorScheme.primary
             }
             val disabledSaveContainerColor = if (isDark) Color(0xFF282D3E) else Color(0xFFE2E6EF)
@@ -1593,7 +1606,6 @@ fun AddTransactionScreen(
                     .align(Alignment.BottomCenter)
                     .zIndex(3f)
                     .navigationBarsPadding()
-                    .imePadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .fillMaxWidth()
                     .height(52.dp)
@@ -1612,6 +1624,7 @@ fun AddTransactionScreen(
                 Text(
                     text = saveButtonText,
                     style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = bilingualFontFamily(saveButtonText, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
                         color = if (saveButtonEnabled) Color.White else disabledSaveContentColor,
                         fontSize = 16.sp
@@ -1680,6 +1693,7 @@ fun AddTransactionScreen(
                     Text(
                         text = headingText,
                         style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = bilingualFontFamily(headingText, OutfitFontFamily),
                             fontWeight = FontWeight.Bold,
                             fontSize = 19.sp,
                             color = MaterialTheme.colorScheme.onBackground
@@ -1834,7 +1848,11 @@ fun AddTransactionScreen(
             subcategories = effectiveSubcategories,
             language = language,
             enableSubcategories = extendedSettings.enableSubcategories,
-            onTypeChanged = { selectedType = it },
+            onTypeChanged = { nextType ->
+                if (selectedType != TransactionType.LEND && selectedType != TransactionType.BORROW) {
+                    selectedType = nextType
+                }
+            },
             onCategorySelected = { catName, subName ->
                 selectedCategoryName = catName
                 selectedSubcategoryName = if (extendedSettings.enableSubcategories) subName else ""
@@ -2175,10 +2193,17 @@ fun AddTransactionScreen(
                 }
                 if (parsed.hasConfidentAccount && parsed.matchedAccountId != null) {
                     selectedAccountId = parsed.matchedAccountId
+                    userManuallyChangedWallet = true
                     val accName = accounts.firstOrNull { it.id == parsed.matchedAccountId }?.name
                     if (accName != null) {
                         populated.add(if (isBn) "ওয়ালেট: $accName" else "Wallet: $accName")
                     }
+                }
+                if (parsed.type == TransactionType.TRANSFER && parsed.matchedToAccountId != null) {
+                    selectedToAccountId = parsed.matchedToAccountId
+                }
+                if (parsed.hasConfidentDate && parsed.dateMillis != null) {
+                    selectedDateTimestamp = parsed.dateMillis
                 }
                 if (parsed.type != selectedType) {
                     selectedType = parsed.type

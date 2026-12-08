@@ -68,7 +68,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -186,18 +189,28 @@ import com.example.ui.components.AvatarBadge
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.FrostedGlassSurface
+import com.example.ui.components.HomeSpotlightTarget
 import com.example.ui.components.LocalFrostedBackdropState
+import com.example.ui.components.LocalHomeSpotlightRegistry
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.homeSpotlightTarget
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.style.TextAlign
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.isRoyalIndigoSignature
 import com.example.ui.theme.resolveThemeAwareAvatarColor
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.theme.semanticTransferColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -230,6 +243,7 @@ fun HomeScreen(
         viewModel.setWidgetHideBalance(isBalanceVisible)
     }
     var isSpentTodayMode by remember { mutableStateOf(true) }
+    var showSpendingStreakSheet by remember { mutableStateOf(false) }
 
     val netWorth = remember(accounts, debts) { viewModel.calculateNetWorth(accounts, debts) }
     val lang = settings?.language ?: com.example.data.model.AppLanguage.ENGLISH
@@ -344,6 +358,95 @@ fun HomeScreen(
         themePrimary = MaterialTheme.colorScheme.primary
     )
 
+    val spotlightRegistry = LocalHomeSpotlightRegistry.current
+    val spotlightDensity = LocalDensity.current
+    LaunchedEffect(spotlightRegistry, homeCustomization, spotlightDensity) {
+        val registry = spotlightRegistry ?: return@LaunchedEffect
+        val scrollHeadroomPx = with(spotlightDensity) { 80.dp.roundToPx() }
+        val topSafeMarginPx = with(spotlightDensity) { 24.dp.roundToPx() }
+        val bottomSafeMarginPx = with(spotlightDensity) { 120.dp.roundToPx() }
+
+        val activeSections = UserSettingsPreferences
+            .normalizeHomeSectionOrder(homeCustomization.sectionOrder)
+            .filter { key ->
+                when (key) {
+                    "budget" -> homeCustomization.showBudgetProgress
+                    "bills" -> homeCustomization.showUpcomingBills
+                    "recent_activity" -> homeCustomization.showRecentActivity
+                    "savings" -> homeCustomization.showSavingsGoals
+                    "financial_health" -> homeCustomization.showFinancialHealth
+                    "smart_insights" -> homeCustomization.showSmartInsights
+                    "top_spending" -> homeCustomization.showTopSpending
+                    "spending_by_day" -> homeCustomization.showSpendingByDay
+                    "spending_streak" -> homeCustomization.showSpendingStreak
+                    "shortcuts" -> homeCustomization.showQuickShortcuts
+                    else -> false
+                }
+            }
+
+        snapshotFlow { registry.activeTarget }
+            .distinctUntilChanged()
+            .collectLatest { activeSpotlightTarget ->
+                val targetSectionKey = when (activeSpotlightTarget) {
+                    HomeSpotlightTarget.TOTAL_BALANCE,
+                    HomeSpotlightTarget.ACCOUNTS -> "accounts"
+                    HomeSpotlightTarget.BUDGET -> "budget"
+                    HomeSpotlightTarget.UPCOMING_BILLS -> "bills"
+                    HomeSpotlightTarget.VOICE_ENTRY,
+                    HomeSpotlightTarget.SCAN_RECEIPT -> "shortcuts"
+                    // Bottom navigation tabs stay pinned — never scroll Home list back to top
+                    HomeSpotlightTarget.ACTIVITY_TAB,
+                    HomeSpotlightTarget.PLAN_TAB,
+                    HomeSpotlightTarget.INSIGHTS_TAB,
+                    null -> null
+                }
+
+                if (targetSectionKey == "accounts") {
+                    if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 16) {
+                        registry.isScrollingToTarget = true
+                        try {
+                            runCatching {
+                                listState.animateScrollToItem(index = 0, scrollOffset = 0)
+                            }
+                        } finally {
+                            registry.isScrollingToTarget = false
+                        }
+                    }
+                } else if (targetSectionKey != null) {
+                    val sectionIdx = activeSections.indexOf(targetSectionKey)
+                    if (sectionIdx >= 0) {
+                        val targetLazyIndex = 1 + sectionIdx
+                        val itemKey = when (targetSectionKey) {
+                            "budget" -> "home_monthly_budget"
+                            "bills" -> "home_upcoming_bills"
+                            "shortcuts" -> "home_quick_shortcuts"
+                            else -> ""
+                        }
+                        val layoutInfo = listState.layoutInfo
+                        val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
+                        val viewportStart = layoutInfo.viewportStartOffset
+                        val viewportEnd = layoutInfo.viewportEndOffset
+                        val isComfortablyVisible = visibleItem != null &&
+                            visibleItem.offset >= (viewportStart + topSafeMarginPx) &&
+                            (visibleItem.offset + visibleItem.size) <= (viewportEnd - bottomSafeMarginPx)
+                        if (!isComfortablyVisible) {
+                            registry.isScrollingToTarget = true
+                            try {
+                                runCatching {
+                                    listState.animateScrollToItem(
+                                        index = targetLazyIndex,
+                                        scrollOffset = -scrollHeadroomPx
+                                    )
+                                }
+                            } finally {
+                                registry.isScrollingToTarget = false
+                            }
+                        }
+                    }
+                }
+            }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -389,18 +492,24 @@ fun HomeScreen(
                                 )
                             )
                     ) {
-                        HomeSummaryCardsSection(
-                            totalBalance = netWorth.totalAssets,
-                            spentToday = spentToday,
-                            spentThisMonth = spentThisMonth,
-                            isSpentTodayMode = isSpentTodayMode,
-                            isBalanceVisible = isBalanceVisible,
-                            currencySymbol = currencySymbol,
-                            isBangla = isBangla,
-                            isDarkTheme = isDarkTheme,
-                            onToggleVisibility = toggleBalanceVisibility,
-                            onToggleSpentMode = { isSpentTodayMode = !isSpentTodayMode }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .homeSpotlightTarget(HomeSpotlightTarget.TOTAL_BALANCE)
+                        ) {
+                            HomeSummaryCardsSection(
+                                totalBalance = netWorth.totalAssets,
+                                spentToday = spentToday,
+                                spentThisMonth = spentThisMonth,
+                                isSpentTodayMode = isSpentTodayMode,
+                                isBalanceVisible = isBalanceVisible,
+                                currencySymbol = currencySymbol,
+                                isBangla = isBangla,
+                                isDarkTheme = isDarkTheme,
+                                onToggleVisibility = toggleBalanceVisibility,
+                                onToggleSpentMode = { isSpentTodayMode = !isSpentTodayMode }
+                            )
+                        }
                     }
 
                     AnimatedContent(
@@ -423,7 +532,17 @@ fun HomeScreen(
                                 sizeAnimationSpec = { _, _ -> layoutSpring }
                             )
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (cardViewMode == HomeCardStyle.BALANCE_CARD) {
+                                    Modifier
+                                        .homeSpotlightTarget(HomeSpotlightTarget.TOTAL_BALANCE)
+                                        .homeSpotlightTarget(HomeSpotlightTarget.ACCOUNTS)
+                                } else {
+                                    Modifier.homeSpotlightTarget(HomeSpotlightTarget.ACCOUNTS)
+                                }
+                            ),
                         label = "home_card_view_mode_transition"
                     ) { activeMode ->
                         when (activeMode) {
@@ -484,31 +603,43 @@ fun HomeScreen(
                 "budget" -> {
                     if (homeCustomization.showBudgetProgress) {
                         item(key = "home_monthly_budget") {
-                            MonthlyBudgetSection(
-                                budgets = budgets,
-                                transactions = transactions,
-                                currencySymbol = currencySymbol,
-                                isBalanceVisible = isBalanceVisible,
-                                isDarkTheme = isDarkTheme,
-                                onDetailsClick = { viewModel.openBudgetDashboard() }
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .homeSpotlightTarget(HomeSpotlightTarget.BUDGET)
+                            ) {
+                                MonthlyBudgetSection(
+                                    budgets = budgets,
+                                    transactions = transactions,
+                                    currencySymbol = currencySymbol,
+                                    isBalanceVisible = isBalanceVisible,
+                                    isDarkTheme = isDarkTheme,
+                                    onDetailsClick = { viewModel.openBudgetDashboard() }
+                                )
+                            }
                         }
                     }
                 }
                 "bills" -> {
                     if (homeCustomization.showUpcomingBills) {
                         item(key = "home_upcoming_bills") {
-                            UpcomingBillsSection(
-                                debts = debts,
-                                accounts = accounts,
-                                currencySymbol = currencySymbol,
-                                isBalanceVisible = isBalanceVisible,
-                                isBangla = isBangla,
-                                isDarkTheme = isDarkTheme,
-                                onManageDebtsClick = { viewModel.openSubScreen(SubScreen.UPCOMING_BILLS) },
-                                onAccountClick = { accId -> viewModel.openAccountDetail(accId) },
-                                onAddDebtClick = { viewModel.openSubScreen(SubScreen.ADD_DEBT) }
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .homeSpotlightTarget(HomeSpotlightTarget.UPCOMING_BILLS)
+                            ) {
+                                UpcomingBillsSection(
+                                    debts = debts,
+                                    accounts = accounts,
+                                    currencySymbol = currencySymbol,
+                                    isBalanceVisible = isBalanceVisible,
+                                    isBangla = isBangla,
+                                    isDarkTheme = isDarkTheme,
+                                    onManageDebtsClick = { viewModel.openSubScreen(SubScreen.UPCOMING_BILLS) },
+                                    onAccountClick = { accId -> viewModel.openAccountDetail(accId) },
+                                    onAddDebtClick = { viewModel.openSubScreen(SubScreen.ADD_DEBT) }
+                                )
+                            }
                         }
                     }
                 }
@@ -627,9 +758,10 @@ fun HomeScreen(
                                 transactions = transactions,
                                 budgets = budgets,
                                 currencySymbol = currencySymbol,
+                                isBalanceVisible = isBalanceVisible,
                                 isBangla = isBangla,
                                 isDarkTheme = isDarkTheme,
-                                onDetailsClick = { viewModel.setTab(MainTab.INSIGHTS) }
+                                onDetailsClick = { showSpendingStreakSheet = true }
                             )
                         }
                     }
@@ -685,6 +817,23 @@ fun HomeScreen(
                 onThemeToggle = { viewModel.toggleThemeModeQuick() },
                 onSearchClick = { viewModel.setTab(MainTab.ACTIVITY) },
                 onNotificationClick = { viewModel.openSubScreen(SubScreen.NOTIFICATIONS) }
+            )
+        }
+
+        if (showSpendingStreakSheet) {
+            SpendingStreakBottomSheet(
+                transactions = transactions,
+                budgets = budgets,
+                currencySymbol = currencySymbol,
+                isBalanceVisible = isBalanceVisible,
+                language = lang,
+                isBangla = isBangla,
+                isDarkTheme = isDarkTheme,
+                onDismiss = { showSpendingStreakSheet = false },
+                onViewFullInsights = {
+                    showSpendingStreakSheet = false
+                    viewModel.setTab(MainTab.INSIGHTS)
+                }
             )
         }
     }
@@ -749,7 +898,21 @@ private fun HomeHeader(
             onClick = onAvatarClick
         )
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
+
+        val trimmedName = userName.trim()
+        val nameFontSize = when {
+            trimmedName.length > 26 -> 13.5.sp
+            trimmedName.length > 18 -> 14.5.sp
+            trimmedName.length > 13 -> 15.5.sp
+            else -> 17.sp
+        }
+        val nameLineHeight = when {
+            trimmedName.length > 26 -> 16.5.sp
+            trimmedName.length > 18 -> 17.5.sp
+            trimmedName.length > 13 -> 19.sp
+            else -> 21.sp
+        }
 
         Column(
             modifier = Modifier
@@ -759,23 +922,23 @@ private fun HomeHeader(
             Text(
                 text = greeting,
                 style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = bilingualFontFamily(greeting, OutfitFontFamily),
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp
                 ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2
             )
             Text(
                 text = userName,
                 style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = bilingualFontFamily(userName, OutfitFontFamily),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
+                    fontSize = nameFontSize,
+                    lineHeight = nameLineHeight,
                     color = MaterialTheme.colorScheme.onBackground
                 ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = true,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -890,7 +1053,7 @@ private fun HomeSummaryCardsSection(
     onToggleSpentMode: () -> Unit = {}
 ) {
     val primaryAccent = MaterialTheme.colorScheme.primary
-    val coralRose = Color(0xFFF43F5E)
+    val spentSemanticColor = semanticExpenseColor(isDarkTheme)
     val language = if (isBangla) {
         com.example.data.model.AppLanguage.BANGLA
     } else {
@@ -903,11 +1066,9 @@ private fun HomeSummaryCardsSection(
     val balanceBadgeBg = remember(isDarkTheme, primaryAccent) {
         primaryAccent.copy(alpha = if (isDarkTheme) 0.24f else 0.12f)
     }
-    val spentIconTint = remember(isDarkTheme) {
-        if (isDarkTheme) Color(0xFFFB7185) else coralRose
-    }
-    val spentBadgeBg = remember(isDarkTheme) {
-        coralRose.copy(alpha = if (isDarkTheme) 0.24f else 0.12f)
+    val spentIconTint = spentSemanticColor
+    val spentBadgeBg = remember(isDarkTheme, spentSemanticColor) {
+        spentSemanticColor.copy(alpha = if (isDarkTheme) 0.24f else 0.12f)
     }
 
     val activeSpentAmount = if (isSpentTodayMode) spentToday else spentThisMonth
@@ -1307,31 +1468,46 @@ private fun QuickShortcutsRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
         ) {
             QuickActionButton(
                 icon = Icons.AutoMirrored.Filled.CompareArrows,
                 label = if (isBangla) "স্থানান্তর" else "Transfer",
                 isDarkTheme = isDarkTheme,
-                onClick = onTransferClick
+                onClick = onTransferClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("home_shortcut_transfer")
             )
             QuickActionButton(
                 icon = Icons.Default.CameraAlt,
                 label = if (isBangla) "রসিদ স্ক্যান" else "Scan receipt",
                 isDarkTheme = isDarkTheme,
-                onClick = onScanReceiptClick
+                onClick = onScanReceiptClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .homeSpotlightTarget(HomeSpotlightTarget.SCAN_RECEIPT)
+                    .testTag("home_shortcut_scan_receipt")
             )
             QuickActionButton(
                 icon = Icons.Default.ReceiptLong,
                 label = if (isBangla) "ব্যয়" else "Expense",
                 isDarkTheme = isDarkTheme,
-                onClick = onExpenseClick
+                onClick = onExpenseClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("home_shortcut_expense")
             )
             QuickActionButton(
                 icon = Icons.Default.Mic,
                 label = if (isBangla) "ভয়েস এন্ট্রি" else "Voice Entry",
                 isDarkTheme = isDarkTheme,
-                onClick = onVoiceEntryClick
+                onClick = onVoiceEntryClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .homeSpotlightTarget(HomeSpotlightTarget.VOICE_ENTRY)
+                    .testTag("home_shortcut_voice_entry")
             )
         }
     }
@@ -2213,40 +2389,131 @@ private fun QuickActionButton(
     icon: ImageVector,
     label: String,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val buttonBgColor = BentoCardDefaults.containerColor(isDarkTheme)
-    val buttonBorder = BentoCardDefaults.borderStroke(isDarkTheme)
+    val themeColor = LocalThemeColorOption.current
+    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
+    val colorScheme = MaterialTheme.colorScheme
+    val primaryColor = colorScheme.primary
+    val secondaryColor = colorScheme.secondary
+    val surfaceColor = colorScheme.surface
+    val onSurfaceColor = colorScheme.onSurface
+
+    val tileShape = RoundedCornerShape(20.dp)
+    val baseContainerColor = remember(isDarkTheme, primaryColor, surfaceColor, isRoyalIndigo, themeColor) {
+        if (isRoyalIndigo) {
+            BentoCardDefaults.containerColor(isDarkTheme, primaryColor, isRoyalIndigo = true)
+        } else if (isDarkTheme) {
+            lerp(surfaceColor, primaryColor, 0.14f).copy(alpha = 0.90f)
+        } else {
+            lerp(Color.White, primaryColor, 0.065f).copy(alpha = 0.92f)
+        }
+    }
+
+    val glassSheenBrush = remember(isDarkTheme, primaryColor, secondaryColor, isRoyalIndigo, themeColor) {
+        if (isDarkTheme) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    lerp(Color.White, primaryColor, 0.35f).copy(alpha = 0.12f),
+                    primaryColor.copy(alpha = 0.06f),
+                    secondaryColor.copy(alpha = 0.04f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.72f),
+                    primaryColor.copy(alpha = if (isRoyalIndigo) 0.04f else 0.06f),
+                    secondaryColor.copy(alpha = if (isRoyalIndigo) 0.03f else 0.05f)
+                )
+            )
+        }
+    }
+
+    val tileBorder = remember(isDarkTheme, primaryColor, secondaryColor, isRoyalIndigo, themeColor) {
+        if (isRoyalIndigo) {
+            BentoCardDefaults.borderStroke(isDarkTheme, primaryColor, isRoyalIndigo = true)
+        } else {
+            BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = if (isDarkTheme) {
+                        listOf(
+                            lerp(Color.White, primaryColor, 0.32f).copy(alpha = 0.28f),
+                            primaryColor.copy(alpha = 0.18f),
+                            secondaryColor.copy(alpha = 0.12f)
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.94f),
+                            primaryColor.copy(alpha = 0.22f),
+                            secondaryColor.copy(alpha = 0.16f)
+                        )
+                    }
+                )
+            )
+        }
+    }
+
+    val iconTint = remember(isDarkTheme, primaryColor, onSurfaceColor, isRoyalIndigo, themeColor) {
+        if (isDarkTheme) {
+            lerp(onSurfaceColor, primaryColor, 0.28f)
+        } else if (isRoyalIndigo) {
+            lerp(onSurfaceColor, primaryColor, 0.22f)
+        } else {
+            lerp(onSurfaceColor, primaryColor, 0.36f)
+        }
+    }
+
+    val baseLabelStyle = MaterialTheme.typography.bodySmall
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable { onClick() }
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp)
     ) {
-        key(isDarkTheme) {
+        key(isDarkTheme, themeColor) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = buttonBgColor,
-                border = buttonBorder,
+                onClick = onClick,
+                shape = tileShape,
+                color = baseContainerColor,
+                border = tileBorder,
                 shadowElevation = BentoCardDefaults.DefaultElevation,
-                modifier = Modifier.size(56.dp)
+                tonalElevation = 0.dp,
+                modifier = Modifier.size(58.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(glassSheenBrush),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = label,
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = iconTint,
                         modifier = Modifier.size(24.dp)
                     )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 11.sp,
+            style = baseLabelStyle.copy(
+                fontFamily = bilingualFontFamily(label, baseLabelStyle.fontFamily),
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+                color = onSurfaceColor.copy(alpha = if (isDarkTheme) 0.92f else 0.88f)
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -2406,12 +2673,13 @@ private fun MonthlyBudgetSection(
                             fontSize = 20.sp
                         )
                     )
+                    val expenseColor = semanticExpenseColor(isDark)
                     val pctStr = if (isBn) CurrencyFormatter.convertToBanglaDigits("$percentage%") else "$percentage%"
                     Text(
                         text = pctStr,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = if (percentage > 90) ExpenseRed else MaterialTheme.colorScheme.primary
+                            color = expenseColor
                         )
                     )
                 }
@@ -2424,7 +2692,7 @@ private fun MonthlyBudgetSection(
                         .fillMaxWidth()
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp)),
-                    color = if (percentage > 90) ExpenseRed else MaterialTheme.colorScheme.primary,
+                    color = semanticExpenseColor(isDark),
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
 
@@ -2532,7 +2800,7 @@ private fun MonthlyBudgetSection(
                                         .fillMaxWidth(fraction = catProgress)
                                         .height(6.dp)
                                         .clip(RoundedCornerShape(3.dp))
-                                        .background(if (catIsOver) ExpenseRed else MaterialTheme.colorScheme.primary)
+                                        .background(semanticExpenseColor(isDark))
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
@@ -2541,7 +2809,7 @@ private fun MonthlyBudgetSection(
                                 text = catPctStr,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (catIsOver) ExpenseRed else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                color = if (catIsOver) semanticExpenseColor(isDark) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                 modifier = Modifier.width(36.dp)
                             )
                         }
@@ -2714,6 +2982,7 @@ private fun TopSpendingSection(
     }
 
     val maxAmount = categoryTotals.firstOrNull()?.second?.coerceAtLeast(1.0) ?: 1.0
+    val expenseColor = semanticExpenseColor(isDarkTheme)
 
     Column(
         modifier = Modifier
@@ -2743,14 +3012,14 @@ private fun TopSpendingSection(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        color = expenseColor.copy(alpha = 0.12f),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Category,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = expenseColor,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -2826,8 +3095,8 @@ private fun TopSpendingSection(
                                         .fillMaxWidth()
                                         .height(5.dp)
                                         .clip(RoundedCornerShape(3.dp)),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    trackColor = Color(0xFFF1F5F9)
+                                    color = expenseColor,
+                                    trackColor = if (isDarkTheme) Color.White.copy(alpha = 0.08f) else Color(0xFFF1F5F9)
                                 )
                             }
                         }
@@ -2965,7 +3234,7 @@ private fun SpendingByDaySection(
         mutableIntStateOf(defaultPeakIndex)
     }
     val selectedSlot = daySlots.getOrNull(selectedDayIndex) ?: daySlots.first()
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryColor = semanticExpenseColor(isDarkTheme)
 
     Column(
         modifier = Modifier
@@ -2995,14 +3264,14 @@ private fun SpendingByDaySection(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        color = primaryColor.copy(alpha = 0.12f),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.BarChart,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = primaryColor,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -3350,9 +3619,9 @@ private fun RecentActivitySection(
                                 else -> "-"
                             }
                             val amountColor = when {
-                                isTransfer -> MaterialTheme.colorScheme.primary
-                                isPositive -> IncomeGreen
-                                else -> MaterialTheme.colorScheme.onBackground
+                                isTransfer -> semanticTransferColor(isDark)
+                                isPositive -> semanticIncomeColor(isDark)
+                                else -> semanticExpenseColor(isDark)
                             }
                             Text(
                                 text = if (isBalanceVisible) {
@@ -4043,61 +4312,38 @@ private fun SpendingStreakSection(
     transactions: List<TransactionEntity> = emptyList(),
     budgets: List<BudgetEntity> = emptyList(),
     currencySymbol: String,
+    isBalanceVisible: Boolean = true,
     isBangla: Boolean,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     onDetailsClick: () -> Unit
 ) {
     val isDark = isDarkTheme
-    val (hasExpenses, streakDays) = remember(transactions, budgets) {
-        val now = Calendar.getInstance()
-        val refYear = now.get(Calendar.YEAR)
-        val refMonth = now.get(Calendar.MONTH)
-        val monthExpenses = transactions.filter {
-            FinancialIntegrityValidator.isEligibleExpense(it) &&
-                FinancialIntegrityValidator.isInYearMonth(it.timestamp, refYear, refMonth)
-        }
-        if (monthExpenses.isEmpty()) {
-            false to 0
-        } else {
-            val cal = Calendar.getInstance()
-            val byDay = mutableMapOf<Int, Double>()
-            var maxDay = 1
-            for (tx in monthExpenses) {
-                cal.timeInMillis = tx.timestamp
-                val dom = cal.get(Calendar.DAY_OF_MONTH)
-                if (dom > maxDay) maxDay = dom
-                byDay[dom] = (byDay[dom] ?: 0.0) + tx.amount
-            }
-            val nowCal = Calendar.getInstance()
-            val anchorDay = if (nowCal.get(Calendar.YEAR) == refYear && nowCal.get(Calendar.MONTH) == refMonth) {
-                maxOf(maxDay, nowCal.get(Calendar.DAY_OF_MONTH))
-            } else {
-                maxDay
-            }
-            val dailyAverage = (monthExpenses.sumOf { it.amount } / anchorDay.coerceAtLeast(1)).coerceAtLeast(1.0)
-            var streak = 0
-            for (d in anchorDay downTo 1) {
-                val spend = byDay[d] ?: 0.0
-                if (spend <= dailyAverage) {
-                    streak++
-                } else {
-                    break
-                }
-            }
-            true to streak
-        }
+    val language = if (isBangla) com.example.data.model.AppLanguage.BANGLA else com.example.data.model.AppLanguage.ENGLISH
+    val summary = remember(transactions, budgets) {
+        computeSpendingStreakSummary(transactions, budgets)
     }
 
-    val badgeLabel = if (isBangla) {
-        "${CurrencyFormatter.convertToBanglaDigits(streakDays.toString())} দিন"
-    } else {
-        "$streakDays ${if (streakDays == 1) "day" else "days"}"
-    }
+    val streakDays = summary.currentStreak
+    val badgeLabel = formatStreakDurationLabel(streakDays, isBangla)
+    val streakTitle = if (isBangla) "ব্যয় নিয়ন্ত্রণ স্ট্রিক" else "Spending streak"
     val subtitleText = when {
-        !hasExpenses -> if (isBangla) "দৈনিক গড় ব্যয়ের নিচে থাকার দিন দেখতে ব্যয় যোগ করুন" else "Log expenses to track days under your daily average"
+        !summary.hasExpenses -> if (isBangla) "দৈনিক গড় ব্যয়ের নিচে থাকার দিন দেখতে ব্যয় যোগ করুন" else "Log expenses to track days under your daily average"
         streakDays > 0 -> if (isBangla) "টানা $badgeLabel দৈনিক ব্যয়ের গড়ের নিচে" else "$badgeLabel under your daily average"
         else -> if (isBangla) "আজকের ব্যয় দৈনিক গড়ের উপরে ছিল" else "Today's spending went above your daily average"
     }
+    val dailyAvgText = if (summary.hasExpenses) {
+        val avgAmount = if (isBalanceVisible) {
+            CurrencyFormatter.format(summary.dailyAverage, currencySymbol, language = language)
+        } else {
+            "••••••"
+        }
+        if (isBangla) "দৈনিক গড়: $avgAmount" else "Daily avg: $avgAmount"
+    } else {
+        null
+    }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryTint = if (isDark) lerp(primaryColor, Color.White, 0.28f) else primaryColor
 
     TranslucentCard(
         modifier = Modifier
@@ -4117,37 +4363,62 @@ private fun SpendingStreakSection(
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFFFEDD5),
+                color = if (isDark) Color(0xFFFB923C).copy(alpha = 0.18f) else Color(0xFFFFEDD5),
+                border = BorderStroke(
+                    0.75.dp,
+                    if (isDark) Color(0xFFFB923C).copy(alpha = 0.28f) else Color(0xFFFED7AA)
+                ),
                 modifier = Modifier.size(46.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(text = "🔥", fontSize = 24.sp)
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
-                    text = if (isBangla) "ব্যয় নিয়ন্ত্রণ স্ট্রিক" else "Spending streak",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    text = streakTitle,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = bilingualFontFamily(streakTitle, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold
+                    )
                 )
                 Text(
                     text = subtitleText,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        color = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        fontFamily = bilingualFontFamily(subtitleText, OutfitFontFamily),
+                        color = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
                         fontSize = 12.sp
                     )
                 )
+                if (dailyAvgText != null) {
+                    Text(
+                        text = dailyAvgText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(dailyAvgText, OutfitFontFamily),
+                            color = if (isDark) Color(0xFF94A3B8).copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                }
             }
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                color = primaryColor.copy(alpha = if (isDark) 0.20f else 0.10f),
                 modifier = Modifier.padding(start = 4.dp)
             ) {
                 Text(
                     text = badgeLabel,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(badgeLabel, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = primaryTint,
+                        fontFeatureSettings = "tnum"
                     )
                 )
             }
