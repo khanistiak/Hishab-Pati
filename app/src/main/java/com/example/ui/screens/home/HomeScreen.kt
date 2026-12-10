@@ -230,6 +230,7 @@ fun HomeScreen(
     val budgets by viewModel.budgets.collectAsState()
     val debts by viewModel.debts.collectAsState()
     val savingsGoals by viewModel.savingsGoals.collectAsState()
+    val savingsInstruments by viewModel.savingsInstruments.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val homeCustomization by viewModel.homeCustomization.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
@@ -245,7 +246,9 @@ fun HomeScreen(
     var isSpentTodayMode by remember { mutableStateOf(true) }
     var showSpendingStreakSheet by remember { mutableStateOf(false) }
 
-    val netWorth = remember(accounts, debts) { viewModel.calculateNetWorth(accounts, debts) }
+    val netWorth = remember(accounts, debts, savingsInstruments) {
+        viewModel.calculateNetWorth(accounts, debts, savingsInstruments)
+    }
     val lang = settings?.language ?: com.example.data.model.AppLanguage.ENGLISH
     val isBangla = lang == com.example.data.model.AppLanguage.BANGLA
     val currencySymbol = settings?.currencySymbol ?: "৳"
@@ -302,7 +305,9 @@ fun HomeScreen(
     val sortedSavingsGoals = remember(savingsGoals) {
         savingsGoals.sortedBy { it.isCompleted }
     }
-    val visibleAccountCount = remember(accounts) { accounts.count { !it.isHidden } }
+    val visibleAccountCount = remember(accounts, savingsInstruments) {
+        accounts.count { !it.isHidden } + savingsInstruments.size
+    }
     val cycleHomeCardStyle: () -> Unit = {
         viewModel.updateHomeCustomization(
             homeCustomization.copy(cardStyle = homeCustomization.cardStyle.next())

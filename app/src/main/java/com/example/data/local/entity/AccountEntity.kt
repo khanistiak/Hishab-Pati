@@ -25,3 +25,61 @@ data class AccountEntity(
     val includeInTotal: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+enum class SavingsAccountKind {
+    NONE,
+    DPS,
+    FDR,
+    SANCHOYPOTRO
+}
+
+fun AccountEntity.noteFieldValue(key: String): String {
+    if (notes.isBlank()) return ""
+    val prefix = "$key:"
+    return notes.split("|", "\n")
+        .firstOrNull { it.trim().startsWith(prefix, ignoreCase = true) }
+        ?.trim()
+        ?.substringAfter(":")
+        ?.trim()
+        .orEmpty()
+}
+
+fun AccountEntity.accountSubtypeOrTier(): String {
+    return noteFieldValue("Subtype").ifBlank { noteFieldValue("Tier") }
+}
+
+fun AccountEntity.savingsKind(): SavingsAccountKind {
+    val subtype = noteFieldValue("Subtype")
+    val tier = noteFieldValue("Tier")
+    return when {
+        subtype.contains("Sanchoypotro", ignoreCase = true) ||
+            tier.contains("Sanchoypotro", ignoreCase = true) -> SavingsAccountKind.SANCHOYPOTRO
+        subtype.contains("FDR", ignoreCase = true) ||
+            subtype.contains("Fixed Deposit", ignoreCase = true) ||
+            tier.equals("FDR", ignoreCase = true) ||
+            tier.contains("FDR", ignoreCase = true) -> SavingsAccountKind.FDR
+        subtype.contains("DPS", ignoreCase = true) ||
+            tier.equals("DPS", ignoreCase = true) ||
+            tier.contains("DPS", ignoreCase = true) -> SavingsAccountKind.DPS
+        else -> SavingsAccountKind.NONE
+    }
+}
+
+fun AccountEntity.isSavingsAccount(): Boolean = savingsKind() != SavingsAccountKind.NONE
+
+fun AccountEntity.isSpendingEligible(): Boolean = !isHidden && !isSavingsAccount()
+
+fun AccountEntity.savingsInstallmentAmount(): Double =
+    noteFieldValue("Installment").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+
+fun AccountEntity.savingsMaturityValue(): Double =
+    noteFieldValue("MaturityValue").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+
+fun AccountEntity.savingsMaturityDate(): String = noteFieldValue("MaturityDate")
+
+fun AccountEntity.savingsProfitRate(): Double =
+    noteFieldValue("ProfitRate").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+
+fun AccountEntity.savingsTenureMonths(): Int =
+    noteFieldValue("TenureMonths").toIntOrNull()?.coerceAtLeast(0) ?: 0
+

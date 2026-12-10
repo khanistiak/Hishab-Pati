@@ -2,6 +2,7 @@ package com.example.data.local
 
 import android.content.Context
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.isSpendingEligible
 import com.example.data.model.AppLanguage
 import com.example.ui.BalanceCardStyle
 import com.example.ui.DEFAULT_HOME_SECTIONS
@@ -242,7 +243,7 @@ object UserSettingsPreferences {
         accounts: List<AccountEntity>,
         savedDefaultWalletId: String
     ): AccountEntity? {
-        val activeAccounts = accounts.filter { !it.isHidden }
+        val activeAccounts = accounts.filter { it.isSpendingEligible() }
         if (activeAccounts.isEmpty()) return null
         return activeAccounts.firstOrNull { it.id == savedDefaultWalletId } ?: activeAccounts.first()
     }
@@ -1013,6 +1014,141 @@ object UserSettingsPreferences {
             array.put(obj)
         }
         prefs.edit().putString(KEY_RECURRING_COMMITMENT_RULES, array.toString()).apply()
+    }
+
+    private const val KEY_SAVINGS_INSTRUMENTS = "savings_instruments_json"
+    private const val KEY_SAVINGS_INSTRUMENT_ENTRIES = "savings_instrument_entries_json"
+
+    fun loadSavingsInstruments(context: Context): List<com.example.data.model.SavingsInstrument> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SAVINGS_INSTRUMENTS, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val array = org.json.JSONArray(raw)
+            val result = mutableListOf<com.example.data.model.SavingsInstrument>()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").trim()
+                val title = obj.optString("title", "").trim()
+                if (id.isNotEmpty() && title.isNotEmpty()) {
+                    val instrumentType = runCatching {
+                        com.example.data.model.SavingsInstrumentType.valueOf(obj.optString("instrumentType", "DPS"))
+                    }.getOrDefault(com.example.data.model.SavingsInstrumentType.DPS)
+                    val providerType = runCatching {
+                        com.example.data.model.SavingsProviderType.valueOf(obj.optString("providerType", "BANK"))
+                    }.getOrDefault(com.example.data.model.SavingsProviderType.BANK)
+                    val rawMaturityMillis = obj.optLong("maturityDateMillis", 0L)
+                    result.add(
+                        com.example.data.model.SavingsInstrument(
+                            id = id,
+                            title = title,
+                            instrumentType = instrumentType,
+                            providerType = providerType,
+                            providerName = obj.optString("providerName", ""),
+                            accountNumberLast4 = obj.optString("accountNumberLast4", ""),
+                            installmentAmount = obj.optDouble("installmentAmount", 0.0).coerceAtLeast(0.0),
+                            depositedAmount = obj.optDouble("depositedAmount", 0.0).coerceAtLeast(0.0),
+                            totalAmount = obj.optDouble("totalAmount", 0.0).coerceAtLeast(0.0),
+                            tenureMonths = obj.optInt("tenureMonths", 0).coerceAtLeast(0),
+                            interestRate = obj.optDouble("interestRate", 0.0).coerceAtLeast(0.0),
+                            maturityDateMillis = rawMaturityMillis.takeIf { it > 0L },
+                            maturityDateStr = obj.optString("maturityDateStr", ""),
+                            colorHex = obj.optString("colorHex", ""),
+                            notes = obj.optString("notes", ""),
+                            includeInTotal = obj.optBoolean("includeInTotal", true),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+            result.sortedByDescending { it.createdAt }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveSavingsInstruments(
+        context: Context,
+        items: List<com.example.data.model.SavingsInstrument>
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val array = org.json.JSONArray()
+        items.forEach { item ->
+            val obj = org.json.JSONObject().apply {
+                put("id", item.id)
+                put("title", item.title)
+                put("instrumentType", item.instrumentType.name)
+                put("providerType", item.providerType.name)
+                put("providerName", item.providerName)
+                put("accountNumberLast4", item.accountNumberLast4)
+                put("installmentAmount", item.installmentAmount)
+                put("depositedAmount", item.depositedAmount)
+                put("totalAmount", item.totalAmount)
+                put("tenureMonths", item.tenureMonths)
+                put("interestRate", item.interestRate)
+                put("maturityDateMillis", item.maturityDateMillis ?: 0L)
+                put("maturityDateStr", item.maturityDateStr)
+                put("colorHex", item.colorHex)
+                put("notes", item.notes)
+                put("includeInTotal", item.includeInTotal)
+                put("createdAt", item.createdAt)
+            }
+            array.put(obj)
+        }
+        prefs.edit().putString(KEY_SAVINGS_INSTRUMENTS, array.toString()).apply()
+    }
+
+    fun loadSavingsInstrumentEntries(context: Context): List<com.example.data.model.SavingsInstrumentEntry> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SAVINGS_INSTRUMENT_ENTRIES, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val array = org.json.JSONArray(raw)
+            val result = mutableListOf<com.example.data.model.SavingsInstrumentEntry>()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").trim()
+                val instrumentId = obj.optString("instrumentId", "").trim()
+                val amount = obj.optDouble("amount", 0.0)
+                if (id.isNotEmpty() && instrumentId.isNotEmpty() && amount > 0.0) {
+                    result.add(
+                        com.example.data.model.SavingsInstrumentEntry(
+                            id = id,
+                            instrumentId = instrumentId,
+                            amount = amount,
+                            timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+                            note = obj.optString("note", ""),
+                            walletId = obj.optString("walletId", ""),
+                            walletName = obj.optString("walletName", "")
+                        )
+                    )
+                }
+            }
+            result.sortedByDescending { it.timestamp }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveSavingsInstrumentEntries(
+        context: Context,
+        entries: List<com.example.data.model.SavingsInstrumentEntry>
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val array = org.json.JSONArray()
+        entries.forEach { entry ->
+            val obj = org.json.JSONObject().apply {
+                put("id", entry.id)
+                put("instrumentId", entry.instrumentId)
+                put("amount", entry.amount)
+                put("timestamp", entry.timestamp)
+                put("note", entry.note)
+                put("walletId", entry.walletId)
+                put("walletName", entry.walletName)
+            }
+            array.put(obj)
+        }
+        prefs.edit().putString(KEY_SAVINGS_INSTRUMENT_ENTRIES, array.toString()).apply()
     }
 }
 

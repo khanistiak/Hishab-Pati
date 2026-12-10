@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -78,7 +79,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
@@ -90,7 +90,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.noteFieldValue
+import com.example.data.local.entity.savingsInstallmentAmount
+import com.example.data.local.entity.savingsMaturityDate
+import com.example.data.local.entity.savingsMaturityValue
+import com.example.data.local.entity.savingsProfitRate
+import com.example.data.local.entity.savingsTenureMonths
 import com.example.data.model.AccountType
+import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
 import com.example.ui.components.HishabPatiDatePickerDialog
 import com.example.ui.components.HishabPatiDatePickerStyle
@@ -99,6 +106,9 @@ import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
 import java.text.SimpleDateFormat
@@ -157,7 +167,14 @@ val ComprehensiveColorPalette = listOf(
 
 val CardNetworks = SupportedCardNetworks
 
-val BankSubtypes = listOf("Salary Account", "Savings Account", "Current Account", "DPS Account", "Fixed Deposit (FDR)")
+val BankSubtypes = listOf(
+    "Salary Account",
+    "Savings Account",
+    "Current Account",
+    "DPS Account",
+    "Fixed Deposit (FDR)",
+    "Sanchoypotro"
+)
 
 /**
  * Pure helper resolving the live wallet preview title and subline when an MFS provider is selected.
@@ -179,6 +196,24 @@ fun resolveMfsWalletPreviewText(
     return title to subline
 }
 
+private enum class EditAccountTab(val label: String, val labelBn: String) {
+    ACCOUNT("Account", "অ্যাকাউন্ট"),
+    CREDIT_CARD("Credit Card", "ক্রেডিট কার্ড"),
+    CASH("Cash", "ক্যাশ"),
+    MFS("MFS", "এমএফএস")
+}
+
+private fun formatSavingsDecimalClean(value: Double): String {
+    if (value <= 0.0) return ""
+    return if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+}
+
+private fun isDisallowedMfsProvider(value: String): Boolean {
+    val normalized = value.trim().lowercase()
+    return normalized == "physical cash" || normalized == "নগদ টাকা" || normalized == "cash"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditAccountScreen(
     viewModel: MainViewModel,
@@ -190,10 +225,13 @@ fun EditAccountScreen(
     BackHandler { onBack() }
 
     val isNewAccount = account == null
+
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
     val allAccounts by viewModel.accounts.collectAsState()
     val currencySymbol = settings?.currencySymbol ?: "৳"
+    val language = settings?.language ?: AppLanguage.ENGLISH
+    val isBn = language == AppLanguage.BANGLA
 
     val listState = viewModel.rememberScreenLazyListState(
         subKey = account?.id ?: "new",
@@ -207,12 +245,21 @@ fun EditAccountScreen(
     )
 
     // Common state - start completely clean for fresh-install / new account
-    var selectedType by remember { mutableStateOf(account?.type ?: AccountType.BANK) }
-    var name by remember {
-        mutableStateOf(account?.name ?: "")
+    var selectedType by remember(account?.id) { mutableStateOf(account?.type ?: AccountType.BANK) }
+    var selectedTab by remember(account?.id) {
+        mutableStateOf(
+            when (account?.type) {
+                AccountType.CREDIT_CARD -> EditAccountTab.CREDIT_CARD
+                AccountType.CASH -> EditAccountTab.CASH
+                AccountType.MFS -> EditAccountTab.MFS
+                else -> EditAccountTab.ACCOUNT
+            }
+        )
     }
-    var institution by remember { mutableStateOf(account?.institution ?: "") }
-    var selectedColorHex by remember {
+
+    var name by remember(account?.id) { mutableStateOf(account?.name ?: "") }
+    var institution by remember(account?.id) { mutableStateOf(account?.institution ?: "") }
+    var selectedColorHex by remember(account?.id) {
         mutableStateOf(
             account?.colorHex ?: when (selectedType) {
                 AccountType.CREDIT_CARD -> "#1E293B"
@@ -222,13 +269,33 @@ fun EditAccountScreen(
             }
         )
     }
-    var includeInTotal by remember { mutableStateOf(account?.includeInTotal ?: true) }
+    var includeInTotal by remember(account?.id) {
+        mutableStateOf(account?.includeInTotal ?: true)
+    }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showColorPaletteDialog by remember { mutableStateOf(false) }
     var showBankPicker by remember { mutableStateOf(false) }
     var showMfsProviderPicker by remember { mutableStateOf(false) }
+
+    // Optional Savings / Maturity details states (used when Account subtype is DPS/FDR/Sanchoypotro or MFS tier is DPS/FDR)
+    var savingsInstallmentText by remember(account?.id) {
+        mutableStateOf(formatSavingsDecimalClean(account?.savingsInstallmentAmount() ?: 0.0))
+    }
+    var savingsMaturityValueText by remember(account?.id) {
+        mutableStateOf(formatSavingsDecimalClean(account?.savingsMaturityValue() ?: 0.0))
+    }
+    var savingsMaturityDateText by remember(account?.id) {
+        mutableStateOf(account?.savingsMaturityDate().orEmpty())
+    }
+    var savingsProfitRateText by remember(account?.id) {
+        mutableStateOf(formatSavingsDecimalClean(account?.savingsProfitRate() ?: 0.0))
+    }
+    var savingsTenureMonths by remember(account?.id) {
+        mutableStateOf(account?.savingsTenureMonths() ?: 0)
+    }
+    var showSavingsMaturityPicker by remember { mutableStateOf(false) }
 
     val customBankInstitutions = remember(allAccounts) {
         allAccounts
@@ -242,7 +309,7 @@ fun EditAccountScreen(
             .filter { it.type == AccountType.MFS }
             .mapNotNull { acc ->
                 val inst = acc.institution.trim()
-                if (inst.isNotEmpty()) MfsProviderInfo(inst, acc.colorHex) else null
+                if (inst.isNotEmpty() && !isDisallowedMfsProvider(inst)) MfsProviderInfo(inst, acc.colorHex) else null
             }
     }
 
@@ -363,11 +430,25 @@ fun EditAccountScreen(
         else -> 0.0
     }
 
+    val isCurrentSavingsSelection = when (selectedType) {
+        AccountType.BANK -> bankSubtype.contains("DPS", ignoreCase = true) ||
+            bankSubtype.contains("FDR", ignoreCase = true) ||
+            bankSubtype.contains("Fixed Deposit", ignoreCase = true) ||
+            bankSubtype.contains("Sanchoypotro", ignoreCase = true)
+        AccountType.MFS -> mfsTier.equals("DPS", ignoreCase = true) ||
+            mfsTier.equals("FDR", ignoreCase = true)
+        else -> false
+    }
+    val isCurrentDpsSelection = (selectedType == AccountType.BANK && bankSubtype.contains("DPS", ignoreCase = true)) ||
+        (selectedType == AccountType.MFS && mfsTier.equals("DPS", ignoreCase = true))
+
+    val cleanMfsInstitution = institution.takeUnless { isDisallowedMfsProvider(it) }.orEmpty()
+
     val previewSubline = when (selectedType) {
         AccountType.CREDIT_CARD -> if (institution.isNotBlank()) institution else "Credit Card"
-        AccountType.BANK -> if (institution.isNotBlank()) institution else "Debit Card"
+        AccountType.BANK -> if (institution.isNotBlank()) institution else "Account"
         AccountType.CASH -> if (cashLocation.isNotBlank()) cashLocation else "Cash on Hand"
-        AccountType.MFS -> if (institution.isNotBlank()) institution else "Mobile Wallet"
+        AccountType.MFS -> if (cleanMfsInstitution.isNotBlank()) cleanMfsInstitution else "Mobile Wallet"
         else -> "Hishab Pati"
     }
 
@@ -431,6 +512,23 @@ fun EditAccountScreen(
                                     if (bankSubtype.isNotBlank()) notesBuilder.add("Subtype:$bankSubtype")
                                     if (cardNetwork.isNotBlank()) notesBuilder.add("Network:$cardNetwork")
                                     if (debitCardLast4.isNotBlank()) notesBuilder.add("DebitCard:$debitCardLast4")
+                                    if (isCurrentSavingsSelection) {
+                                        savingsInstallmentText.toDoubleOrNull()?.takeIf { it > 0.0 }?.let {
+                                            notesBuilder.add("Installment:${formatSavingsDecimalClean(it)}")
+                                        }
+                                        savingsMaturityValueText.toDoubleOrNull()?.takeIf { it > 0.0 }?.let {
+                                            notesBuilder.add("MaturityValue:${formatSavingsDecimalClean(it)}")
+                                        }
+                                        if (savingsMaturityDateText.isNotBlank()) {
+                                            notesBuilder.add("MaturityDate:${savingsMaturityDateText.trim()}")
+                                        }
+                                        savingsProfitRateText.toDoubleOrNull()?.takeIf { it > 0.0 }?.let {
+                                            notesBuilder.add("ProfitRate:${formatSavingsDecimalClean(it)}")
+                                        }
+                                        if (savingsTenureMonths > 0) {
+                                            notesBuilder.add("TenureMonths:$savingsTenureMonths")
+                                        }
+                                    }
                                 }
                                 AccountType.CASH -> {
                                     finalBalance = cashBalanceText.toDoubleOrNull() ?: 0.0
@@ -452,6 +550,23 @@ fun EditAccountScreen(
                                     finalIcon = "phone_android"
                                     if (mfsTier.isNotBlank()) notesBuilder.add("Tier:$mfsTier")
                                     if (mfsNumberLast4.isNotBlank()) notesBuilder.add("Mobile:$mfsNumberLast4")
+                                    if (isCurrentSavingsSelection) {
+                                        savingsInstallmentText.toDoubleOrNull()?.takeIf { it > 0.0 }?.let {
+                                            notesBuilder.add("Installment:${formatSavingsDecimalClean(it)}")
+                                        }
+                                        savingsMaturityValueText.toDoubleOrNull()?.takeIf { it > 0.0 }?.let {
+                                            notesBuilder.add("MaturityValue:${formatSavingsDecimalClean(it)}")
+                                        }
+                                        if (savingsMaturityDateText.isNotBlank()) {
+                                            notesBuilder.add("MaturityDate:${savingsMaturityDateText.trim()}")
+                                        }
+                                        savingsProfitRateText.toDoubleOrNull()?.takeIf { it > 0.0 }?.let {
+                                            notesBuilder.add("ProfitRate:${formatSavingsDecimalClean(it)}")
+                                        }
+                                        if (savingsTenureMonths > 0) {
+                                            notesBuilder.add("TenureMonths:$savingsTenureMonths")
+                                        }
+                                    }
                                 }
                                 else -> {
                                     finalBalance = bankBalanceText.toDoubleOrNull() ?: 0.0
@@ -464,19 +579,36 @@ fun EditAccountScreen(
                                 }
                             }
 
+                            val effectiveInstitution = if (selectedType == AccountType.MFS || selectedType == AccountType.OTHER) {
+                                trimmedInstitution.takeUnless { isDisallowedMfsProvider(it) }.orEmpty()
+                            } else {
+                                trimmedInstitution
+                            }
+
                             viewModel.saveAccount(
                                 id = account?.id,
                                 name = name.trim().ifBlank {
                                     when (selectedType) {
-                                        AccountType.CREDIT_CARD -> if (trimmedInstitution.isNotBlank()) "$trimmedInstitution Credit Card" else "Credit Card"
-                                        AccountType.BANK -> if (trimmedInstitution.isNotBlank()) "$trimmedInstitution Debit Card" else "Debit Card"
+                                        AccountType.CREDIT_CARD -> if (effectiveInstitution.isNotBlank()) "$effectiveInstitution Credit Card" else "Credit Card"
+                                        AccountType.BANK -> when {
+                                            effectiveInstitution.isNotBlank() && bankSubtype.isNotBlank() -> "$effectiveInstitution $bankSubtype"
+                                            effectiveInstitution.isNotBlank() -> "$effectiveInstitution Account"
+                                            bankSubtype.isNotBlank() -> bankSubtype
+                                            else -> "Account"
+                                        }
                                         AccountType.CASH -> "Cash"
-                                        AccountType.MFS -> if (trimmedInstitution.isNotBlank()) "$trimmedInstitution Wallet" else "Mobile Wallet"
+                                        AccountType.MFS -> when {
+                                            effectiveInstitution.isNotBlank() && (mfsTier.equals("DPS", ignoreCase = true) || mfsTier.equals("FDR", ignoreCase = true)) ->
+                                                "$effectiveInstitution $mfsTier"
+                                            effectiveInstitution.isNotBlank() -> "$effectiveInstitution Wallet"
+                                            mfsTier.equals("DPS", ignoreCase = true) || mfsTier.equals("FDR", ignoreCase = true) -> "$mfsTier Wallet"
+                                            else -> "Mobile Wallet"
+                                        }
                                         else -> "Account"
                                     }
                                 },
                                 type = selectedType,
-                                institution = trimmedInstitution,
+                                institution = effectiveInstitution,
                                 balance = finalBalance,
                                 accountNumberLast4 = finalLast4,
                                 colorHex = selectedColorHex,
@@ -530,28 +662,28 @@ fun EditAccountScreen(
             ) {
                 // 1. Live Bespoke Category Card Preview
                 item {
-                    val liveCardModel = AccountCardVisualModel(
-                        name = name,
-                        institution = institution,
-                        type = selectedType,
-                        balance = previewAmount,
-                        baseColor = previewColor,
-                        last4 = previewLast4,
-                        network = cardNetwork,
-                        subtype = bankSubtype,
-                        location = cashLocation,
-                        tier = mfsTier,
-                        billingDate = billingDateText
-                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 8.dp)
                     ) {
+                        val liveCardModel = AccountCardVisualModel(
+                            name = name,
+                            institution = if (selectedType == AccountType.MFS || selectedType == AccountType.OTHER) cleanMfsInstitution else institution,
+                            type = selectedType,
+                            balance = previewAmount,
+                            baseColor = previewColor,
+                            last4 = previewLast4,
+                            network = cardNetwork,
+                            subtype = bankSubtype,
+                            location = cashLocation,
+                            tier = mfsTier,
+                            billingDate = billingDateText
+                        )
                         HishabPatiAccountCard(
                             model = liveCardModel,
                             currencySymbol = currencySymbol,
-                            language = settings?.language ?: com.example.data.model.AppLanguage.ENGLISH,
+                            language = language,
                             cornerRadius = 22.dp,
                             shadowElevation = 6.dp,
                             modifier = Modifier
@@ -562,60 +694,88 @@ fun EditAccountScreen(
                     }
                 }
 
-            // 3. Category Selector Tabs: [Debit Card] [Credit Card] [Cash] [MFS]
+            // 3. Category Selector Tabs: [Account] [Credit Card] [Cash] [MFS]
             item {
-                val types = listOf(
-                    AccountType.BANK to "Debit Card",
-                    AccountType.CREDIT_CARD to "Credit Card",
-                    AccountType.CASH to "Cash",
-                    AccountType.MFS to "MFS"
-                )
+                val visibleTabs = remember { EditAccountTab.entries.toList() }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .testTag("add_account_category_tabs"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    types.forEach { (type, label) ->
-                        val isSelected = selectedType == type
+                    visibleTabs.forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        val tabWeight = when (tab) {
+                            EditAccountTab.ACCOUNT -> 1.05f
+                            EditAccountTab.CREDIT_CARD -> 1.35f
+                            EditAccountTab.CASH -> 0.80f
+                            EditAccountTab.MFS -> 0.80f
+                        }
+                        val tabLabel = if (isBn) tab.labelBn else tab.label
                         Surface(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
+                                .weight(tabWeight)
+                                .height(44.dp)
+                                .testTag("account_tab_${tab.name.lowercase()}"),
                             shape = RoundedCornerShape(14.dp),
                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                             shadowElevation = if (isSelected) 3.dp else 1.dp,
-                            border = if (!isSelected) androidx.compose.foundation.BorderStroke(
+                            border = if (!isSelected) BorderStroke(
                                 1.dp,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             ) else null,
                             onClick = {
-                                selectedType = type
+                                selectedTab = tab
+                                selectedType = when (tab) {
+                                    EditAccountTab.ACCOUNT -> AccountType.BANK
+                                    EditAccountTab.CREDIT_CARD -> AccountType.CREDIT_CARD
+                                    EditAccountTab.CASH -> AccountType.CASH
+                                    EditAccountTab.MFS -> AccountType.MFS
+                                }
+                                if (tab == EditAccountTab.MFS) {
+                                    if (institution.isBlank() || isDisallowedMfsProvider(institution)) {
+                                        institution = "bKash"
+                                        selectedColorHex = "#E2136E"
+                                    }
+                                } else if (tab != EditAccountTab.CASH && isDisallowedMfsProvider(institution)) {
+                                    institution = ""
+                                }
                                 if (isNewAccount) {
-                                    // Update default color based on category only if currently using another category's default
                                     val mfsDefaultColors = AllConfigurableMfsProviders.map { it.brandColorHex }
-                                    when (type) {
-                                        AccountType.BANK -> if (selectedColorHex == "#1E293B" || selectedColorHex == "#059669" || selectedColorHex in mfsDefaultColors) selectedColorHex = "#2563EB"
-                                        AccountType.CREDIT_CARD -> if (selectedColorHex == "#2563EB" || selectedColorHex == "#059669" || selectedColorHex in mfsDefaultColors) selectedColorHex = "#1E293B"
-                                        AccountType.CASH -> if (selectedColorHex == "#2563EB" || selectedColorHex == "#1E293B" || selectedColorHex in mfsDefaultColors) selectedColorHex = "#059669"
-                                        AccountType.MFS -> if (selectedColorHex == "#2563EB" || selectedColorHex == "#1E293B" || selectedColorHex == "#059669") {
-                                            if (institution.isBlank()) institution = "bKash"
+                                    val tabDefaults = listOf("#2563EB", "#1E293B", "#059669", "#4F46E5")
+                                    when (tab) {
+                                        EditAccountTab.ACCOUNT -> if (selectedColorHex in tabDefaults || selectedColorHex in mfsDefaultColors) selectedColorHex = "#2563EB"
+                                        EditAccountTab.CREDIT_CARD -> if (selectedColorHex in tabDefaults || selectedColorHex in mfsDefaultColors) selectedColorHex = "#1E293B"
+                                        EditAccountTab.CASH -> if (selectedColorHex in tabDefaults || selectedColorHex in mfsDefaultColors) selectedColorHex = "#059669"
+                                        EditAccountTab.MFS -> if (selectedColorHex in tabDefaults) {
+                                            if (institution.isBlank() || isDisallowedMfsProvider(institution)) institution = "bKash"
                                             selectedColorHex = AllConfigurableMfsProviders.firstOrNull { it.name.equals(institution, ignoreCase = true) }?.brandColorHex ?: "#E2136E"
                                         }
-                                        else -> {}
                                     }
                                 }
                             }
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
-                                    text = label,
+                                    text = tabLabel,
                                     style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(tabLabel, OutfitFontFamily),
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 12.sp
-                                    )
+                                        fontSize = if (isBn) 11.5.sp else 12.sp,
+                                        letterSpacing = (-0.1).sp
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -939,7 +1099,7 @@ fun EditAccountScreen(
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Text(
-                                    text = "Debit Card & Bank Information",
+                                    text = "Account & Bank Information",
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground
@@ -1154,6 +1314,39 @@ fun EditAccountScreen(
                             }
                         }
                     }
+
+                    if (isCurrentSavingsSelection) {
+                        item(key = "bank_savings_optional_details") {
+                            SavingsDetailsOptionalCard(
+                                titleLabel = bankSubtype.ifBlank { "Savings" },
+                                isDps = isCurrentDpsSelection,
+                                currencySymbol = currencySymbol,
+                                language = language,
+                                installmentText = savingsInstallmentText,
+                                onInstallmentChange = { savingsInstallmentText = it },
+                                maturityValueText = savingsMaturityValueText,
+                                onMaturityValueChange = { savingsMaturityValueText = it },
+                                maturityDateText = savingsMaturityDateText,
+                                onOpenMaturityPicker = { showSavingsMaturityPicker = true },
+                                profitRateText = savingsProfitRateText,
+                                onProfitRateChange = { savingsProfitRateText = it },
+                                tenureMonths = savingsTenureMonths,
+                                onSelectTenureMonths = { m ->
+                                    val previousTenure = savingsTenureMonths
+                                    savingsTenureMonths = m
+                                    val cal = Calendar.getInstance().apply { add(Calendar.MONTH, m) }
+                                    savingsMaturityDateText = SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(cal.timeInMillis))
+                                    val inst = savingsInstallmentText.toDoubleOrNull() ?: 0.0
+                                    val previousAutoValue = if (previousTenure > 0 && inst > 0.0) {
+                                        formatSavingsDecimalClean(inst * previousTenure)
+                                    } else ""
+                                    if (inst > 0.0 && (savingsMaturityValueText.isBlank() || savingsMaturityValueText == previousAutoValue)) {
+                                        savingsMaturityValueText = formatSavingsDecimalClean(inst * m)
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
 
                 AccountType.CASH -> {
@@ -1274,66 +1467,125 @@ fun EditAccountScreen(
                                     )
                                 )
 
-                                // MFS Provider Selection Area + Visible Chips (bKash, Nagad, Rocket, Upay + All Providers dropdown)
+                                // MFS Provider Selection Area + Visible Chips (bKash, Nagad, Rocket, Upay, GPay + All Providers dropdown)
                                 Column(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
+                                    val isNonPrimaryMfsSelected = cleanMfsInstitution.isNotBlank() &&
+                                        SelectableMfsProviders.none { it.name.equals(cleanMfsInstitution, ignoreCase = true) }
+                                    val applyDirectMfsProvider: (String) -> Unit = { rawName ->
+                                        val trimmed = rawName.trim()
+                                        if (isDisallowedMfsProvider(trimmed)) {
+                                            institution = "bKash"
+                                            selectedColorHex = "#E2136E"
+                                        } else {
+                                            val matchedPrimary = SelectableMfsProviders.firstOrNull {
+                                                trimmed.equals(it.name, ignoreCase = true) ||
+                                                    (it.name.equals("bKash", ignoreCase = true) && trimmed.contains("bkash", ignoreCase = true))
+                                            }
+                                            if (matchedPrimary != null) {
+                                                institution = matchedPrimary.name
+                                                selectedColorHex = matchedPrimary.brandColorHex
+                                            } else {
+                                                val matchedConfigured = AllConfigurableMfsProviders.firstOrNull {
+                                                    it.name.equals(trimmed, ignoreCase = true)
+                                                }
+                                                institution = matchedConfigured?.name ?: trimmed
+                                                if (matchedConfigured != null) {
+                                                    selectedColorHex = matchedConfigured.brandColorHex
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { showMfsProviderPicker = true }
-                                            .padding(vertical = 4.dp)
-                                            .testTag("mfs_provider_picker_trigger"),
+                                            .padding(vertical = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val selectProviderTitle = if (isBn) "প্রোভাইডার নির্বাচন" else "Select Provider"
                                         Text(
-                                            text = "Select Provider",
+                                            text = selectProviderTitle,
                                             style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = bilingualFontFamily(selectProviderTitle, OutfitFontFamily),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 fontWeight = FontWeight.Medium
                                             )
                                         )
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = if (institution.isNotBlank() && SelectableMfsProviders.none { it.name.equals(institution, ignoreCase = true) }) {
-                                                    institution
-                                                } else {
-                                                    "All providers"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontWeight = FontWeight.SemiBold
+                                            if (isNonPrimaryMfsSelected) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable { applyDirectMfsProvider(cleanMfsInstitution) }
+                                                        .testTag("mfs_selected_provider_pill")
+                                                ) {
+                                                    Text(
+                                                        text = cleanMfsInstitution,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = bilingualFontFamily(cleanMfsInstitution, OutfitFontFamily),
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                            val allProvidersTriggerLabel = if (isBn) "সব প্রোভাইডার" else "All providers"
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable { showMfsProviderPicker = true }
+                                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                                                    .testTag("mfs_provider_picker_trigger")
+                                            ) {
+                                                Text(
+                                                    text = allProvidersTriggerLabel,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = bilingualFontFamily(allProvidersTriggerLabel, OutfitFontFamily),
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
                                                 )
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Open MFS provider sheet",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
+                                                Icon(
+                                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                                    contentDescription = "Open MFS provider sheet",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    val isNonPrimaryMfsSelected = institution.isNotBlank() &&
-                                        SelectableMfsProviders.none { it.name.equals(institution, ignoreCase = true) }
                                     LazyRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.testTag("mfs_provider_chips_row")
                                     ) {
                                         items(SelectableMfsProviders) { prov ->
-                                            val isSelected = institution.equals(prov.name, ignoreCase = true)
+                                            val isSelected = cleanMfsInstitution.equals(prov.name, ignoreCase = true)
                                             FilterChip(
                                                 selected = isSelected,
                                                 onClick = {
                                                     institution = prov.name
                                                     selectedColorHex = prov.brandColorHex
                                                 },
-                                                label = { Text(prov.name) },
+                                                label = {
+                                                    Text(
+                                                        text = prov.name,
+                                                        fontFamily = OutfitFontFamily
+                                                    )
+                                                },
                                                 modifier = Modifier.testTag("mfs_chip_${prov.name.lowercase()}"),
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -1341,15 +1593,31 @@ fun EditAccountScreen(
                                                 )
                                             )
                                         }
-                                        item {
-                                            val isAllProvidersSelected = isNonPrimaryMfsSelected
-                                            val allProvidersLabel = if (isAllProvidersSelected) {
-                                                "All Providers ($institution)"
-                                            } else {
-                                                "All Providers"
+                                        if (isNonPrimaryMfsSelected) {
+                                            item(key = "active_non_primary_mfs_chip") {
+                                                FilterChip(
+                                                    selected = true,
+                                                    onClick = {
+                                                        applyDirectMfsProvider(cleanMfsInstitution)
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            text = cleanMfsInstitution,
+                                                            fontFamily = bilingualFontFamily(cleanMfsInstitution, OutfitFontFamily)
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("mfs_chip_active_provider"),
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                        selectedLabelColor = Color.White
+                                                    )
+                                                )
                                             }
+                                        }
+                                        item {
+                                            val allProvidersChipLabel = if (isBn) "সব প্রোভাইডার" else "All Providers"
                                             FilterChip(
-                                                selected = isAllProvidersSelected,
+                                                selected = false,
                                                 onClick = {
                                                     showMfsProviderPicker = true
                                                 },
@@ -1358,7 +1626,10 @@ fun EditAccountScreen(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                     ) {
-                                                        Text(allProvidersLabel)
+                                                        Text(
+                                                            text = allProvidersChipLabel,
+                                                            fontFamily = bilingualFontFamily(allProvidersChipLabel, OutfitFontFamily)
+                                                        )
                                                         Icon(
                                                             imageVector = Icons.Default.KeyboardArrowDown,
                                                             contentDescription = "All Providers dropdown",
@@ -1380,7 +1651,7 @@ fun EditAccountScreen(
                                     value = name,
                                     onValueChange = { name = it },
                                     label = { Text("Wallet Name") },
-                                    placeholder = { Text(if (institution.isNotBlank()) "e.g. $institution Account" else "e.g. Personal bKash") },
+                                    placeholder = { Text(if (cleanMfsInstitution.isNotBlank()) "e.g. $cleanMfsInstitution Account" else "e.g. Personal bKash") },
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(14.dp),
                                     singleLine = true,
@@ -1415,14 +1686,14 @@ fun EditAccountScreen(
                                         )
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    val tiers = listOf("Personal", "Merchant", "Agent", "DPS")
+                                    val tiers = listOf("Personal", "Merchant", "Agent", "DPS", "FDR")
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(tiers) { tier ->
                                             val isSelected = mfsTier == tier
                                             FilterChip(
                                                 selected = isSelected,
                                                 onClick = { mfsTier = tier },
-                                                label = { Text(tier) },
+                                                label = { Text(tier, fontFamily = OutfitFontFamily) },
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                                                     selectedLabelColor = Color.White
@@ -1435,8 +1706,41 @@ fun EditAccountScreen(
                         }
                     }
 
+                    if (isCurrentSavingsSelection) {
+                        item(key = "mfs_savings_optional_details") {
+                            SavingsDetailsOptionalCard(
+                                titleLabel = mfsTier,
+                                isDps = isCurrentDpsSelection,
+                                currencySymbol = currencySymbol,
+                                language = language,
+                                installmentText = savingsInstallmentText,
+                                onInstallmentChange = { savingsInstallmentText = it },
+                                maturityValueText = savingsMaturityValueText,
+                                onMaturityValueChange = { savingsMaturityValueText = it },
+                                maturityDateText = savingsMaturityDateText,
+                                onOpenMaturityPicker = { showSavingsMaturityPicker = true },
+                                profitRateText = savingsProfitRateText,
+                                onProfitRateChange = { savingsProfitRateText = it },
+                                tenureMonths = savingsTenureMonths,
+                                onSelectTenureMonths = { m ->
+                                    val previousTenure = savingsTenureMonths
+                                    savingsTenureMonths = m
+                                    val cal = Calendar.getInstance().apply { add(Calendar.MONTH, m) }
+                                    savingsMaturityDateText = SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(cal.timeInMillis))
+                                    val inst = savingsInstallmentText.toDoubleOrNull() ?: 0.0
+                                    val previousAutoValue = if (previousTenure > 0 && inst > 0.0) {
+                                        formatSavingsDecimalClean(inst * previousTenure)
+                                    } else ""
+                                    if (inst > 0.0 && (savingsMaturityValueText.isBlank() || savingsMaturityValueText == previousAutoValue)) {
+                                        savingsMaturityValueText = formatSavingsDecimalClean(inst * m)
+                                    }
+                                }
+                            )
+                        }
+                    }
+
                     // MFS Balance
-                    item {
+                    item(key = "mfs_current_balance_card") {
                         TranslucentCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1452,6 +1756,7 @@ fun EditAccountScreen(
                                 Text(
                                     text = "Current MFS Balance",
                                     style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = OutfitFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
@@ -1460,8 +1765,15 @@ fun EditAccountScreen(
                                 OutlinedTextField(
                                     value = mfsBalanceText,
                                     onValueChange = { mfsBalanceText = it },
-                                    prefix = { Text("$currencySymbol ", fontWeight = FontWeight.Bold) },
-                                    placeholder = { Text("0.00") },
+                                    prefix = {
+                                        Text(
+                                            text = "$currencySymbol ",
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily)
+                                        )
+                                    },
+                                    placeholder = { Text("0.00", fontFamily = OutfitFontFamily) },
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = OutfitFontFamily),
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(14.dp),
                                     singleLine = true,
@@ -1664,6 +1976,20 @@ fun EditAccountScreen(
             }
         }
 
+            if (showSavingsMaturityPicker) {
+                HishabPatiDatePickerDialog(
+                    initialSelectedDateMillis = parseDateToMillis(savingsMaturityDateText),
+                    onDateSelected = { millis ->
+                        savingsMaturityDateText = SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(millis))
+                        showSavingsMaturityPicker = false
+                    },
+                    onDismissRequest = { showSavingsMaturityPicker = false },
+                    language = language,
+                    firstDayOfWeek = extendedSettings.startOfWeek,
+                    titleText = AppStrings.t("maturity_date_label", language)
+                )
+            }
+
             if (showBillingDatePicker) {
                 HishabPatiDatePickerDialog(
                     initialSelectedDateMillis = parseDateToMillis(billingDateText),
@@ -1820,7 +2146,7 @@ fun EditAccountScreen(
     // Searchable MFS Provider Bottom Sheet Picker
     if (showMfsProviderPicker) {
         MfsProviderPickerSheet(
-            currentProviderName = institution,
+            currentProviderName = cleanMfsInstitution,
             customProviders = customMfsProviders,
             onSelectProvider = { prov ->
                 institution = prov.name
@@ -1836,7 +2162,9 @@ fun EditAccountScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Delete Account") },
-            text = { Text("Are you sure you want to delete \"${account.name}\"? Transactions linked to this account may lose their association.") },
+            text = {
+                Text("Are you sure you want to delete \"${account.name}\"? Transactions linked to this account may lose their association.")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1889,6 +2217,333 @@ fun EditAccountScreen(
             onColorSelected = { selectedColorHex = it },
             onDismiss = { showColorPaletteDialog = false }
         )
+    }
+}
+
+private data class DpsTenurePreset(
+    val months: Int,
+    val labelEn: String,
+    val labelBn: String
+)
+
+private val DpsTenurePresets = listOf(
+    DpsTenurePreset(3, "3M", "৩ মাস"),
+    DpsTenurePreset(6, "6M", "৬ মাস"),
+    DpsTenurePreset(12, "1Y", "১ বছর"),
+    DpsTenurePreset(24, "2Y", "২ বছর"),
+    DpsTenurePreset(36, "3Y", "৩ বছর"),
+    DpsTenurePreset(60, "5Y", "৫ বছর")
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SavingsDetailsOptionalCard(
+    titleLabel: String,
+    isDps: Boolean,
+    currencySymbol: String,
+    language: AppLanguage,
+    installmentText: String,
+    onInstallmentChange: (String) -> Unit,
+    maturityValueText: String,
+    onMaturityValueChange: (String) -> Unit,
+    maturityDateText: String,
+    onOpenMaturityPicker: () -> Unit,
+    profitRateText: String,
+    onProfitRateChange: (String) -> Unit,
+    tenureMonths: Int,
+    onSelectTenureMonths: (Int) -> Unit
+) {
+    val isBn = language == AppLanguage.BANGLA
+    val cardTitle = if (isBn) "সঞ্চয় ও মেয়াদপূর্তির তথ্য (ঐচ্ছিক)" else "$titleLabel Details (Optional)"
+    val dpsAmountLabel = AppStrings.t("dps_amount_label", language)
+    val presetHeaderLabel = if (isBn) "মেয়াদ" else "Maturity Period"
+    val maturityValueLabel = if (isDps) {
+        AppStrings.t("total_amount_label", language)
+    } else {
+        AppStrings.t("maturity_value_label", language)
+    }
+    val maturityDateLabel = AppStrings.t("maturity_date_label", language)
+    val profitRateLabel = if (isBn) "${AppStrings.t("profit_rate_label", language)} (%)" else "Profit Rate (%)"
+    val localizedMaturityDate = if (maturityDateText.isNotBlank()) {
+        DateFormatter.localizeText(maturityDateText, language)
+    } else {
+        ""
+    }
+
+    TranslucentCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+        cornerRadius = 20.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = cardTitle,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = bilingualFontFamily(cardTitle, OutfitFontFamily),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 14.sp
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (isDps) {
+                OutlinedTextField(
+                    value = installmentText,
+                    onValueChange = { onInstallmentChange(it.filter { c -> c.isDigit() || c == '.' }) },
+                    label = {
+                        Text(
+                            text = dpsAmountLabel,
+                            fontFamily = bilingualFontFamily(dpsAmountLabel, OutfitFontFamily),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    prefix = {
+                        Text(
+                            text = "$currencySymbol ",
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily)
+                        )
+                    },
+                    placeholder = { Text("0.00", fontFamily = OutfitFontFamily) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = OutfitFontFamily,
+                        fontSize = 14.sp
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("savings_dps_amount_input"),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = presetHeaderLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = bilingualFontFamily(presetHeaderLabel, OutfitFontFamily),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.5.sp
+                        )
+                    )
+                    if (!isBn) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            DpsTenurePresets.forEach { preset ->
+                                val isSelected = tenureMonths == preset.months
+                                DpsTenurePresetPill(
+                                    label = preset.labelEn,
+                                    isSelected = isSelected,
+                                    onClick = { onSelectTenureMonths(preset.months) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("dps_tenure_preset_${preset.months}")
+                                )
+                            }
+                        }
+                    } else {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            DpsTenurePresets.forEach { preset ->
+                                val isSelected = tenureMonths == preset.months
+                                DpsTenurePresetPill(
+                                    label = preset.labelBn,
+                                    isSelected = isSelected,
+                                    onClick = { onSelectTenureMonths(preset.months) },
+                                    modifier = Modifier
+                                        .testTag("dps_tenure_preset_${preset.months}"),
+                                    horizontalPadding = 10.dp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = maturityValueText,
+                onValueChange = { onMaturityValueChange(it.filter { c -> c.isDigit() || c == '.' }) },
+                label = {
+                    Text(
+                        text = maturityValueLabel,
+                        fontFamily = bilingualFontFamily(maturityValueLabel, OutfitFontFamily),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                prefix = {
+                    Text(
+                        text = "$currencySymbol ",
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily)
+                    )
+                },
+                placeholder = { Text("0.00", fontFamily = OutfitFontFamily) },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = OutfitFontFamily,
+                    fontSize = 14.sp
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("savings_total_amount_input"),
+                shape = RoundedCornerShape(12.dp),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .clickable { onOpenMaturityPicker() }
+                ) {
+                    val datePlaceholder = if (isBn) "তারিখ" else "Select Date"
+                    OutlinedTextField(
+                        value = localizedMaturityDate,
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = false,
+                        label = {
+                            Text(
+                                text = maturityDateLabel,
+                                fontFamily = bilingualFontFamily(maturityDateLabel, OutfitFontFamily),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = datePlaceholder,
+                                fontFamily = bilingualFontFamily(datePlaceholder, OutfitFontFamily),
+                                fontSize = 12.5.sp,
+                                maxLines = 1
+                            )
+                        },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = bilingualFontFamily(localizedMaturityDate, OutfitFontFamily),
+                            fontSize = 13.sp
+                        ),
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = maturityDateLabel,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("savings_maturity_date_field"),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            disabledContainerColor = MaterialTheme.colorScheme.surface,
+                            disabledBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                            disabledTrailingIconColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+
+                OutlinedTextField(
+                    value = profitRateText,
+                    onValueChange = { onProfitRateChange(it.filter { c -> c.isDigit() || c == '.' }) },
+                    label = {
+                        Text(
+                            text = profitRateLabel,
+                            fontFamily = bilingualFontFamily(profitRateLabel, OutfitFontFamily),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    placeholder = { Text("8.5", fontFamily = OutfitFontFamily, fontSize = 13.sp) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = OutfitFontFamily,
+                        fontSize = 13.sp
+                    ),
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DpsTenurePresetPill(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 4.dp
+) {
+    Surface(
+        modifier = modifier.height(34.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        border = if (!isSelected) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        } else {
+            null
+        },
+        shadowElevation = if (isSelected) 2.dp else 0.dp,
+        onClick = onClick
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = horizontalPadding),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 12.sp
+                ),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 

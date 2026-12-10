@@ -162,6 +162,9 @@ object FinancialIntegrityValidator {
     fun isEligibleIncome(tx: TransactionEntity): Boolean {
         if (tx.type != TransactionType.INCOME) return false
         if (isInternalTransfer(tx)) return false
+        if (tx.excludeFromBudgets || tx.notes.contains("[EXCLUDE_BUDGET]", ignoreCase = true)) return false
+        if (tx.id.startsWith("tx_sg_") || tx.id.startsWith("tx_sinst_")) return false
+        if (tx.category.equals("Savings", ignoreCase = true) && tx.subcategory.equals("Savings Withdrawal", ignoreCase = true)) return false
         if (tx.category.equals("Loan Received", ignoreCase = true)) return false
         if (tx.category.equals("Adjustment", ignoreCase = true)) return false
         if (tx.subcategory.equals("Adjustment", ignoreCase = true)) return false

@@ -137,7 +137,7 @@ fun HishabPatiAccountCard(
     val displayName = model.name.ifBlank {
         when (model.type) {
             AccountType.CREDIT_CARD -> AppStrings.t("credit_card_label", language)
-            AccountType.BANK -> AppStrings.t("debit_card_label", language)
+            AccountType.BANK -> model.subtype.ifBlank { AppStrings.t("account_label", language) }
             AccountType.CASH -> AppStrings.t("cash", language)
             AccountType.MFS -> if (model.institution.isNotBlank()) "${model.institution} Wallet" else AppStrings.t("mobile_wallet", language)
             AccountType.OTHER -> AppStrings.t("other", language)
@@ -146,7 +146,7 @@ fun HishabPatiAccountCard(
 
     val topSubtitle = when (model.type) {
         AccountType.CREDIT_CARD -> model.institution.ifBlank { AppStrings.t("credit_card_label", language) }.uppercase()
-        AccountType.BANK -> model.institution.ifBlank { AppStrings.t("debit_card_label", language) }.uppercase()
+        AccountType.BANK -> model.institution.ifBlank { AppStrings.t("account_label", language) }.uppercase()
         AccountType.MFS -> model.institution.ifBlank { AppStrings.t("mobile_wallet", language) }
         AccountType.CASH -> model.location.ifBlank { AppStrings.t("physical_cash", language) }
         AccountType.OTHER -> model.institution.ifBlank { AppStrings.t("other", language) }
@@ -462,11 +462,15 @@ fun HishabPatiAccountCard(
                         else net
                     }
                     AccountType.BANK -> {
-                        val sub = model.subtype.ifBlank { AppStrings.t("debit_card_label", language) }
+                        val sub = model.subtype.ifBlank { AppStrings.t("account_label", language) }
                         if (formattedLast4.isNotBlank()) "$sub •••• $formattedLast4" else sub
                     }
                     AccountType.MFS -> {
-                        val walletLabel = AppStrings.t("mobile_wallet", language)
+                        val walletLabel = if (model.tier.equals("DPS", ignoreCase = true) || model.tier.equals("FDR", ignoreCase = true)) {
+                            model.tier.uppercase()
+                        } else {
+                            AppStrings.t("mobile_wallet", language)
+                        }
                         if (formattedLast4.isNotBlank()) "$walletLabel •••• $formattedLast4" else walletLabel
                     }
                     AccountType.CASH -> {

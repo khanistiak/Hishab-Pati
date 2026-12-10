@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -91,7 +92,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,6 +115,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.isSavingsAccount
 import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.components.CalculatorEvaluator
@@ -149,6 +150,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.zIndex
@@ -369,19 +371,31 @@ fun AddTransactionScreen(
         )
     }
 
-    LaunchedEffect(effectiveAccounts, resolvedDefaultWallet?.id, preselectedAccId, txToEdit) {
+    val spendableAccounts = remember(effectiveAccounts) {
+        effectiveAccounts.filter { !it.isSavingsAccount() }
+    }
+
+    LaunchedEffect(effectiveAccounts, resolvedDefaultWallet?.id, preselectedAccId, txToEdit, selectedType) {
         if (txToEdit == null && !userManuallyChangedWallet) {
-            val activeIds = effectiveAccounts.filter { !it.isHidden }.map { it.id }.toSet()
-            val targetId = preselectedAccId?.takeIf { it in activeIds } ?: resolvedDefaultWallet?.id ?: ""
-            if (targetId.isNotBlank() && (selectedAccountId.isBlank() || selectedAccountId !in activeIds || preselectedAccId == null)) {
+            val selectableList = if (selectedType == TransactionType.EXPENSE) spendableAccounts else effectiveAccounts
+            val activeIds = selectableList.filter { !it.isHidden }.map { it.id }.toSet()
+            val targetId = preselectedAccId?.takeIf { it in activeIds } ?: resolvedDefaultWallet?.id?.takeIf { it in activeIds } ?: selectableList.firstOrNull { !it.isHidden }?.id ?: ""
+            if (selectedAccountId.isBlank() || selectedAccountId !in activeIds || (targetId.isNotBlank() && preselectedAccId == null && selectedType != TransactionType.TRANSFER)) {
                 selectedAccountId = targetId
             }
-            if (selectedToAccountId.isBlank() || selectedToAccountId == selectedAccountId || selectedToAccountId !in activeIds) {
+            if (selectedToAccountId.isBlank() || selectedToAccountId == selectedAccountId || selectedToAccountId !in effectiveAccounts.filter { !it.isHidden }.map { it.id }) {
                 val other = effectiveAccounts.firstOrNull { !it.isHidden && it.id != selectedAccountId }
                     ?: effectiveAccounts.firstOrNull { !it.isHidden }
                 if (other != null) {
                     selectedToAccountId = other.id
                 }
+            }
+        } else if (txToEdit == null && selectedType == TransactionType.EXPENSE) {
+            val activeSpendableIds = spendableAccounts.filter { !it.isHidden }.map { it.id }.toSet()
+            if (selectedAccountId !in activeSpendableIds) {
+                selectedAccountId = resolvedDefaultWallet?.id?.takeIf { it in activeSpendableIds }
+                    ?: spendableAccounts.firstOrNull { !it.isHidden }?.id
+                    ?: ""
             }
         }
     }
@@ -847,7 +861,7 @@ fun AddTransactionScreen(
             scrollState = scrollState,
             defaultHeaderHeight = 56.dp,
             extraTopGap = 4.dp,
-            bottomNavClearance = 84.dp,
+            bottomNavClearance = 72.dp,
             isActive = isBackdropActive
         )
         val headerPillBg = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.72f else 0.78f)
@@ -855,21 +869,16 @@ fun AddTransactionScreen(
             width = 1.dp,
             color = if (isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.72f)
         )
+        val imeInsets = WindowInsets.ime
+        val navBarInsets = WindowInsets.navigationBars
+        val density = LocalDensity.current
+        val closedBottomClearancePx = with(density) { 72.dp.roundToPx() }
+        val imeBottomBreathingPx = with(density) { 8.dp.roundToPx() }
 
-        // Edge-to-Edge: inner Scaffold has zero insets because outer Scaffold in MainActivity
-        // handles statusBars padding. This eliminates excessive blank space while respecting safe insets.
-        Scaffold(
-            modifier = modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0)
-        ) { padding ->
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+            modifier = modifier.fillMaxSize()
         ) {
             // Scrollable Content Underneath Seamless Frosted Header & Pinned Bottom Save Button
-            val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -888,10 +897,7 @@ fun AddTransactionScreen(
                         focusManager.clearFocus()
                     }
                     .padding(horizontal = 16.dp)
-                    .padding(
-                        top = glassLayout.contentPadding.calculateTopPadding(),
-                        bottom = if (isImeVisible) 12.dp else glassLayout.contentPadding.calculateBottomPadding()
-                    )
+                    .padding(top = glassLayout.contentPadding.calculateTopPadding())
                     .testTag("add_transaction_scroll_content")
             ) {
                     // Voice or Receipt Feedback Banner
@@ -1302,7 +1308,7 @@ fun AddTransactionScreen(
                             WalletRowSelector(
                                 label = if (isBn) "ওয়ালেট / অ্যাকাউন্ট" else "Wallet / Account",
                                 selectedAccountId = selectedAccountId,
-                                accounts = effectiveAccounts,
+                                accounts = if (selectedType == TransactionType.EXPENSE) spendableAccounts else effectiveAccounts,
                                 currencySymbol = currencySymbol,
                                 onSelectAccount = {
                                     commitAndCloseCalculator()
@@ -1532,7 +1538,22 @@ fun AddTransactionScreen(
                     testTag = "transaction_date_picker"
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .layout { measurable, constraints ->
+                            val imeBottom = imeInsets.getBottom(this)
+                            val navBottom = navBarInsets.getBottom(this)
+                            val closedBottom = navBottom + closedBottomClearancePx
+                            val resolvedBottom = (closedBottom - imeBottom).coerceAtLeast(imeBottomBreathingPx)
+                            val placeable = measurable.measure(
+                                constraints.copy(minHeight = resolvedBottom, maxHeight = resolvedBottom)
+                            )
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        }
+                )
             }
 
             // 8. Always-Pinned Bottom Save Pill Button (Stays anchored at bottom even when IME or Calculator is open)
@@ -1835,7 +1856,6 @@ fun AddTransactionScreen(
                 )
             }
         }
-        }
     }
 
     // Category Selection Modal Bottom Sheet
@@ -1875,7 +1895,7 @@ fun AddTransactionScreen(
             title = if (selectedType == TransactionType.TRANSFER) (if (isBn) "উৎস ওয়ালেট নির্বাচন করুন" else "Select Source Wallet")
                     else (if (isBn) "ওয়ালেট নির্বাচন করুন" else "Select Wallet"),
             selectedAccountId = selectedAccountId,
-            accounts = effectiveAccounts,
+            accounts = if (selectedType == TransactionType.EXPENSE) spendableAccounts else effectiveAccounts,
             currencySymbol = currencySymbol,
             onSelectAccount = {
                 userManuallyChangedWallet = true

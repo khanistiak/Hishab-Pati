@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.isSpendingEligible
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
@@ -1345,7 +1346,7 @@ fun AccountDetailScreen(
     // Pay Credit Card Bill Dialog
     if (showPayBillDialog) {
         val nonCcAccounts = remember(accounts) {
-            accounts.filter { it.type != AccountType.CREDIT_CARD && !it.isHidden }
+            accounts.filter { it.type != AccountType.CREDIT_CARD && it.isSpendingEligible() }
         }
         var selectedSourceAccountId by remember {
             mutableStateOf(nonCcAccounts.firstOrNull()?.id ?: "")

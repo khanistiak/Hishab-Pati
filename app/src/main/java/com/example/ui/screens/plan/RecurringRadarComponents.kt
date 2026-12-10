@@ -2,21 +2,29 @@ package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -57,11 +67,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +86,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -85,21 +97,31 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.backup.FinancialIntegrityValidator
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
+import com.example.ui.components.CalculatorEvaluator
+import com.example.ui.components.CalculatorKeypad
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.formatCalculatorDisplayExpression
+import com.example.ui.components.formatEvaluatedNumber
 import com.example.ui.components.rememberReducedMotionEnabled
+import com.example.ui.screens.transaction.CategorySelectionSheetStyle
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import java.util.Calendar
@@ -1008,10 +1030,12 @@ fun AddRecurringCommitmentSheet(
     language: AppLanguage,
     onDismiss: () -> Unit,
     onSave: (RecurringCommitmentRule) -> Unit,
-    editingRule: RecurringCommitmentRule? = null
+    editingRule: RecurringCommitmentRule? = null,
+    subcategories: List<SubcategoryEntity> = emptyList()
 ) {
     val isBn = language == AppLanguage.BANGLA
     val isEditing = editingRule != null
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val visibleAccounts = remember(accounts) { accounts.filter { !it.isHidden }.ifEmpty { accounts } }
 
@@ -1032,7 +1056,7 @@ fun AddRecurringCommitmentSheet(
     var title by remember(editingRule?.id) {
         mutableStateOf(editingRule?.title ?: "")
     }
-    var amountText by remember(editingRule?.id) {
+    var amountExpression by remember(editingRule?.id) {
         mutableStateOf(initialAmountStr)
     }
     var dayOfMonth by remember(editingRule?.id) {
@@ -1041,9 +1065,7 @@ fun AddRecurringCommitmentSheet(
                 ?: Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
         )
     }
-    var notes by remember(editingRule?.id) {
-        mutableStateOf(editingRule?.notes ?: "")
-    }
+    var isCalculatorVisible by remember { mutableStateOf(false) }
 
     val availableCategories = remember(categories, selectedType) {
         categories.filter { cat ->
@@ -1061,6 +1083,22 @@ fun AddRecurringCommitmentSheet(
                 ?: if (selectedType == TransactionType.INCOME) "Salary" else "Rent & Utilities"
         )
     }
+    var selectedSubcategory by remember(editingRule?.id) {
+        mutableStateOf(editingRule?.subcategory ?: "")
+    }
+
+    var expandedCategoryId by remember(editingRule?.id) {
+        mutableStateOf<String?>(
+            if (!editingRule?.subcategory.isNullOrBlank()) {
+                availableCategories.firstOrNull {
+                    it.name.equals(selectedCategory, ignoreCase = true)
+                }?.id
+            } else {
+                null
+            }
+        )
+    }
+
     LaunchedEffect(selectedType, availableCategories) {
         if (availableCategories.isNotEmpty() &&
             availableCategories.none { it.name.equals(selectedCategory, ignoreCase = true) }
@@ -1068,6 +1106,24 @@ fun AddRecurringCommitmentSheet(
             selectedCategory = availableCategories.firstOrNull {
                 it.name.contains("Rent", ignoreCase = true) || it.name.contains("Sub", ignoreCase = true)
             }?.name ?: availableCategories.first().name
+            selectedSubcategory = ""
+            expandedCategoryId = null
+        }
+    }
+
+    val selectedCategoryEntity = remember(availableCategories, selectedCategory) {
+        availableCategories.firstOrNull { it.name.equals(selectedCategory, ignoreCase = true) }
+    }
+    val categorySubcategories = remember(subcategories, selectedCategoryEntity) {
+        selectedCategoryEntity?.let { cat ->
+            subcategories.filter { it.categoryId == cat.id }.sortedBy { it.sortOrder }
+        } ?: emptyList()
+    }
+    LaunchedEffect(categorySubcategories) {
+        if (selectedSubcategory.isNotBlank() &&
+            categorySubcategories.none { it.name.equals(selectedSubcategory, ignoreCase = true) }
+        ) {
+            selectedSubcategory = ""
         }
     }
 
@@ -1079,27 +1135,48 @@ fun AddRecurringCommitmentSheet(
         )
     }
 
-    val parsedAmount = amountText.trim().replace(",", "").toDoubleOrNull() ?: 0.0
-    val canSave = title.trim().isNotEmpty() && parsedAmount > 0.0 && selectedAccountId.isNotBlank()
+    val evaluatedAmount = remember(amountExpression) {
+        CalculatorEvaluator.evaluate(amountExpression).takeIf { !it.isNaN() && !it.isInfinite() } ?: 0.0
+    }
+    val canSave = title.trim().isNotEmpty() && evaluatedAmount > 0.0 && selectedAccountId.isNotBlank()
 
-    // Track input focus & soft keyboard visibility across both host and dialog windows so
-    // Back gesture closes the keyboard / clears focus FIRST instead of dismissing the entire modal.
+    val commitAndCloseCalculator: () -> Unit = {
+        val evaluated = CalculatorEvaluator.evaluate(amountExpression)
+        if (!evaluated.isNaN() && !evaluated.isInfinite()) {
+            amountExpression = if (evaluated > 0.0) formatEvaluatedNumber(evaluated) else ""
+        }
+        isCalculatorVisible = false
+    }
+
+    // Track input focus, soft keyboard, and calculator visibility so Back dismisses
+    // the active calculator or keyboard/focus first instead of closing the whole sheet.
     val hostDensity = LocalDensity.current
     val isHostImeVisible = WindowInsets.ime.getBottom(hostDensity) > 0
     var isDialogImeVisible by remember { mutableStateOf(false) }
     var isTitleFocused by remember { mutableStateOf(false) }
-    var isAmountFocused by remember { mutableStateOf(false) }
-    var isNotesFocused by remember { mutableStateOf(false) }
-    val isAnyInputFocused = isTitleFocused || isAmountFocused || isNotesFocused
     val isAnyImeVisible = isHostImeVisible || isDialogImeVisible
-    val isKeyboardOrInputActive = isAnyImeVisible || isAnyInputFocused
+    val isBackIntercepted = isCalculatorVisible || isTitleFocused || isAnyImeVisible
+
+    val expenseAccent = semanticExpenseColor(isDark)
+    val incomeAccent = semanticIncomeColor(isDark)
+    val unselectedPillBg = if (isDark) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)
+    }
+    val unselectedPillBorder = BorderStroke(
+        width = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.58f else 0.88f)
+    )
+    val selectedThemePillBg = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.11f)
+    val selectedThemePillBorder = BorderStroke(1.35.dp, MaterialTheme.colorScheme.primary)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = !isKeyboardOrInputActive
+            shouldDismissOnBackPress = !isBackIntercepted
         )
     ) {
         val dialogDensity = LocalDensity.current
@@ -1113,238 +1190,405 @@ fun AddRecurringCommitmentSheet(
         val focusManager = LocalFocusManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
 
-        // When the system IME itself intercepts Back and closes the keyboard, clear input focus
-        // so the subsequent Back gesture cleanly closes the modal.
         var wasImeVisible by remember { mutableStateOf(false) }
         LaunchedEffect(isAnyImeVisible) {
-            if (wasImeVisible && !isAnyImeVisible && isAnyInputFocused) {
+            if (wasImeVisible && !isAnyImeVisible && isTitleFocused) {
                 focusManager.clearFocus(force = true)
             }
             wasImeVisible = isAnyImeVisible
         }
 
-        // Intercept Back while keyboard or text field is active to close keyboard / clear focus first.
-        BackHandler(enabled = isKeyboardOrInputActive) {
-            keyboardController?.hide()
-            focusManager.clearFocus(force = true)
+        // Smart Back handling: dismiss Calculator first, or dismiss keyboard / Name focus before closing sheet
+        BackHandler(enabled = isBackIntercepted) {
+            if (isCalculatorVisible) {
+                commitAndCloseCalculator()
+            } else {
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+            }
         }
 
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
-                .testTag("add_recurring_commitment_sheet"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .heightIn(min = if (isCalculatorVisible) 440.dp else 0.dp)
+                .animateContentSize(animationSpec = tween(durationMillis = 200))
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .testTag("add_recurring_commitment_sheet"),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    modifier = Modifier.size(38.dp)
+                // Header
+                val headerTitle = if (isEditing) {
+                    AppStrings.t("edit_recurring_item", language)
+                } else {
+                    AppStrings.t("add_recurring_item", language)
+                }
+                val headerSubtitle = if (isBn) {
+                    "প্রতি মাসে এক ট্যাপে লগ করার জন্য সেট করুন"
+                } else {
+                    "Track monthly bills & subscriptions with 1-tap logging"
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Autorenew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Column {
-                    Text(
-                        text = if (isEditing) {
-                            AppStrings.t("edit_recurring_item", language)
-                        } else {
-                            AppStrings.t("add_recurring_item", language)
-                        },
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                    Text(
-                        text = if (isBn) "প্রতি মাসে এক ট্যাপে লগ করার জন্য সেট করুন" else "Track monthly bills & subscriptions with 1-tap logging",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                    )
-                }
-            }
-
-            // Type Toggle: Expense / Income
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                listOf(
-                    TransactionType.EXPENSE to AppStrings.t("expenses", language),
-                    TransactionType.INCOME to AppStrings.t("income", language)
-                ).forEach { (type, label) ->
-                    val isSelected = selectedType == type
                     Surface(
-                        onClick = { selectedType = type },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.35f else 0.22f)
+                        ),
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Autorenew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                }
-            }
-
-            // Title input
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text(if (isBn) "নাম (যেমন: ইন্টারনেট, Netflix, বাসা ভাড়া)" else "Name (e.g., Internet, Netflix, Rent)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { isTitleFocused = it.isFocused }
-                    .testTag("recurring_title_input")
-            )
-
-            // Amount input
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { raw ->
-                    val filtered = raw.filter { it.isDigit() || it == '.' }
-                    if (filtered.count { it == '.' } <= 1) amountText = filtered
-                },
-                label = { Text(if (isBn) "মাসিক পরিমাণ ($currencySymbol)" else "Monthly Amount ($currencySymbol)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Decimal,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        keyboardController?.hide()
-                        focusManager.clearFocus(force = true)
-                    }
-                ),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { isAmountFocused = it.isFocused }
-                    .testTag("recurring_amount_input")
-            )
-
-            // Billing Day of Month picker
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Schedule,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = if (isBn) "প্রতি মাসের বিল তারিখ" else "Monthly billing day",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = headerTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = bilingualFontFamily(headerTitle, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         )
-                    )
+                        Text(
+                            text = headerSubtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = bilingualFontFamily(headerSubtitle, OutfitFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
                 }
+
+                // Semantic Type Toggle: Expenses (Red) / Income (Green)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    (1..31).forEach { day ->
-                        val isPicked = dayOfMonth == day
-                        val label = if (isBn) CurrencyFormatter.convertToBanglaDigits(day.toString()) else day.toString()
+                    listOf(
+                        TransactionType.EXPENSE to AppStrings.t("expenses", language),
+                        TransactionType.INCOME to AppStrings.t("income", language)
+                    ).forEach { (type, label) ->
+                        val isSelected = selectedType == type
+                        val semanticAccent = if (type == TransactionType.EXPENSE) expenseAccent else incomeAccent
+                        val pillBg = if (isSelected) {
+                            semanticAccent.copy(alpha = if (isDark) 0.18f else 0.10f)
+                        } else {
+                            unselectedPillBg
+                        }
+                        val pillBorder = if (isSelected) {
+                            BorderStroke(1.5.dp, semanticAccent)
+                        } else {
+                            unselectedPillBorder
+                        }
+                        val textColor = if (isSelected) semanticAccent else MaterialTheme.colorScheme.onSurfaceVariant
+
                         Surface(
-                            onClick = { dayOfMonth = day },
-                            shape = CircleShape,
-                            color = if (isPicked) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.size(36.dp)
+                            onClick = {
+                                selectedType = type
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = pillBg,
+                            border = pillBorder,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 44.dp)
+                                .testTag(
+                                    if (type == TransactionType.EXPENSE) "recurring_type_expense"
+                                    else "recurring_type_income"
+                                )
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isSelected) semanticAccent
+                                            else semanticAccent.copy(alpha = 0.45f)
+                                        )
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isPicked) Color.White else MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = textColor
                                     )
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            // Category picker
-            if (availableCategories.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = if (isBn) "ক্যাটাগরি" else "Category",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                // Name input
+                val nameLabel = if (isBn) "নাম (যেমন: ইন্টারনেট, Netflix, বাসা ভাড়া)" else "Name (e.g., Internet, Netflix, Rent)"
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = {
+                        Text(
+                            text = nameLabel,
+                            fontFamily = bilingualFontFamily(nameLabel, OutfitFontFamily),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(end = 4.dp)
+                    },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = bilingualFontFamily(title, OutfitFontFamily)
+                    ),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus(force = true)
+                            isCalculatorVisible = true
+                        }
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.65f else 0.95f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focusState ->
+                            isTitleFocused = focusState.isFocused
+                            if (focusState.isFocused && isCalculatorVisible) {
+                                commitAndCloseCalculator()
+                            }
+                        }
+                        .testTag("recurring_title_input")
+                )
+
+                // Monthly Amount (৳) — Opens in-app CalculatorKeypad on tap (no system keyboard)
+                val amountLabel = if (isBn) "মাসিক পরিমাণ ($currencySymbol)" else "Monthly Amount ($currencySymbol)"
+                val formattedAmountDisplay = remember(amountExpression, language) {
+                    if (amountExpression.isBlank()) ""
+                    else formatCalculatorDisplayExpression(amountExpression, language)
+                }
+                val hasExprOp = amountExpression.any { it in "+-×÷%" }
+                val amountPlaceholder = if (isBn) "ট্যাপ করে পরিমাণ লিখুন" else "Tap to calculate amount"
+
+                Surface(
+                    onClick = {
+                        keyboardController?.hide()
+                        focusManager.clearFocus(force = true)
+                        isCalculatorVisible = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isCalculatorVisible) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.12f else 0.05f)
+                    } else if (isDark) {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = BorderStroke(
+                        width = if (isCalculatorVisible) 1.6.dp else 1.dp,
+                        color = if (isCalculatorVisible) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.65f else 0.95f)
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("recurring_amount_input")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        items(availableCategories, key = { it.id }) { cat ->
-                            val isPicked = selectedCategory.equals(cat.name, ignoreCase = true)
-                            Surface(
-                                onClick = { selectedCategory = cat.name },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isPicked) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                border = if (isPicked) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else null
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = amountLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(amountLabel, OutfitFontFamily),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isCalculatorVisible) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    CategoryIcon(
-                                        iconName = cat.iconName,
-                                        colorHex = cat.colorHex,
-                                        size = 22.dp
+                                Text(
+                                    text = currencySymbol,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (formattedAmountDisplay.isEmpty()) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        }
                                     )
+                                )
+                                Text(
+                                    text = if (formattedAmountDisplay.isEmpty()) amountPlaceholder else formattedAmountDisplay,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = if (formattedAmountDisplay.isEmpty()) {
+                                            bilingualFontFamily(amountPlaceholder, OutfitFontFamily)
+                                        } else {
+                                            bilingualFontFamily(formattedAmountDisplay, OutfitFontFamily)
+                                        },
+                                        fontWeight = if (formattedAmountDisplay.isEmpty()) FontWeight.Normal else FontWeight.Bold,
+                                        fontSize = if (formattedAmountDisplay.isEmpty()) 14.sp else 18.sp,
+                                        color = if (formattedAmountDisplay.isEmpty()) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (hasExprOp && evaluatedAmount > 0.0) {
+                                    val eqLabel = "= ${CurrencyFormatter.format(evaluatedAmount, currencySymbol, language = language)}"
                                     Text(
-                                        text = cat.getDisplayName(language),
+                                        text = eqLabel,
                                         style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = bilingualFontFamily(eqLabel, OutfitFontFamily),
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Calculate,
+                                contentDescription = amountLabel,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Monthly billing day picker (with subtle border strokes on pills)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val billingLabel = if (isBn) "প্রতি মাসের বিল তারিখ" else "Monthly billing day"
+                    val selectedDayBadge = RecurringRadarCalculator.formatOrdinalDay(dayOfMonth, language)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = billingLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = bilingualFontFamily(billingLabel, OutfitFontFamily),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = selectedThemePillBg,
+                            border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = selectedDayBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(selectedDayBadge, OutfitFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        (1..31).forEach { day ->
+                            val isPicked = dayOfMonth == day
+                            val label = if (isBn) CurrencyFormatter.convertToBanglaDigits(day.toString()) else day.toString()
+                            Surface(
+                                onClick = {
+                                    dayOfMonth = day
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                },
+                                shape = CircleShape,
+                                color = if (isPicked) MaterialTheme.colorScheme.primary else unselectedPillBg,
+                                border = if (isPicked) selectedThemePillBorder else unselectedPillBorder,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = bilingualFontFamily(label, OutfitFontFamily),
                                             fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = if (isPicked) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            fontFeatureSettings = "tnum"
                                         )
                                     )
                                 }
@@ -1352,126 +1596,496 @@ fun AddRecurringCommitmentSheet(
                         }
                     }
                 }
-            }
 
-            // Wallet picker
-            if (visibleAccounts.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = if (isBn) "ওয়ালেট" else "Wallet",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                // Category picker with inline Subcategory pills directly below the tapped Category
+                if (availableCategories.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val categorySectionLabel = if (isBn) "ক্যাটাগরি" else "Category"
+                        Text(
+                            text = categorySectionLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = bilingualFontFamily(categorySectionLabel, OutfitFontFamily),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         )
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(end = 4.dp)
-                    ) {
-                        items(visibleAccounts, key = { it.id }) { acc ->
-                            val isPicked = selectedAccountId == acc.id
-                            Surface(
-                                onClick = { selectedAccountId = acc.id },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isPicked) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                border = if (isPicked) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else null
-                            ) {
-                                Text(
-                                    text = acc.name,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                )
+                        val textMeasurer = rememberTextMeasurer()
+                        val pillBaseStyle = MaterialTheme.typography.labelMedium
+                        val density = LocalDensity.current
+                        val subcategoriesByCategory = remember(subcategories) {
+                            subcategories.groupBy { it.categoryId }.mapValues { (_, list) ->
+                                list.sortedBy { it.sortOrder }
+                            }
+                        }
+
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val maxRowWidthPx = with(density) { maxWidth.toPx() }
+                            val spacingPx = with(density) { 8.dp.toPx() }
+                            val baseChromePx = with(density) { (11.dp * 2 + 22.dp + 6.dp + 4.dp).toPx() }
+                            val chevronChromePx = with(density) { (4.dp + 14.dp).toPx() }
+
+                            val categoryRows = remember(availableCategories, subcategoriesByCategory, maxRowWidthPx, language) {
+                                val rows = mutableListOf<List<CategoryEntity>>()
+                                var currentRow = mutableListOf<CategoryEntity>()
+                                var currentWidthPx = 0f
+
+                                availableCategories.forEach { cat ->
+                                    val displayName = cat.getDisplayName(language)
+                                    val hasSubs = subcategoriesByCategory[cat.id]?.isNotEmpty() == true
+                                    val measuredTextPx = textMeasurer.measure(
+                                        text = displayName,
+                                        style = pillBaseStyle.copy(
+                                            fontFamily = bilingualFontFamily(displayName, OutfitFontFamily),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    ).size.width.toFloat()
+                                    val pillWidthPx = baseChromePx + measuredTextPx + (if (hasSubs) chevronChromePx else 0f)
+
+                                    val neededWidth = if (currentRow.isEmpty()) pillWidthPx else currentWidthPx + spacingPx + pillWidthPx
+                                    if (currentRow.isNotEmpty() && neededWidth > maxRowWidthPx) {
+                                        rows.add(currentRow)
+                                        currentRow = mutableListOf(cat)
+                                        currentWidthPx = pillWidthPx
+                                    } else {
+                                        currentRow.add(cat)
+                                        currentWidthPx = neededWidth
+                                    }
+                                }
+                                if (currentRow.isNotEmpty()) {
+                                    rows.add(currentRow)
+                                }
+                                rows
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                categoryRows.forEach { rowCats ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowCats.forEach { cat ->
+                                            val isPicked = selectedCategory.equals(cat.name, ignoreCase = true)
+                                            val catSubs = subcategoriesByCategory[cat.id].orEmpty()
+                                            val hasSubs = catSubs.isNotEmpty()
+                                            val isExpanded = hasSubs && expandedCategoryId == cat.id
+                                            val displayName = cat.getDisplayName(language)
+                                            val chevronRotation by animateFloatAsState(
+                                                targetValue = if (isExpanded) 180f else 0f,
+                                                animationSpec = tween(durationMillis = 180),
+                                                label = "recurring_cat_chevron_${cat.id}"
+                                            )
+
+                                            Surface(
+                                                onClick = {
+                                                    selectedCategory = cat.name
+                                                    if (catSubs.none { it.name.equals(selectedSubcategory, ignoreCase = true) }) {
+                                                        selectedSubcategory = ""
+                                                    }
+                                                    expandedCategoryId = if (hasSubs) {
+                                                        if (isExpanded && isPicked) null else cat.id
+                                                    } else {
+                                                        null
+                                                    }
+                                                    focusManager.clearFocus(force = true)
+                                                    keyboardController?.hide()
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = if (isPicked) selectedThemePillBg else unselectedPillBg,
+                                                border = if (isPicked) selectedThemePillBorder else unselectedPillBorder,
+                                                modifier = Modifier.testTag("recurring_category_pill_${cat.name}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    CategoryIcon(
+                                                        iconName = cat.iconName,
+                                                        colorHex = cat.colorHex,
+                                                        size = 22.dp
+                                                    )
+                                                    Text(
+                                                        text = displayName,
+                                                        style = pillBaseStyle.copy(
+                                                            fontFamily = bilingualFontFamily(displayName, OutfitFontFamily),
+                                                            fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                                            color = if (isPicked) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurface
+                                                            }
+                                                        ),
+                                                        maxLines = 1
+                                                    )
+                                                    if (hasSubs) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                                            contentDescription = null,
+                                                            tint = if (isPicked) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                                            },
+                                                            modifier = Modifier
+                                                                .size(14.dp)
+                                                                .graphicsLayer { rotationZ = chevronRotation }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Inline subcategory pills directly underneath the tapped category's row (no standalone Subcategory header)
+                                    val expandedCatInRow = rowCats.firstOrNull { it.id == expandedCategoryId }
+                                    val rowSubs = expandedCatInRow?.let { subcategoriesByCategory[it.id] }.orEmpty()
+                                    AnimatedVisibility(visible = expandedCatInRow != null && rowSubs.isNotEmpty()) {
+                                        val activeCat = expandedCatInRow
+                                        val isNoneSelected = selectedSubcategory.isBlank()
+                                        val noneLabel = if (isBn) "কোনোটি না" else "None"
+
+                                        LazyRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            contentPadding = PaddingValues(top = 2.dp, bottom = 2.dp, end = 4.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("recurring_subcategory_row")
+                                        ) {
+                                            item(key = "none") {
+                                                Surface(
+                                                    onClick = {
+                                                        if (activeCat != null) {
+                                                            selectedCategory = activeCat.name
+                                                        }
+                                                        selectedSubcategory = ""
+                                                        focusManager.clearFocus(force = true)
+                                                        keyboardController?.hide()
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = if (isNoneSelected) selectedThemePillBg else unselectedPillBg,
+                                                    border = if (isNoneSelected) selectedThemePillBorder else unselectedPillBorder
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                    ) {
+                                                        if (isNoneSelected) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Check,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(13.dp)
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = noneLabel,
+                                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                                fontFamily = bilingualFontFamily(noneLabel, OutfitFontFamily),
+                                                                fontWeight = if (isNoneSelected) FontWeight.Bold else FontWeight.Medium,
+                                                                color = if (isNoneSelected) {
+                                                                    MaterialTheme.colorScheme.primary
+                                                                } else {
+                                                                    MaterialTheme.colorScheme.onSurface
+                                                                }
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            itemsIndexed(rowSubs, key = { _, sub -> sub.id }) { index, sub ->
+                                                val isSubPicked = selectedSubcategory.equals(sub.name, ignoreCase = true)
+                                                val subLabel = sub.getDisplayName(language)
+                                                val bulletColor = CategorySelectionSheetStyle.subcategoryBulletColor(index, isDark)
+                                                Surface(
+                                                    onClick = {
+                                                        if (activeCat != null) {
+                                                            selectedCategory = activeCat.name
+                                                        }
+                                                        selectedSubcategory = if (isSubPicked) "" else sub.name
+                                                        focusManager.clearFocus(force = true)
+                                                        keyboardController?.hide()
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = if (isSubPicked) selectedThemePillBg else unselectedPillBg,
+                                                    border = if (isSubPicked) selectedThemePillBorder else unselectedPillBorder
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(6.dp)
+                                                                .clip(CircleShape)
+                                                                .background(bulletColor)
+                                                        )
+                                                        Text(
+                                                            text = subLabel,
+                                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                                fontFamily = bilingualFontFamily(subLabel, OutfitFontFamily),
+                                                                fontWeight = if (isSubPicked) FontWeight.Bold else FontWeight.Medium,
+                                                                color = if (isSubPicked) {
+                                                                    MaterialTheme.colorScheme.primary
+                                                                } else {
+                                                                    MaterialTheme.colorScheme.onSurface
+                                                                }
+                                                            )
+                                                        )
+                                                        if (isSubPicked) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Check,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(13.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // Optional note input
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = { Text(if (isBn) "নোট (ঐচ্ছিক)" else "Notes (optional)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        keyboardController?.hide()
-                        focusManager.clearFocus(force = true)
+                // Wallet picker styled with each account/wallet's own original color
+                if (visibleAccounts.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val walletSectionLabel = if (isBn) "ওয়ালেট" else "Wallet"
+                        Text(
+                            text = walletSectionLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = bilingualFontFamily(walletSectionLabel, OutfitFontFamily),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        )
+                        val fallbackPrimary = MaterialTheme.colorScheme.primary
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(end = 4.dp)
+                        ) {
+                            items(visibleAccounts, key = { it.id }) { acc ->
+                                val isPicked = selectedAccountId == acc.id
+                                val rawWalletColor = remember(acc.colorHex, fallbackPrimary) {
+                                    try {
+                                        Color(android.graphics.Color.parseColor(acc.colorHex))
+                                    } catch (_: Exception) {
+                                        fallbackPrimary
+                                    }
+                                }
+                                val walletAccent = remember(rawWalletColor, isDark) {
+                                    if (isDark) {
+                                        if (rawWalletColor.luminance() < 0.25f) {
+                                            lerp(rawWalletColor, Color.White, 0.30f)
+                                        } else {
+                                            rawWalletColor
+                                        }
+                                    } else {
+                                        if (rawWalletColor.luminance() > 0.72f) {
+                                            lerp(rawWalletColor, Color.Black, 0.28f)
+                                        } else {
+                                            rawWalletColor
+                                        }
+                                    }
+                                }
+                                val walletPillBg = if (isPicked) {
+                                    rawWalletColor.copy(alpha = if (isDark) 0.24f else 0.14f)
+                                } else {
+                                    rawWalletColor.copy(alpha = if (isDark) 0.10f else 0.06f)
+                                }
+                                val walletPillBorder = if (isPicked) {
+                                    BorderStroke(1.5.dp, walletAccent)
+                                } else {
+                                    BorderStroke(1.dp, walletAccent.copy(alpha = if (isDark) 0.36f else 0.28f))
+                                }
+                                Surface(
+                                    onClick = {
+                                        selectedAccountId = acc.id
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = walletPillBg,
+                                    border = walletPillBorder,
+                                    modifier = Modifier.testTag("recurring_wallet_pill_${acc.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        CategoryIcon(
+                                            iconName = acc.iconName,
+                                            colorHex = acc.colorHex,
+                                            size = 20.dp
+                                        )
+                                        Text(
+                                            text = acc.name,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = bilingualFontFamily(acc.name, OutfitFontFamily),
+                                                fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isPicked) {
+                                                    walletAccent
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
+                                        )
+                                        if (isPicked) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(walletAccent),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = if (walletAccent.luminance() > 0.65f) Color(0xFF0F172A) else Color.White,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                ),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { isNotesFocused = it.isFocused }
-                    .testTag("recurring_notes_input")
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TextButton(
-                    onClick = {
-                        keyboardController?.hide()
-                        focusManager.clearFocus(force = true)
-                        onDismiss()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text(AppStrings.t("cancel", language))
                 }
-                Button(
-                    onClick = {
-                        if (canSave) {
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                // Proportionate Cancel & Save actions (equal width)
+                val cancelLabel = AppStrings.t("cancel", language)
+                val saveLabel = AppStrings.t("save", language)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
                             keyboardController?.hide()
                             focusManager.clearFocus(force = true)
-                            onSave(
-                                RecurringCommitmentRule(
-                                    id = editingRule?.id?.takeIf { it.isNotBlank() }
-                                        ?: "rec_${System.currentTimeMillis()}",
-                                    title = title.trim(),
-                                    amount = parsedAmount,
-                                    type = selectedType,
-                                    category = selectedCategory,
-                                    subcategory = editingRule?.subcategory ?: "",
-                                    accountId = selectedAccountId,
-                                    dayOfMonth = dayOfMonth,
-                                    notes = notes.trim()
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.7f else 0.95f)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("recurring_cancel_button")
+                    ) {
+                        Text(
+                            text = cancelLabel,
+                            fontFamily = bilingualFontFamily(cancelLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            if (canSave) {
+                                keyboardController?.hide()
+                                focusManager.clearFocus(force = true)
+                                onSave(
+                                    RecurringCommitmentRule(
+                                        id = editingRule?.id?.takeIf { it.isNotBlank() }
+                                            ?: "rec_${System.currentTimeMillis()}",
+                                        title = title.trim(),
+                                        amount = evaluatedAmount,
+                                        type = selectedType,
+                                        category = selectedCategory,
+                                        subcategory = selectedSubcategory,
+                                        accountId = selectedAccountId,
+                                        dayOfMonth = dayOfMonth,
+                                        notes = editingRule?.notes ?: ""
+                                    )
                                 )
-                            )
-                        }
-                    },
-                    enabled = canSave,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .weight(1.5f)
-                        .height(48.dp)
-                        .testTag("recurring_save_button")
-                ) {
-                    Text(
-                        text = AppStrings.t("save", language),
-                        fontWeight = FontWeight.Bold
-                    )
+                            }
+                        },
+                        enabled = canSave,
+                        shape = RoundedCornerShape(24.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("recurring_save_button")
+                    ) {
+                        Text(
+                            text = saveLabel,
+                            fontFamily = bilingualFontFamily(saveLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            // Soft dim scrim + In-App Calculator Keypad sliding up from bottom on Amount tap
+            val scrimTargetColor = when {
+                !isCalculatorVisible -> Color.Transparent
+                isDark -> Color.Black.copy(alpha = 0.56f)
+                else -> Color.Black.copy(alpha = 0.34f)
+            }
+            val animatedScrimColor by animateColorAsState(
+                targetValue = scrimTargetColor,
+                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                label = "recurring_calc_scrim"
+            )
+            if (isCalculatorVisible || animatedScrimColor.alpha > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(animatedScrimColor)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            commitAndCloseCalculator()
+                        }
+                )
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isCalculatorVisible,
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(durationMillis = 140)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+            ) {
+                CalculatorKeypad(
+                    expression = amountExpression,
+                    onExpressionChange = { amountExpression = it },
+                    onDone = { evaluated ->
+                        amountExpression = if (evaluated > 0.0) formatEvaluatedNumber(evaluated) else ""
+                        isCalculatorVisible = false
+                    },
+                    onDismiss = commitAndCloseCalculator,
+                    language = language,
+                    currencySymbol = currencySymbol
+                )
+            }
         }
     }
 }

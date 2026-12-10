@@ -314,11 +314,17 @@ fun GoalDetailsScreen(
         )
     }
 
+    val defaultWalletAccount = remember(goalContributions, activeAccounts) {
+        val lastWalletId = goalContributions.firstOrNull { it.walletId.isNotBlank() }?.walletId
+        if (lastWalletId != null) activeAccounts.firstOrNull { it.id == lastWalletId } else null
+    }
+
     activeSheetMode?.let { mode ->
         GoalFundAdjustmentSheet(
             mode = mode,
             goal = goal,
             accounts = activeAccounts,
+            defaultAccount = defaultWalletAccount,
             currencySymbol = currencySymbol,
             language = language,
             isDark = isDark,
@@ -1198,6 +1204,7 @@ private fun GoalFundAdjustmentSheet(
     mode: GoalFundSheetMode,
     goal: SavingsGoalEntity,
     accounts: List<AccountEntity>,
+    defaultAccount: AccountEntity?,
     currencySymbol: String,
     language: AppLanguage,
     isDark: Boolean,
@@ -1210,7 +1217,7 @@ private fun GoalFundAdjustmentSheet(
 
     var amountInput by remember { mutableStateOf("") }
     var noteInput by remember { mutableStateOf("") }
-    var selectedAccount by remember { mutableStateOf<AccountEntity?>(null) }
+    var selectedAccount by remember(goal.id, mode, defaultAccount?.id) { mutableStateOf(defaultAccount) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val quickAmounts = remember(isWithdraw) {
@@ -1512,6 +1519,28 @@ private fun GoalFundAdjustmentSheet(
                                 }
                             }
                         }
+                    }
+                    selectedAccount?.let { acc ->
+                        Text(
+                            text = if (isWithdraw) {
+                                if (language == AppLanguage.BANGLA) {
+                                    "${acc.name} ওয়ালেটে অর্থ যোগ হবে এবং লেনদেনে রেকর্ড হবে"
+                                } else {
+                                    "Will credit ${acc.name} and record in activity"
+                                }
+                            } else {
+                                if (language == AppLanguage.BANGLA) {
+                                    "${acc.name} ওয়ালেট থেকে কাটা হবে এবং লেনদেনে রেকর্ড হবে"
+                                } else {
+                                    "Will deduct from ${acc.name} and record in activity"
+                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = primaryActionColor.copy(alpha = 0.85f)
+                            )
+                        )
                     }
                 }
             }

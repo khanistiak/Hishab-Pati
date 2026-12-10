@@ -58,22 +58,24 @@ val SelectableMfsProviders = listOf(
     MfsProviderInfo("bKash", "#E2136E"),
     MfsProviderInfo("Nagad", "#F26522"),
     MfsProviderInfo("Rocket", "#8C3494"),
-    MfsProviderInfo("Upay", "#005BAC")
+    MfsProviderInfo("Upay", "#005BAC"),
+    MfsProviderInfo("GPay", "#1A73E8")
 )
 
 /**
- * Full list of 13 MFS providers displayed in the All Providers bottom sheet picker.
+ * Full list of MFS providers displayed in the All Providers bottom sheet picker.
  */
 val AllConfigurableMfsProviders = listOf(
     MfsProviderInfo("bKash", "#E2136E"),
     MfsProviderInfo("Rocket", "#8C3494"),
     MfsProviderInfo("Nagad", "#F26522"),
+    MfsProviderInfo("Upay", "#005BAC"),
+    MfsProviderInfo("GPay", "#1A73E8"),
     MfsProviderInfo("MYCash", "#00833E"),
     MfsProviderInfo("Islami Bank mCash", "#00843D"),
     MfsProviderInfo("TAP (Trust Axiata Pay)", "#E31B23"),
     MfsProviderInfo("FirstPay", "#0054A6"),
     MfsProviderInfo("OK Banking", "#ED1C24"),
-    MfsProviderInfo("Upay", "#005BAC"),
     MfsProviderInfo("Rupali Cash", "#008542"),
     MfsProviderInfo("TeleCash", "#0066B3"),
     MfsProviderInfo("Islamic Wallet", "#0B6623"),
@@ -207,7 +209,9 @@ fun filterMfsProviders(
     }
     customProviders.forEach { custom ->
         val cleanName = custom.name.trim()
-        if (cleanName.isNotEmpty() && combined.none { it.name.equals(cleanName, ignoreCase = true) }) {
+        val lower = cleanName.lowercase()
+        val isDisallowedCash = lower == "physical cash" || lower == "নগদ টাকা" || lower == "cash"
+        if (cleanName.isNotEmpty() && !isDisallowedCash && combined.none { it.name.equals(cleanName, ignoreCase = true) }) {
             combined.add(custom.copy(name = cleanName))
         }
     }
@@ -591,6 +595,28 @@ fun MfsProviderLogo(
                 contentScale = ContentScale.Fit
             )
         }
+        prov.contains("gpay") -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = modifier
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PhoneAndroid,
+                    contentDescription = "GPay Wallet",
+                    tint = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "GPay",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontSize = 15.sp
+                    )
+                )
+            }
+        }
         prov.contains("tap") -> {
             // Legacy Tap provider
             Text(
@@ -616,7 +642,13 @@ fun MfsProviderLogo(
             )
         }
         else -> {
-            val label = provider?.trim().orEmpty()
+            val rawLabel = provider?.trim().orEmpty()
+            val lowerLabel = rawLabel.lowercase()
+            val label = if (lowerLabel == "physical cash" || lowerLabel == "নগদ টাকা" || lowerLabel == "cash") {
+                ""
+            } else {
+                rawLabel
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),

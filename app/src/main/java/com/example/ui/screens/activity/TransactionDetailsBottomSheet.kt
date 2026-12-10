@@ -122,7 +122,8 @@ fun resolveTransactionCategoryVisuals(
         return "swap_horiz" to "#3B82F6"
     }
 
-    val fallbackIcon = when (tx.category.lowercase().trim()) {
+    val normalizedCat = tx.category.lowercase().trim()
+    val fallbackIcon = when (normalizedCat) {
         "daily essentials", "groceries" -> "shopping_cart"
         "eating out", "food & dining", "dining", "food" -> "restaurant"
         "transportation", "transport" -> "directions_car"
@@ -132,12 +133,14 @@ fun resolveTransactionCategoryVisuals(
         "entertainment" -> "movie"
         "education" -> "school"
         "salary", "income" -> "payments"
+        "savings", "savings goal", "savings deposit", "savings withdrawal" -> "savings"
         "investment", "investments" -> "trending_up"
         "gifts", "gift" -> "card_giftcard"
         else -> if (isIncome) "payments" else "category"
     }
 
     val fallbackColor = when {
+        normalizedCat in setOf("savings", "savings goal", "savings deposit", "savings withdrawal") -> "#4F46E5"
         isIncome -> "#10B981"
         else -> "#EF4444"
     }

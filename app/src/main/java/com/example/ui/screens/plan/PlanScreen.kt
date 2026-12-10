@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.DebtEntity
 import com.example.data.local.entity.SavingsGoalEntity
+import com.example.data.local.entity.isSavingsAccount
 import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AppLanguage
 import com.example.data.model.DebtType
@@ -134,10 +135,12 @@ fun PlanScreen(
 ) {
     val debts by viewModel.debts.collectAsState()
     val savingsGoals by viewModel.savingsGoals.collectAsState()
+    val savingsInstruments by viewModel.savingsInstruments.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val categories by viewModel.categories.collectAsState()
+    val subcategories by viewModel.subcategories.collectAsState()
     val recurringRules by viewModel.recurringRules.collectAsState()
     val pendingRecurringLogs by viewModel.pendingRecurringLogs.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -232,6 +235,26 @@ fun PlanScreen(
                 .testTag("plan_lazy_column"),
             contentPadding = scrollLayout.contentPadding
         ) {
+            // 0. Dedicated Savings entry / summary card (opens Savings Details)
+            item(key = "plan_total_savings_card") {
+                val savingsAccounts = remember(accounts) {
+                    accounts.filter { !it.isHidden && it.isSavingsAccount() }
+                }
+                val goalsSavedTotal = remember(savingsGoals) {
+                    savingsGoals.sumOf { it.savedAmount.coerceAtLeast(0.0) }
+                }
+                PlanTotalSavingsCard(
+                    savingsAccounts = savingsAccounts,
+                    instruments = savingsInstruments,
+                    goalsSavedTotal = goalsSavedTotal,
+                    goalsCount = savingsGoals.size,
+                    currencySymbol = currencySymbol,
+                    language = language,
+                    onClick = { viewModel.openTotalSavings() }
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
             // 1. SAVINGS GOALS (1st option per user request)
         item(key = "savings_goals_header") {
             SectionHeader(
@@ -722,6 +745,7 @@ fun PlanScreen(
             AddRecurringCommitmentSheet(
                 accounts = accounts,
                 categories = categories,
+                subcategories = subcategories,
                 currencySymbol = currencySymbol,
                 language = language,
                 editingRule = editingRecurringRule,

@@ -1,7 +1,7 @@
 package com.example.data.model
 
 enum class AccountType(val displayName: String, val displayNameBn: String) {
-    BANK("Debit Card", "ডেবিট কার্ড"),
+    BANK("Accounts", "অ্যাকাউন্ট"),
     CREDIT_CARD("Credit Card", "ক্রেডিট কার্ড"),
     CASH("Cash", "নগদ টাকা"),
     MFS("MFS", "মোবাইল ওয়ালেট"),

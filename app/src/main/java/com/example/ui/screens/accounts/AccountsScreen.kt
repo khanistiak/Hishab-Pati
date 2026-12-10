@@ -70,6 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.accountSubtypeOrTier
+import com.example.data.local.entity.isSavingsAccount
 import com.example.data.model.AccountSortOption
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
@@ -93,6 +95,7 @@ fun AccountsScreen(
     modifier: Modifier = Modifier
 ) {
     val accounts by viewModel.accounts.collectAsState()
+    val savingsInstruments by viewModel.savingsInstruments.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val sortOption by viewModel.accountSortOption.collectAsState()
     val groupByType by viewModel.accountGroupByType.collectAsState()
@@ -103,8 +106,8 @@ fun AccountsScreen(
     val isBangla = language == AppLanguage.BANGLA
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-    val netWorth = remember(accounts, debts) {
-        viewModel.calculateNetWorth(accounts, debts)
+    val netWorth = remember(accounts, debts, savingsInstruments) {
+        viewModel.calculateNetWorth(accounts, debts, savingsInstruments)
     }
 
     var selectedAccountForAction by remember { mutableStateOf<AccountEntity?>(null) }
@@ -136,8 +139,14 @@ fun AccountsScreen(
         }
     }
 
-    val accountsByType = remember(sortedAccounts) {
-        sortedAccounts.groupBy { it.type }
+    val regularAccounts = remember(sortedAccounts) {
+        sortedAccounts.filter { !it.isSavingsAccount() }
+    }
+    val savingsAccounts = remember(sortedAccounts) {
+        sortedAccounts.filter { it.isSavingsAccount() }
+    }
+    val accountsByType = remember(regularAccounts) {
+        regularAccounts.groupBy { it.type }
     }
     val archivedAccounts = remember(accounts) {
         accounts.filter { it.isHidden }
@@ -253,13 +262,16 @@ fun AccountsScreen(
                             )
                         }
                     }
+                    if (archivedAccounts.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
                 }
             } else if (groupByType) {
                 val groupOrder = listOf(
                     AccountType.BANK,
+                    AccountType.CREDIT_CARD,
                     AccountType.MFS,
                     AccountType.CASH,
-                    AccountType.CREDIT_CARD,
                     AccountType.OTHER
                 )
                 val nonEmptyGroups = groupOrder.mapNotNull { type ->
@@ -295,15 +307,38 @@ fun AccountsScreen(
                             isDark = isDark,
                             onAccountClick = { acc -> viewModel.openAccountDetail(acc.id) }
                         )
-                        if (groupIdx < nonEmptyGroups.lastIndex || archivedAccounts.isNotEmpty()) {
+                        if (groupIdx < nonEmptyGroups.lastIndex || savingsAccounts.isNotEmpty() || archivedAccounts.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(18.dp))
+                        }
+                    }
+                }
+
+                if (savingsAccounts.isNotEmpty()) {
+                    val savingsTotal = savingsAccounts.sumOf { it.balance }
+                    item(key = "accounts_group_SAVINGS") {
+                        AccountSectionBentoBlock(
+                            headerTitle = AppStrings.t("savings_category_title", language).uppercase(),
+                            headerTotalText = CurrencyFormatter.format(savingsTotal, currencySymbol, language = language),
+                            headerTotalColor = emeraldColor,
+                            accounts = savingsAccounts,
+                            currencySymbol = currencySymbol,
+                            language = language,
+                            cardBg = bentoCardBg,
+                            dividerColor = dividerColor,
+                            emeraldColor = emeraldColor,
+                            coralColor = coralColor,
+                            isDark = isDark,
+                            onAccountClick = { acc -> viewModel.openAccountDetail(acc.id) }
+                        )
+                        if (archivedAccounts.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(18.dp))
                         }
                     }
                 }
             } else {
-                // Single List Mode: SPEND FROM and CREDIT CARDS / OWING
-                val spendFromAccounts = sortedAccounts.filter { it.type != AccountType.CREDIT_CARD && it.balance >= 0.0 }
-                val creditAndOwingAccounts = sortedAccounts.filter { it.type == AccountType.CREDIT_CARD || it.balance < 0.0 }
+                // Single List Mode: SPEND FROM, CREDIT CARDS / OWING, and SAVINGS
+                val spendFromAccounts = regularAccounts.filter { it.type != AccountType.CREDIT_CARD && it.balance >= 0.0 }
+                val creditAndOwingAccounts = regularAccounts.filter { it.type == AccountType.CREDIT_CARD || it.balance < 0.0 }
 
                 if (spendFromAccounts.isNotEmpty()) {
                     val availableTotal = spendFromAccounts.sumOf { it.balance }
@@ -322,7 +357,7 @@ fun AccountsScreen(
                             isDark = isDark,
                             onAccountClick = { acc -> viewModel.openAccountDetail(acc.id) }
                         )
-                        if (creditAndOwingAccounts.isNotEmpty() || archivedAccounts.isNotEmpty()) {
+                        if (creditAndOwingAccounts.isNotEmpty() || savingsAccounts.isNotEmpty() || archivedAccounts.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(18.dp))
                         }
                     }
@@ -342,6 +377,29 @@ fun AccountsScreen(
                             },
                             headerTotalColor = if (creditTotal > 0.0) coralColor else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
                             accounts = creditAndOwingAccounts,
+                            currencySymbol = currencySymbol,
+                            language = language,
+                            cardBg = bentoCardBg,
+                            dividerColor = dividerColor,
+                            emeraldColor = emeraldColor,
+                            coralColor = coralColor,
+                            isDark = isDark,
+                            onAccountClick = { acc -> viewModel.openAccountDetail(acc.id) }
+                        )
+                        if (savingsAccounts.isNotEmpty() || archivedAccounts.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(18.dp))
+                        }
+                    }
+                }
+
+                if (savingsAccounts.isNotEmpty()) {
+                    val savingsTotal = savingsAccounts.sumOf { it.balance }
+                    item(key = "accounts_savings_section") {
+                        AccountSectionBentoBlock(
+                            headerTitle = AppStrings.t("savings_category_title", language).uppercase(),
+                            headerTotalText = CurrencyFormatter.format(savingsTotal, currencySymbol, language = language),
+                            headerTotalColor = emeraldColor,
+                            accounts = savingsAccounts,
                             currencySymbol = currencySymbol,
                             language = language,
                             cardBg = bentoCardBg,
@@ -1109,8 +1167,9 @@ private fun AccountRowItem(
 
     val subtitle = remember(acc, language) {
         val masked = if (acc.accountNumberLast4.isNotBlank()) "••${acc.accountNumberLast4}" else null
+        val subtypeTag = if (acc.isSavingsAccount()) acc.accountSubtypeOrTier().takeIf { it.isNotBlank() } else null
         val inst = acc.institution.takeIf { it.isNotBlank() }
-        val parts = listOfNotNull(masked, inst)
+        val parts = listOfNotNull(subtypeTag, masked, inst)
         when {
             parts.isNotEmpty() -> parts.joinToString(" • ")
             acc.type == AccountType.CASH -> AppStrings.t("physical_cash", language)

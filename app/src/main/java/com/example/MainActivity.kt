@@ -94,14 +94,18 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material3.ripple
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -162,6 +166,9 @@ import com.example.ui.screens.plan.IncomeTrackerScreen
 import com.example.ui.screens.plan.MonthlyRecapScreen
 import com.example.ui.screens.plan.SpendingComparisonScreen
 import com.example.ui.screens.plan.AddDebtTransactionScreen
+import com.example.ui.screens.plan.AddEditSavingsInstrumentScreen
+import com.example.ui.screens.plan.SavingsDetailScreen
+import com.example.ui.screens.plan.TotalSavingsScreen
 import com.example.ui.screens.settings.AboutScreen
 import com.example.ui.screens.settings.CategoriesScreen
 import com.example.ui.screens.settings.CurrencySelectionScreen
@@ -175,12 +182,15 @@ import com.example.ui.screens.settings.WidgetSettingsScreen
 import com.example.ui.screens.notifications.NotificationsScreen
 import com.example.ui.screens.transaction.AddTransactionScreen
 import com.example.ui.screens.backup.BackupRestoreScreen
+import com.example.ui.screens.splash.SplashScreen
 import com.example.ui.components.BackupRestoreModal
 import com.example.ui.components.UpdateDialog
 import com.example.ui.theme.LocalPrimaryCtaGradient
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MyWalletBackground
 import com.example.ui.theme.MyWalletTheme
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.util.AppHaptics
 import com.example.ui.util.LocalHapticsEnabled
 
@@ -219,13 +229,20 @@ import com.example.ui.auth.configureAppCheck
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     private var pendingNotificationIntent by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.remove()
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.decorView.isForceDarkAllowed = false
         }
@@ -237,18 +254,26 @@ class MainActivity : ComponentActivity() {
         setContent {
             var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
             var hasSkippedAuth by remember { mutableStateOf(false) }
+            var showSplash by rememberSaveable { mutableStateOf(true) }
+            val mainViewModel: MainViewModel = viewModel()
 
             DisposableEffect(Unit) {
                 val listener = FirebaseAuth.AuthStateListener { auth ->
-                    currentUser = auth.currentUser
+                    val newUser = auth.currentUser
+                    val wasUnauthenticated = currentUser == null
+                    currentUser = newUser
+                    if (newUser != null) {
+                        hasSkippedAuth = false
+                        if (wasUnauthenticated) {
+                            mainViewModel.onUserSignedIn()
+                        }
+                    }
                 }
                 Firebase.auth.addAuthStateListener(listener)
                 onDispose {
                     Firebase.auth.removeAuthStateListener(listener)
                 }
             }
-
-            val mainViewModel: MainViewModel = viewModel()
 
             LaunchedEffect(Unit) {
                 AuthManager.attemptAutoSignIn(
@@ -298,35 +323,45 @@ class MainActivity : ComponentActivity() {
             }
 
             val user = currentUser
-            if (user == null && !hasSkippedAuth) {
-                MyWalletTheme(
-                    themeMode = themeMode,
-                    themeColor = themeColor,
-                    language = language
-                ) {
-                    AuthScreen(
-                        onAuthSuccess = {
-                            currentUser = Firebase.auth.currentUser
-                            mainViewModel.onUserSignedIn()
-                        },
-                        onSkip = {
-                            hasSkippedAuth = true
-                        },
-                        viewModel = mainViewModel
-                    )
-                }
-            } else {
-                MyWalletTheme(
-                    themeMode = themeMode,
-                    themeColor = themeColor,
-                    language = language
-                ) {
-                    MyWalletBackground(
-                        texture = backgroundTexture,
-                        themeColor = themeColor,
-                        isDark = isDark
-                    ) {
-                        MyWalletApp(viewModel = mainViewModel)
+            MyWalletTheme(
+                themeMode = themeMode,
+                themeColor = themeColor,
+                language = language
+            ) {
+                AnimatedContent(
+                    targetState = showSplash,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(durationMillis = 220)) togetherWith
+                            fadeOut(animationSpec = tween(durationMillis = 220))
+                    },
+                    label = "app_splash_transition"
+                ) { isSplashVisible ->
+                    if (isSplashVisible) {
+                        SplashScreen(
+                            themeColor = themeColor,
+                            isDark = isDark,
+                            language = language,
+                            onSplashFinished = { showSplash = false }
+                        )
+                    } else if (user == null && !hasSkippedAuth) {
+                        AuthScreen(
+                            onAuthSuccess = {
+                                currentUser = Firebase.auth.currentUser
+                                mainViewModel.onUserSignedIn()
+                            },
+                            onSkip = {
+                                hasSkippedAuth = true
+                            },
+                            viewModel = mainViewModel
+                        )
+                    } else {
+                        MyWalletBackground(
+                            texture = backgroundTexture,
+                            themeColor = themeColor,
+                            isDark = isDark
+                        ) {
+                            MyWalletApp(viewModel = mainViewModel)
+                        }
                     }
                 }
             }
@@ -859,6 +894,24 @@ fun MyWalletApp(viewModel: MainViewModel) {
                         onBack = { viewModel.closeSubScreen(SubScreen.ALL_SAVINGS_GOALS) }
                     )
                 }
+                SubScreen.TOTAL_SAVINGS -> {
+                    TotalSavingsScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen(SubScreen.TOTAL_SAVINGS) }
+                    )
+                }
+                SubScreen.SAVINGS_ITEM_DETAIL -> {
+                    SavingsDetailScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen(SubScreen.SAVINGS_ITEM_DETAIL) }
+                    )
+                }
+                SubScreen.ADD_EDIT_SAVINGS -> {
+                    AddEditSavingsInstrumentScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen(SubScreen.ADD_EDIT_SAVINGS) }
+                    )
+                }
                 SubScreen.CURRENCY_CONVERTER -> {
                     CurrencyConverterScreen(
                         viewModel = viewModel,
@@ -1242,95 +1295,145 @@ internal fun MyWalletBottomNavigationBar(
     val isRoyalIndigoTheme = themeColorOption == ThemeColorOption.ROYAL_INDIGO ||
         themeColorOption == ThemeColorOption.INDIGO_NIGHT
 
-    // Stable frosted Crystal Liquid floating capsule styling (remembered to prevent brush churn or blink on tab switches)
+    // Translucent scroll-beneath Liquid Glass capsule styling (low blur & crisp see-through translucency)
     val capsuleTintColor = remember(isDark, surfaceContainerHigh, primary, isRoyalIndigoTheme) {
         if (isDark) {
             val darkBase = if (isRoyalIndigoTheme) {
                 surfaceContainerHigh
             } else {
-                androidx.compose.ui.graphics.lerp(surfaceContainerHigh, primary, 0.06f)
+                lerp(surfaceContainerHigh, primary, 0.06f)
             }
-            darkBase.copy(alpha = 0.88f)
+            darkBase.copy(alpha = 0.16f)
         } else {
             val lightBase = if (isRoyalIndigoTheme) {
                 Color.White
             } else {
-                androidx.compose.ui.graphics.lerp(Color.White, primary, 0.035f)
+                lerp(Color.White, primary, 0.035f)
             }
-            lightBase.copy(alpha = 0.88f)
+            lightBase.copy(alpha = 0.18f)
         }
     }
     val capsuleOverlayBrush = remember(isDark, primary, surfaceContainerHigh, supportsRenderEffectBlur, isRoyalIndigoTheme) {
         if (isDark) {
-            val darkGlass = if (isRoyalIndigoTheme) {
-                surfaceContainerHigh
-            } else {
-                androidx.compose.ui.graphics.lerp(surfaceContainerHigh, primary, 0.06f)
-            }
+            val darkTop = if (isRoyalIndigoTheme) Color(0xFF1E293B) else lerp(surfaceContainerHigh, primary, 0.09f)
+            val darkMid = if (isRoyalIndigoTheme) Color(0xFF0F172A) else lerp(surfaceContainerHigh, primary, 0.05f)
             if (supportsRenderEffectBlur) {
                 Brush.verticalGradient(
-                    listOf(
-                        darkGlass.copy(alpha = 0.78f),
-                        darkGlass.copy(alpha = 0.70f)
+                    colorStops = arrayOf(
+                        0.0f to lerp(darkTop, Color.White, 0.10f).copy(alpha = 0.14f),
+                        0.38f to darkMid.copy(alpha = 0.07f),
+                        0.82f to darkMid.copy(alpha = 0.10f),
+                        1.0f to darkTop.copy(alpha = 0.16f)
                     )
                 )
             } else {
                 Brush.verticalGradient(
-                    listOf(
-                        darkGlass.copy(alpha = 0.92f),
-                        darkGlass.copy(alpha = 0.88f)
+                    colorStops = arrayOf(
+                        0.0f to darkTop.copy(alpha = 0.68f),
+                        0.5f to darkMid.copy(alpha = 0.58f),
+                        1.0f to darkTop.copy(alpha = 0.66f)
                     )
                 )
             }
         } else {
-            val lightTop = if (isRoyalIndigoTheme) {
-                Color.White
-            } else {
-                androidx.compose.ui.graphics.lerp(Color.White, primary, 0.035f)
-            }
-            val lightBottom = if (isRoyalIndigoTheme) {
-                Color(0xFFF8FAFC)
-            } else {
-                androidx.compose.ui.graphics.lerp(Color(0xFFF8FAFC), primary, 0.045f)
-            }
+            val lightTop = if (isRoyalIndigoTheme) Color.White else lerp(Color.White, primary, 0.04f)
+            val lightMid = if (isRoyalIndigoTheme) Color(0xFFF8FAFC) else lerp(Color(0xFFF8FAFC), primary, 0.05f)
+            val lightBottom = if (isRoyalIndigoTheme) Color(0xFFF1F5F9) else lerp(Color(0xFFF1F5F9), primary, 0.06f)
             if (supportsRenderEffectBlur) {
                 Brush.verticalGradient(
-                    listOf(
-                        lightTop.copy(alpha = 0.74f),
-                        lightBottom.copy(alpha = 0.64f)
+                    colorStops = arrayOf(
+                        0.0f to lightTop.copy(alpha = 0.13f),
+                        0.36f to lightMid.copy(alpha = 0.05f),
+                        0.78f to lightBottom.copy(alpha = 0.08f),
+                        1.0f to lightTop.copy(alpha = 0.13f)
                     )
                 )
             } else {
                 Brush.verticalGradient(
-                    listOf(
-                        lightTop.copy(alpha = 0.92f),
-                        lightBottom.copy(alpha = 0.88f)
+                    colorStops = arrayOf(
+                        0.0f to lightTop.copy(alpha = 0.66f),
+                        0.5f to lightMid.copy(alpha = 0.56f),
+                        1.0f to lightBottom.copy(alpha = 0.64f)
                     )
                 )
             }
         }
     }
+    val capsuleSheenTopBrush = remember(isDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (isDark) 0.28f else 0.68f),
+                0.08f to Color.White.copy(alpha = if (isDark) 0.08f else 0.20f),
+                0.20f to Color.Transparent,
+                0.88f to Color.Transparent,
+                1.0f to Color.White.copy(alpha = if (isDark) 0.12f else 0.28f)
+            )
+        )
+    }
     val capsuleBorder = remember(isDark, primary) {
+        val midRimColor = if (isDark) {
+            primary.copy(alpha = 0.28f)
+        } else {
+            lerp(primary, Color(0xFF64748B), 0.35f).copy(alpha = 0.24f)
+        }
         BorderStroke(
-            width = 1.dp,
+            width = 1.35.dp,
             brush = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (isDark) 0.24f else 0.85f),
-                    primary.copy(alpha = if (isDark) 0.16f else 0.18f)
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.68f else 0.98f),
+                    0.24f to Color.White.copy(alpha = if (isDark) 0.24f else 0.56f),
+                    0.52f to midRimColor,
+                    0.78f to Color.White.copy(alpha = if (isDark) 0.18f else 0.42f),
+                    1.0f to Color.White.copy(alpha = if (isDark) 0.44f else 0.88f)
+                )
+            )
+        )
+    }
+    val capsuleInnerRimBorder = remember(isDark) {
+        BorderStroke(
+            width = 0.8.dp,
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.28f else 0.62f),
+                    0.38f to Color.Transparent,
+                    1.0f to Color.White.copy(alpha = if (isDark) 0.12f else 0.26f)
                 )
             )
         )
     }
     val capsuleOuterShadowColor = remember(isDark) {
-        Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f)
+        Color.Black.copy(alpha = if (isDark) 0.28f else 0.09f)
     }
 
-    // Stable frosted glass styling & spring spec for the active tab's sliding pill indicator
+    // Reflective Liquid Glass lens styling & fluid spring spec for the active tab's sliding pill indicator
+    val activeTabAccent = remember(isDark, primary) {
+        if (isDark) lerp(primary, Color.White, 0.28f) else primary
+    }
     val pillFillBrush = remember(isDark, primary) {
+        if (isDark) {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to lerp(primary, Color.White, 0.28f).copy(alpha = 0.28f),
+                    0.50f to primary.copy(alpha = 0.16f),
+                    1.0f to primary.copy(alpha = 0.24f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to lerp(Color.White, primary, 0.18f).copy(alpha = 0.54f),
+                    0.50f to primary.copy(alpha = 0.11f),
+                    1.0f to primary.copy(alpha = 0.18f)
+                )
+            )
+        }
+    }
+    val pillSheenBrush = remember(isDark) {
         Brush.verticalGradient(
-            listOf(
-                primary.copy(alpha = if (isDark) 0.24f else 0.17f),
-                primary.copy(alpha = if (isDark) 0.16f else 0.11f)
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (isDark) 0.20f else 0.52f),
+                0.36f to Color.Transparent,
+                1.0f to Color.White.copy(alpha = if (isDark) 0.06f else 0.16f)
             )
         )
     }
@@ -1338,28 +1441,33 @@ internal fun MyWalletBottomNavigationBar(
         BorderStroke(
             width = 1.dp,
             brush = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (isDark) 0.20f else 0.65f),
-                    primary.copy(alpha = if (isDark) 0.34f else 0.26f)
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.44f else 0.92f),
+                    0.50f to primary.copy(alpha = if (isDark) 0.34f else 0.24f),
+                    1.0f to Color.White.copy(alpha = if (isDark) 0.24f else 0.64f)
                 )
             )
         )
     }
-    val pillIndexSpec = remember(reducedMotion) {
+    val animatedTabIndex = remember { Animatable(currentTab.ordinal.toFloat()) }
+    var slideStartIndex by remember { mutableFloatStateOf(currentTab.ordinal.toFloat()) }
+    var slideTargetIndex by remember { mutableFloatStateOf(currentTab.ordinal.toFloat()) }
+    LaunchedEffect(currentTab, reducedMotion) {
+        val target = currentTab.ordinal.toFloat()
+        slideStartIndex = animatedTabIndex.value
+        slideTargetIndex = target
         if (reducedMotion) {
-            snap<Float>()
+            animatedTabIndex.snapTo(target)
         } else {
-            spring(
-                dampingRatio = 0.82f,
-                stiffness = 460f
+            animatedTabIndex.animateTo(
+                targetValue = target,
+                animationSpec = spring(
+                    dampingRatio = 0.84f,
+                    stiffness = 340f
+                )
             )
         }
     }
-    val animatedTabIndex = animateFloatAsState(
-        targetValue = currentTab.ordinal.toFloat(),
-        animationSpec = pillIndexSpec,
-        label = "aura_sliding_pill_index"
-    )
 
     Row(
         modifier = Modifier
@@ -1369,7 +1477,7 @@ internal fun MyWalletBottomNavigationBar(
             .testTag("bottom_nav_container"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Floating Crystal Liquid capsule with continuous GPU-accelerated sliding pill underlay
+        // Floating scroll-beneath Liquid Glass capsule with continuous GPU-accelerated sliding lens pill
         FrostedGlassSurface(
             modifier = Modifier
                 .weight(1f)
@@ -1377,7 +1485,7 @@ internal fun MyWalletBottomNavigationBar(
                 .crystalOuterShadow(
                     shape = CircleShape,
                     color = capsuleOuterShadowColor,
-                    blurSpread = 10.dp,
+                    blurSpread = 12.dp,
                     offsetY = 4.dp
                 )
                 .testTag("bottom_nav_capsule"),
@@ -1385,7 +1493,7 @@ internal fun MyWalletBottomNavigationBar(
             baseBackgroundColor = capsuleTintColor,
             overlayBrush = capsuleOverlayBrush,
             restingTintBrush = capsuleOverlayBrush,
-            blurRadius = 10.dp,
+            blurRadius = 4.5.dp,
             glassProgressOverride = 1f,
             border = capsuleBorder
         ) {
@@ -1394,19 +1502,76 @@ internal fun MyWalletBottomNavigationBar(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 5.dp, vertical = 5.dp)
+                    .drawBehind {
+                        drawRect(brush = capsuleSheenTopBrush)
+                        if (size.width > 0f && size.height > 0f) {
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.15f else 0.34f),
+                                        0.18f to Color.White.copy(alpha = if (isDark) 0.05f else 0.12f),
+                                        0.38f to Color.Transparent,
+                                        0.58f to Color.White.copy(alpha = if (isDark) 0.10f else 0.22f),
+                                        0.72f to Color.White.copy(alpha = if (isDark) 0.03f else 0.08f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    start = Offset.Zero,
+                                    end = Offset(size.width * 0.82f, size.height)
+                                )
+                            )
+                            val rimInset = 1.dp.toPx()
+                            val rimCorner = ((size.height - rimInset * 2f) / 2f).coerceAtLeast(0f)
+                            drawRoundRect(
+                                brush = Brush.linearGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.54f else 0.86f),
+                                        0.24f to Color.White.copy(alpha = if (isDark) 0.16f else 0.30f),
+                                        0.50f to Color.Transparent,
+                                        0.76f to Color.White.copy(alpha = if (isDark) 0.12f else 0.24f),
+                                        1.0f to Color.White.copy(alpha = if (isDark) 0.36f else 0.66f)
+                                    ),
+                                    start = Offset.Zero,
+                                    end = Offset(size.width, size.height)
+                                ),
+                                topLeft = Offset(rimInset, rimInset),
+                                size = Size(
+                                    (size.width - rimInset * 2f).coerceAtLeast(0f),
+                                    (size.height - rimInset * 2f).coerceAtLeast(0f)
+                                ),
+                                cornerRadius = CornerRadius(rimCorner, rimCorner),
+                                style = Stroke(width = 1.35.dp.toPx())
+                            )
+                        }
+                    }
+                    .padding(1.35.dp)
+                    .border(capsuleInnerRimBorder, CircleShape)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
             ) {
-                // Single continuous sliding pill underlay behind all 4 tabs (zero-recomposition GPU translation)
+                // Single continuous sliding liquid-glass lens pill behind all 4 tabs (zero-recomposition GPU motion)
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxWidth(1f / items.size.toFloat())
                         .fillMaxHeight()
                         .graphicsLayer {
-                            translationX = (if (isRtl) -1f else 1f) * size.width * animatedTabIndex.value
+                            val currentIdx = animatedTabIndex.value
+                            translationX = (if (isRtl) -1f else 1f) * size.width * currentIdx
+                            if (!reducedMotion) {
+                                val span = abs(slideTargetIndex - slideStartIndex)
+                                if (span > 0.05f) {
+                                    val progress = (abs(currentIdx - slideStartIndex) / span).coerceIn(0f, 1f)
+                                    val stretch = sin(progress * PI.toFloat()).coerceIn(0f, 1f)
+                                    scaleX = 1f + 0.065f * stretch
+                                    scaleY = 1f - 0.035f * stretch
+                                } else {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                }
+                            }
                         }
                         .clip(CircleShape)
                         .background(pillFillBrush)
+                        .background(pillSheenBrush)
                         .border(pillBorder, CircleShape)
                         .testTag("bottom_nav_selected_indicator")
                 )
@@ -1418,39 +1583,38 @@ internal fun MyWalletBottomNavigationBar(
                     items.forEach { item ->
                         val selected = currentTab == item.tab
                         val targetTint = if (selected) {
-                            primary
+                            activeTabAccent
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.84f else 0.80f)
                         }
                         val contentTint by animateColorAsState(
                             targetValue = targetTint,
-                            animationSpec = if (reducedMotion) snap() else tween(durationMillis = 180),
+                            animationSpec = if (reducedMotion) snap() else tween(
+                                durationMillis = 240,
+                                easing = FastOutSlowInEasing
+                            ),
                             label = "aura_tab_tint_${item.tab.name}"
                         )
 
-                        // Subtle tactile icon bounce (1.0f -> 1.08f -> 1.0f) on active selection
-                        val iconScale = remember { Animatable(1f) }
-                        var initialized by remember { mutableStateOf(false) }
-                        LaunchedEffect(selected) {
-                            if (!initialized) {
-                                initialized = true
-                                iconScale.snapTo(1f)
-                            } else if (selected && !reducedMotion) {
-                                iconScale.snapTo(1f)
-                                iconScale.animateTo(
-                                    targetValue = 1.08f,
-                                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 580f)
-                                )
-                                iconScale.animateTo(
-                                    targetValue = 1.0f,
-                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f)
-                                )
-                            } else {
-                                iconScale.snapTo(1f)
-                            }
-                        }
-
                         val tabInteractionSource = remember { MutableInteractionSource() }
+                        val isTabPressed by tabInteractionSource.collectIsPressedAsState()
+                        val selectionScale by animateFloatAsState(
+                            targetValue = if (selected) 1.05f else 0.97f,
+                            animationSpec = if (reducedMotion) snap() else spring(
+                                dampingRatio = 0.82f,
+                                stiffness = 360f
+                            ),
+                            label = "aura_tab_selection_scale_${item.tab.name}"
+                        )
+                        val pressScale by animateFloatAsState(
+                            targetValue = if (isTabPressed && !reducedMotion) 0.94f else 1f,
+                            animationSpec = if (reducedMotion) snap() else spring(
+                                dampingRatio = 0.72f,
+                                stiffness = 500f
+                            ),
+                            label = "aura_tab_press_scale_${item.tab.name}"
+                        )
+
                         val tabSpotlightModifier = when (item.tab) {
                             MainTab.ACTIVITY -> Modifier.homeSpotlightTarget(HomeSpotlightTarget.ACTIVITY_TAB)
                             MainTab.PLAN -> Modifier.homeSpotlightTarget(HomeSpotlightTarget.PLAN_TAB)
@@ -1466,7 +1630,7 @@ internal fun MyWalletBottomNavigationBar(
                                 .clip(CircleShape)
                                 .clickable(
                                     interactionSource = tabInteractionSource,
-                                    indication = ripple(bounded = true, color = primary.copy(alpha = 0.14f)),
+                                    indication = null,
                                     onClick = {
                                         if (item.tab != currentTab) {
                                             AppHaptics.performTap(view, hapticsEnabled)
@@ -1480,23 +1644,24 @@ internal fun MyWalletBottomNavigationBar(
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.graphicsLayer {
+                                    val combinedScale = selectionScale * pressScale
+                                    scaleX = combinedScale
+                                    scaleY = combinedScale
+                                }
                             ) {
                                 Icon(
                                     imageVector = item.icon,
                                     contentDescription = item.title,
                                     tint = contentTint,
-                                    modifier = Modifier
-                                        .size(21.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale.value
-                                            scaleY = iconScale.value
-                                        }
+                                    modifier = Modifier.size(21.dp)
                                 )
                                 Spacer(modifier = Modifier.height(1.dp))
                                 Text(
                                     text = item.title,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontFamily = bilingualFontFamily(item.title, OutfitFontFamily),
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     fontSize = 11.sp,
                                     lineHeight = 13.sp,
                                     color = contentTint,
@@ -1511,7 +1676,7 @@ internal fun MyWalletBottomNavigationBar(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Circular 56.dp "+" quick-add FAB adapting dynamically to the active theme color with frosted glass texture
+        // Circular 56.dp "+" quick-add FAB with matching scroll-beneath translucent Liquid Glass treatment
         val fabInteractionSource = remember { MutableInteractionSource() }
         val isFabPressed by fabInteractionSource.collectIsPressedAsState()
         val fabScale by animateFloatAsState(
@@ -1535,69 +1700,68 @@ internal fun MyWalletBottomNavigationBar(
             animationSpec = fabColorSpec,
             label = "quick_add_fab_secondary"
         )
-        val fabTopColor = lerp(lerp(animatedFabPrimary, animatedFabSecondary, 0.45f), Color.White, 0.14f)
+        val fabTopColor = lerp(lerp(animatedFabPrimary, animatedFabSecondary, 0.25f), Color.White, 0.12f)
         val fabCoreColor = animatedFabPrimary
-        val fabDeepColor = lerp(animatedFabPrimary, Color.Black, 0.30f)
-        val fabHighlightTint = lerp(animatedFabSecondary, Color.White, 0.56f)
-        val fabShadeTint = lerp(animatedFabPrimary, Color.Black, 0.62f)
+        val fabDeepColor = lerp(animatedFabPrimary, Color.Black, 0.34f)
+        val fabHighlightTint = lerp(animatedFabSecondary, Color.White, 0.42f)
         val fabIconTint by animateColorAsState(
-            targetValue = if (fabCoreColor.luminance() > 0.55f) Color(0xFF0F172A) else Color.White,
+            targetValue = if (fabCoreColor.luminance() > 0.58f) Color(0xFF0F172A) else Color.White,
             animationSpec = fabColorSpec,
             label = "quick_add_fab_icon_tint"
         )
-        val fabBaseBrush = Brush.verticalGradient(
+        val fabGlassOverlayBrush = Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to fabTopColor,
-                0.48f to fabCoreColor,
-                1.0f to fabDeepColor
+                0.0f to fabTopColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.64f else 0.60f) else 0.88f),
+                0.48f to fabCoreColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.52f else 0.48f) else 0.82f),
+                1.0f to fabDeepColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.68f else 0.64f) else 0.90f)
             )
         )
-        val fabFrostedSheenBrush = Brush.verticalGradient(
+        val fabGlassSheenBrush = Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.28f),
-                0.38f to fabHighlightTint.copy(alpha = 0.11f),
-                0.68f to Color.Transparent,
-                1.0f to fabShadeTint.copy(alpha = 0.28f)
+                0.0f to Color.White.copy(alpha = if (isDark) 0.28f else 0.36f),
+                0.26f to fabHighlightTint.copy(alpha = 0.13f),
+                0.56f to Color.Transparent,
+                1.0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.20f)
             )
         )
         val fabRimBorder = BorderStroke(
-            width = 1.25.dp,
+            width = 1.35.dp,
             brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (isDark) 0.50f else 0.68f),
-                    fabHighlightTint.copy(alpha = 0.34f),
-                    Color.White.copy(alpha = if (isDark) 0.16f else 0.22f)
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.78f else 0.98f),
+                    0.32f to fabHighlightTint.copy(alpha = 0.58f),
+                    0.68f to fabCoreColor.copy(alpha = 0.34f),
+                    1.0f to Color.White.copy(alpha = if (isDark) 0.46f else 0.76f)
                 )
             )
         )
-        val fabInnerRingBorder = remember {
+        val fabInnerRingBorder = remember(isDark) {
             BorderStroke(
-                width = 0.75.dp,
+                width = 0.8.dp,
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.24f),
-                        Color.Transparent
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = if (isDark) 0.38f else 0.52f),
+                        0.42f to Color.Transparent,
+                        1.0f to Color.White.copy(alpha = if (isDark) 0.16f else 0.26f)
                     )
                 )
             )
         }
+        val fabOuterShadowColor = fabDeepColor.copy(alpha = if (isDark) 0.40f else 0.28f)
 
-        Box(
+        FrostedGlassSurface(
             modifier = Modifier
                 .size(56.dp)
                 .graphicsLayer {
                     scaleX = fabScale
                     scaleY = fabScale
                 }
-                .shadow(
-                    elevation = 10.dp,
+                .crystalOuterShadow(
                     shape = CircleShape,
-                    ambientColor = fabCoreColor.copy(alpha = 0.38f),
-                    spotColor = fabDeepColor.copy(alpha = 0.48f)
+                    color = fabOuterShadowColor,
+                    blurSpread = 12.dp,
+                    offsetY = 4.dp
                 )
-                .clip(CircleShape)
-                .background(fabBaseBrush)
-                .border(fabRimBorder, CircleShape)
                 .clickable(
                     interactionSource = fabInteractionSource,
                     indication = ripple(bounded = true, color = fabIconTint),
@@ -1607,9 +1771,15 @@ internal fun MyWalletBottomNavigationBar(
                     }
                 )
                 .testTag("floating_add_transaction_button"),
-            contentAlignment = Alignment.Center
+            shape = CircleShape,
+            baseBackgroundColor = fabCoreColor.copy(alpha = if (isDark) 0.38f else 0.34f),
+            overlayBrush = fabGlassOverlayBrush,
+            restingTintBrush = fabGlassOverlayBrush,
+            blurRadius = 5.5.dp,
+            glassProgressOverride = 1f,
+            border = fabRimBorder
         ) {
-            // Layered frosted glass radial catchlight + satin vertical sheen + subtle inner rim
+            // Layered curved-lens catchlight + diagonal sheen + crisp circular edge reflection
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -1618,25 +1788,54 @@ internal fun MyWalletBottomNavigationBar(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.26f),
-                                        fabHighlightTint.copy(alpha = 0.09f),
+                                        Color.White.copy(alpha = if (isDark) 0.28f else 0.36f),
+                                        fabHighlightTint.copy(alpha = 0.18f),
                                         Color.Transparent
                                     ),
-                                    center = Offset(size.width * 0.30f, size.height * 0.22f),
-                                    radius = size.minDimension * 0.72f
+                                    center = Offset(size.width * 0.28f, size.height * 0.20f),
+                                    radius = size.minDimension * 0.64f
                                 )
+                            )
+                            drawCircle(
+                                brush = Brush.linearGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.18f else 0.24f),
+                                        0.28f to Color.Transparent,
+                                        0.52f to Color.White.copy(alpha = if (isDark) 0.12f else 0.18f),
+                                        0.68f to Color.Transparent,
+                                        1.0f to Color.White.copy(alpha = if (isDark) 0.10f else 0.15f)
+                                    ),
+                                    start = Offset.Zero,
+                                    end = Offset(size.width, size.height)
+                                )
+                            )
+                            val rimStrokePx = 1.3.dp.toPx()
+                            drawCircle(
+                                brush = Brush.linearGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.64f else 0.84f),
+                                        0.28f to fabHighlightTint.copy(alpha = 0.24f),
+                                        0.52f to Color.Transparent,
+                                        0.76f to Color.White.copy(alpha = if (isDark) 0.14f else 0.24f),
+                                        1.0f to Color.White.copy(alpha = if (isDark) 0.40f else 0.58f)
+                                    ),
+                                    start = Offset.Zero,
+                                    end = Offset(size.width, size.height)
+                                ),
+                                radius = ((size.minDimension / 2f) - rimStrokePx).coerceAtLeast(0f),
+                                style = Stroke(width = rimStrokePx)
                             )
                         }
                     }
-                    .background(fabFrostedSheenBrush)
-                    .padding(1.25.dp)
+                    .background(fabGlassSheenBrush)
+                    .padding(1.35.dp)
                     .border(fabInnerRingBorder, CircleShape)
             )
             Icon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = "Add Transaction",
                 tint = fabIconTint,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(27.dp)
             )
         }
     }

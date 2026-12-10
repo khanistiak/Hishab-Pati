@@ -684,6 +684,35 @@ object AppStrings {
             "bulk_change_category_title" -> if (isBn) "ক্যাটাগরি পরিবর্তন করুন" else "Change Category"
             "bulk_change_wallet_title" -> if (isBn) "ওয়ালেট পরিবর্তন করুন" else "Change Wallet"
 
+            // Savings Category, DPS/FDR & Total Savings
+            "account_label" -> if (isBn) "অ্যাকাউন্ট" else "Account"
+            "sanchoypotro_label" -> if (isBn) "সঞ্চয়পত্র" else "Sanchoypotro"
+            "total_savings_title" -> if (isBn) "মোট সঞ্চয়" else "Total Savings"
+            "total_savings_subtitle" -> if (isBn) "সঞ্চয়পত্র, এফডিআর, ডিপিএস এবং সঞ্চয় লক্ষ্য" else "Sanchoypotro, FDR, DPS & savings goals"
+            "savings_details_title" -> if (isBn) "সঞ্চয়ের বিস্তারিত" else "Savings Details"
+            "savings_details_subtitle" -> if (isBn) "সঞ্চয়পত্র, এফডিআর, ডিপিএস ও লক্ষ্য" else "Sanchoypotro, FDR, DPS & goals"
+            "savings_category_header" -> if (isBn) "সঞ্চয় (ডিপিএস ও এফডিআর)" else "SAVINGS (DPS & FDR)"
+            "savings_category_title" -> if (isBn) "সঞ্চয়" else "Savings"
+            "dps_amount_label" -> if (isBn) "ডিপিএস কিস্তি" else "DPS Amount"
+            "maturity_date_label" -> if (isBn) "মেয়াদপূর্তির তারিখ" else "Maturity Date"
+            "total_amount_label" -> if (isBn) "মোট পরিমাণ" else "Total Amount"
+            "remaining_amount_label" -> if (isBn) "অবশিষ্ট পরিমাণ" else "Remaining Amount"
+            "deposited_so_far_label" -> if (isBn) "মোট জমা হয়েছে" else "Deposited So Far"
+            "principal_amount_label" -> if (isBn) "মূল আমানত" else "Principal"
+            "maturity_value_label" -> if (isBn) "মেয়াদপূর্তির মূল্য" else "Maturity Value"
+            "profit_rate_label" -> if (isBn) "মুনাফার হার" else "Profit Rate"
+            "pay_installment_label" -> if (isBn) "কিস্তি / জমা যোগ করুন" else "Pay Installment"
+            "add_savings_item" -> if (isBn) "ডিপিএস / এফডিআর যোগ করুন" else "Add DPS / FDR"
+            "edit_savings_item" -> if (isBn) "সঞ্চয় তথ্য সম্পাদনা" else "Edit Savings Account"
+            "view_details" -> if (isBn) "বিস্তারিত দেখুন" else "View Details"
+            "savings_item_saved_toast" -> if (isBn) "সঞ্চয় অ্যাকাউন্ট সংরক্ষণ করা হয়েছে" else "Savings account saved"
+            "savings_item_deleted_toast" -> if (isBn) "সঞ্চয় অ্যাকাউন্ট মুছে ফেলা হয়েছে" else "Savings account deleted"
+            "savings_installment_recorded_toast" -> if (isBn) "জমা সফলভাবে যোগ হয়েছে" else "Deposit recorded"
+            "no_savings_instruments_title" -> if (isBn) "এখনো কোনো ডিপিএস বা এফডিআর নেই" else "No DPS or FDR added yet"
+            "no_savings_instruments_desc" -> if (isBn) "ব্যাংক বা এমএফএস (যেমন bKash, Nagad) ভিত্তিক ডিপিএস ও এফডিআর ট্র্যাক করতে যোগ করুন।" else "Track your Bank or MFS (bKash, Nagad, etc.) DPS and FDR deposits in one clean view."
+            "no_savings_details_title" -> if (isBn) "এখনো কোনো সঞ্চয় অ্যাকাউন্ট নেই" else "No savings accounts added yet"
+            "no_savings_details_desc" -> if (isBn) "অ্যাকাউন্ট বা এমএফএস ট্যাবের অধীনে সঞ্চয়পত্র, ডিপিএস বা এফডিআর যোগ করে এখানে বিস্তারিত ট্র্যাক করুন।" else "Add a Sanchoypotro, DPS, or FDR under Account or MFS to track all details here."
+
             else -> key
         }
     }

@@ -48,6 +48,9 @@ import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.BackgroundTextureOption
 import com.example.data.model.DebtType
+import com.example.data.model.SavingsInstrument
+import com.example.data.model.SavingsInstrumentEntry
+import com.example.data.model.SavingsInstrumentType
 import com.example.data.model.ThemeColorOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.TransactionType
@@ -152,6 +155,9 @@ enum class SubScreen {
     WHATS_NEW,
     FILTERED_REPORTS,
     ALL_SAVINGS_GOALS,
+    TOTAL_SAVINGS,
+    SAVINGS_ITEM_DETAIL,
+    ADD_EDIT_SAVINGS,
     UPCOMING_BILLS,
     WIDGET_SETTINGS
 }
@@ -373,6 +379,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val savingsGoalContributions: StateFlow<List<SavingsGoalContribution>> =
         _savingsGoalContributions.asStateFlow()
+
+    private val _savingsInstruments = MutableStateFlow(
+        UserSettingsPreferences.loadSavingsInstruments(getApplication())
+    )
+    val savingsInstruments: StateFlow<List<SavingsInstrument>> =
+        _savingsInstruments.asStateFlow()
+
+    private val _savingsInstrumentEntries = MutableStateFlow(
+        UserSettingsPreferences.loadSavingsInstrumentEntries(getApplication())
+    )
+    val savingsInstrumentEntries: StateFlow<List<SavingsInstrumentEntry>> =
+        _savingsInstrumentEntries.asStateFlow()
+
+    val selectedSavingsInstrument = MutableStateFlow<SavingsInstrument?>(null)
+    val savingsInstrumentToEdit = MutableStateFlow<SavingsInstrument?>(null)
+    val defaultSavingsInstrumentType = MutableStateFlow(SavingsInstrumentType.DPS)
 
     private val _recurringRules = MutableStateFlow(
         UserSettingsPreferences.loadRecurringRules(getApplication())
@@ -1719,6 +1741,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openEditAccount(account: AccountEntity?) {
         accountToEdit.value = account
+        savingsInstrumentToEdit.value = null
         openSubScreen(SubScreen.EDIT_ACCOUNT)
     }
 
@@ -1729,6 +1752,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openAddAccount() {
         accountToEdit.value = null
+        savingsInstrumentToEdit.value = null
         openSubScreen(SubScreen.EDIT_ACCOUNT)
     }
 
@@ -1931,6 +1955,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         openEditSavingsGoal(goal)
     }
 
+    fun openTotalSavings() {
+        openSubScreen(SubScreen.TOTAL_SAVINGS)
+    }
+
+    fun openSavingsInstrumentDetail(item: SavingsInstrument) {
+        selectedSavingsInstrument.value = item
+        openSubScreen(SubScreen.SAVINGS_ITEM_DETAIL)
+    }
+
+    fun openAddSavingsInstrument(defaultType: SavingsInstrumentType = SavingsInstrumentType.DPS) {
+        savingsInstrumentToEdit.value = null
+        defaultSavingsInstrumentType.value = defaultType
+        openSubScreen(SubScreen.ADD_EDIT_SAVINGS)
+    }
+
+    fun openEditSavingsInstrument(item: SavingsInstrument) {
+        savingsInstrumentToEdit.value = item
+        defaultSavingsInstrumentType.value = item.instrumentType
+        openSubScreen(SubScreen.ADD_EDIT_SAVINGS)
+    }
+
     fun openCurrencyConverter() {
         openSubScreen(SubScreen.CURRENCY_CONVERTER)
         ensureCurrencyRatesFresh()
@@ -2060,6 +2105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             SubScreen.EDIT_ACCOUNT -> {
                 if (!remainingScreens.contains(SubScreen.EDIT_ACCOUNT)) {
                     accountToEdit.value = null
+                    savingsInstrumentToEdit.value = null
                 }
             }
             SubScreen.ACCOUNT_DETAIL -> {
@@ -2103,6 +2149,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             SubScreen.NEW_SAVINGS_GOAL -> {
                 if (!remainingScreens.contains(SubScreen.NEW_SAVINGS_GOAL)) {
                     savingsGoalToEdit.value = null
+                }
+            }
+            SubScreen.SAVINGS_ITEM_DETAIL -> {
+                if (!remainingScreens.contains(SubScreen.SAVINGS_ITEM_DETAIL)) {
+                    selectedSavingsInstrument.value = null
+                }
+            }
+            SubScreen.ADD_EDIT_SAVINGS -> {
+                if (!remainingScreens.contains(SubScreen.ADD_EDIT_SAVINGS)) {
+                    savingsInstrumentToEdit.value = null
                 }
             }
             SubScreen.ADD_EDIT_TRANSACTION -> {
@@ -2346,6 +2402,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!resolvedDebtId.isNullOrBlank()) {
                     syncDebtAfterTransactionUpdated(resolvedDebtId, existing, tx)
                 }
+                if (existing.id.startsWith("tx_sg_")) {
+                    syncSavingsGoalAfterTransactionUpdated(existing, tx)
+                }
+                if (existing.id.startsWith("tx_sinst_")) {
+                    syncSavingsInstrumentAfterTransactionUpdated(existing, tx)
+                }
             } else if (isSynthesizedInitialDebtTx && resolvedDebtId != null) {
                 repository.insertTransaction(tx)
                 performRecalculateDebt(resolvedDebtId)
@@ -2370,6 +2432,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!linkedDebtId.isNullOrBlank() && existing != null) {
                 syncDebtAfterTransactionDeleted(linkedDebtId, existing)
             }
+            if (existing?.id?.startsWith("tx_sg_") == true) {
+                syncSavingsGoalAfterTransactionDeleted(existing)
+            }
+            if (existing?.id?.startsWith("tx_sinst_") == true) {
+                syncSavingsInstrumentAfterTransactionDeleted(existing)
+            }
             com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
@@ -2388,6 +2456,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ?: extractDebtIdFromNotes(existing.notes)
                     if (!linkedDebtId.isNullOrBlank()) {
                         syncDebtAfterTransactionDeleted(linkedDebtId, existing)
+                    }
+                    if (existing.id.startsWith("tx_sg_")) {
+                        syncSavingsGoalAfterTransactionDeleted(existing)
+                    }
+                    if (existing.id.startsWith("tx_sinst_")) {
+                        syncSavingsInstrumentAfterTransactionDeleted(existing)
                     }
                     deletedCount++
                 }
@@ -2475,6 +2549,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     updatedAt = now
                 )
                 repository.updateTransaction(existing, updated)
+                if (existing.id.startsWith("tx_sg_")) {
+                    syncSavingsGoalWalletUpdated(existing.id, targetAccount)
+                }
+                if (existing.id.startsWith("tx_sinst_")) {
+                    syncSavingsInstrumentWalletUpdated(existing.id, targetAccount)
+                }
                 updatedCount++
             }
             if (updatedCount > 0) {
@@ -3630,6 +3710,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (effectiveAmount <= 0.0) return@launch
 
+            val resolvedAccount = account?.let { acc ->
+                accounts.value.firstOrNull { it.id == acc.id } ?: acc
+            }
+            val now = System.currentTimeMillis()
             val newSaved = if (isWithdrawal) {
                 (existing.savedAmount - effectiveAmount).coerceAtLeast(0.0)
             } else {
@@ -3645,20 +3729,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val entry = SavingsGoalContribution(
-                id = "sgc_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
+                id = "sgc_${now}_${UUID.randomUUID().toString().take(6)}",
                 goalId = goalId,
                 amount = effectiveAmount,
                 isWithdrawal = isWithdrawal,
-                timestamp = System.currentTimeMillis(),
+                timestamp = now,
                 note = note.trim(),
-                walletId = account?.id ?: "",
-                walletName = account?.name ?: ""
+                walletId = resolvedAccount?.id ?: "",
+                walletName = resolvedAccount?.name ?: ""
             )
             val updatedList = listOf(entry) + _savingsGoalContributions.value
             _savingsGoalContributions.value = updatedList
             UserSettingsPreferences.saveSavingsGoalContributions(getApplication(), updatedList)
 
             val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            if (resolvedAccount != null) {
+                val actionLabel = AppStrings.t(
+                    if (isWithdrawal) "savings_withdrawal" else "savings_deposit",
+                    lang
+                )
+                val txTitle = if (existing.name.isNotBlank()) {
+                    "${existing.name} • $actionLabel"
+                } else {
+                    actionLabel
+                }
+                val tx = TransactionEntity(
+                    id = "tx_sg_${entry.id}",
+                    type = if (isWithdrawal) TransactionType.INCOME else TransactionType.EXPENSE,
+                    amount = effectiveAmount,
+                    title = txTitle,
+                    category = "Savings",
+                    subcategory = if (isWithdrawal) "Savings Withdrawal" else "Savings Deposit",
+                    accountId = resolvedAccount.id,
+                    timestamp = now,
+                    notes = note.trim(),
+                    excludeFromBudgets = true,
+                    createdAt = now,
+                    updatedAt = now
+                )
+                // insertTransaction applies the wallet balance delta once without double-counting.
+                repository.insertTransaction(tx)
+                com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+            }
+
             userNotificationMessage.value = AppStrings.t(
                 if (isWithdrawal) "savings_withdrawn_toast" else "savings_added_toast",
                 lang
@@ -3666,8 +3779,270 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun syncSavingsGoalAfterTransactionDeleted(deletedTx: TransactionEntity) {
+        if (!deletedTx.id.startsWith("tx_sg_")) return
+        val entryId = deletedTx.id.removePrefix("tx_sg_")
+        val currentEntries = _savingsGoalContributions.value
+        val entry = currentEntries.firstOrNull { it.id == entryId } ?: return
+
+        val remainingEntries = currentEntries.filterNot { it.id == entryId }
+        _savingsGoalContributions.value = remainingEntries
+        UserSettingsPreferences.saveSavingsGoalContributions(getApplication(), remainingEntries)
+
+        val goal = savingsGoals.value.firstOrNull { it.id == entry.goalId }
+            ?: selectedSavingsGoal.value?.takeIf { it.id == entry.goalId }
+            ?: return
+
+        val deltaToReverse = if (entry.isWithdrawal) entry.amount else -entry.amount
+        val newSaved = (goal.savedAmount + deltaToReverse).coerceAtLeast(0.0)
+        val updatedGoal = goal.copy(
+            savedAmount = newSaved,
+            isCompleted = goal.targetAmount > 0.0 && newSaved >= goal.targetAmount
+        )
+        repository.updateGoal(updatedGoal)
+        if (selectedSavingsGoal.value?.id == updatedGoal.id) {
+            selectedSavingsGoal.value = updatedGoal
+        }
+    }
+
+    private suspend fun syncSavingsGoalAfterTransactionUpdated(
+        oldTx: TransactionEntity,
+        newTx: TransactionEntity
+    ) {
+        if (!oldTx.id.startsWith("tx_sg_")) return
+        val entryId = oldTx.id.removePrefix("tx_sg_")
+        val currentEntries = _savingsGoalContributions.value
+        val entry = currentEntries.firstOrNull { it.id == entryId } ?: return
+
+        val newIsWithdrawal = newTx.type == TransactionType.INCOME || newTx.type == TransactionType.BORROW
+        val oldSignedGoalDelta = if (entry.isWithdrawal) -entry.amount else entry.amount
+        val newSignedGoalDelta = if (newIsWithdrawal) -newTx.amount else newTx.amount
+        val goalDiff = newSignedGoalDelta - oldSignedGoalDelta
+
+        val walletName = accounts.value.firstOrNull { it.id == newTx.accountId }?.name ?: entry.walletName
+        val updatedEntry = entry.copy(
+            amount = newTx.amount,
+            isWithdrawal = newIsWithdrawal,
+            timestamp = newTx.timestamp,
+            note = newTx.notes.trim(),
+            walletId = newTx.accountId,
+            walletName = walletName
+        )
+        val updatedEntries = currentEntries.map { if (it.id == entryId) updatedEntry else it }
+        _savingsGoalContributions.value = updatedEntries
+        UserSettingsPreferences.saveSavingsGoalContributions(getApplication(), updatedEntries)
+
+        if (goalDiff != 0.0) {
+            val goal = savingsGoals.value.firstOrNull { it.id == entry.goalId }
+                ?: selectedSavingsGoal.value?.takeIf { it.id == entry.goalId }
+                ?: return
+            val newSaved = (goal.savedAmount + goalDiff).coerceAtLeast(0.0)
+            val updatedGoal = goal.copy(
+                savedAmount = newSaved,
+                isCompleted = goal.targetAmount > 0.0 && newSaved >= goal.targetAmount
+            )
+            repository.updateGoal(updatedGoal)
+            if (selectedSavingsGoal.value?.id == updatedGoal.id) {
+                selectedSavingsGoal.value = updatedGoal
+            }
+        }
+    }
+
+    private fun syncSavingsGoalWalletUpdated(txId: String, newAccount: AccountEntity) {
+        if (!txId.startsWith("tx_sg_")) return
+        val entryId = txId.removePrefix("tx_sg_")
+        val currentEntries = _savingsGoalContributions.value
+        if (currentEntries.none { it.id == entryId }) return
+        val updatedEntries = currentEntries.map {
+            if (it.id == entryId) it.copy(walletId = newAccount.id, walletName = newAccount.name) else it
+        }
+        _savingsGoalContributions.value = updatedEntries
+        UserSettingsPreferences.saveSavingsGoalContributions(getApplication(), updatedEntries)
+    }
+
     fun addSavingsContribution(goalId: String, amount: Double) {
         recordSavingsGoalEntry(goalId = goalId, amount = amount, isWithdrawal = false)
+    }
+
+    fun saveSavingsInstrument(item: SavingsInstrument) {
+        val cleanItem = item.copy(
+            title = item.title.trim(),
+            providerName = item.providerName.trim(),
+            accountNumberLast4 = item.accountNumberLast4.trim().take(6),
+            notes = item.notes.trim(),
+            installmentAmount = item.installmentAmount.coerceAtLeast(0.0),
+            depositedAmount = item.depositedAmount.coerceAtLeast(0.0),
+            totalAmount = item.totalAmount.coerceAtLeast(0.0),
+            tenureMonths = item.tenureMonths.coerceAtLeast(0),
+            interestRate = item.interestRate.coerceAtLeast(0.0)
+        )
+        val current = _savingsInstruments.value
+        val updated = if (current.any { it.id == cleanItem.id }) {
+            current.map { if (it.id == cleanItem.id) cleanItem else it }
+        } else {
+            listOf(cleanItem) + current
+        }
+        _savingsInstruments.value = updated
+        UserSettingsPreferences.saveSavingsInstruments(getApplication(), updated)
+        if (selectedSavingsInstrument.value?.id == cleanItem.id) {
+            selectedSavingsInstrument.value = cleanItem
+        }
+        val lang = settings.value?.language ?: AppLanguage.ENGLISH
+        userNotificationMessage.value = AppStrings.t("savings_item_saved_toast", lang)
+    }
+
+    fun deleteSavingsInstrument(id: String) {
+        val remaining = _savingsInstruments.value.filterNot { it.id == id }
+        _savingsInstruments.value = remaining
+        UserSettingsPreferences.saveSavingsInstruments(getApplication(), remaining)
+
+        val remainingEntries = _savingsInstrumentEntries.value.filterNot { it.instrumentId == id }
+        _savingsInstrumentEntries.value = remainingEntries
+        UserSettingsPreferences.saveSavingsInstrumentEntries(getApplication(), remainingEntries)
+
+        if (selectedSavingsInstrument.value?.id == id) {
+            selectedSavingsInstrument.value = null
+        }
+        val lang = settings.value?.language ?: AppLanguage.ENGLISH
+        userNotificationMessage.value = AppStrings.t("savings_item_deleted_toast", lang)
+    }
+
+    fun recordSavingsInstrumentDeposit(
+        instrumentId: String,
+        amount: Double,
+        note: String = "",
+        account: AccountEntity? = null
+    ) {
+        if (amount <= 0.0 || !amount.isFinite()) return
+        viewModelScope.launch {
+            val existing = _savingsInstruments.value.firstOrNull { it.id == instrumentId }
+                ?: selectedSavingsInstrument.value?.takeIf { it.id == instrumentId }
+                ?: return@launch
+            val resolvedAccount = account?.let { acc ->
+                accounts.value.firstOrNull { it.id == acc.id } ?: acc
+            }
+            val now = System.currentTimeMillis()
+            val updatedItem = existing.copy(
+                depositedAmount = (existing.depositedAmount + amount).coerceAtLeast(0.0)
+            )
+            val updatedList = _savingsInstruments.value.map {
+                if (it.id == instrumentId) updatedItem else it
+            }
+            _savingsInstruments.value = updatedList
+            UserSettingsPreferences.saveSavingsInstruments(getApplication(), updatedList)
+            if (selectedSavingsInstrument.value?.id == instrumentId) {
+                selectedSavingsInstrument.value = updatedItem
+            }
+
+            val entry = SavingsInstrumentEntry(
+                id = "sie_${now}_${UUID.randomUUID().toString().take(6)}",
+                instrumentId = instrumentId,
+                amount = amount,
+                timestamp = now,
+                note = note.trim(),
+                walletId = resolvedAccount?.id ?: "",
+                walletName = resolvedAccount?.name ?: ""
+            )
+            val updatedEntries = listOf(entry) + _savingsInstrumentEntries.value
+            _savingsInstrumentEntries.value = updatedEntries
+            UserSettingsPreferences.saveSavingsInstrumentEntries(getApplication(), updatedEntries)
+
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            if (resolvedAccount != null) {
+                val actionLabel = AppStrings.t("savings_deposit", lang)
+                val baseName = existing.title.ifBlank { existing.providerName.ifBlank { existing.instrumentType.name } }
+                val tx = TransactionEntity(
+                    id = "tx_sinst_${entry.id}",
+                    type = TransactionType.EXPENSE,
+                    amount = amount,
+                    title = "$baseName • $actionLabel",
+                    category = "Savings",
+                    subcategory = "${existing.instrumentType.name} Deposit",
+                    accountId = resolvedAccount.id,
+                    timestamp = now,
+                    notes = note.trim(),
+                    excludeFromBudgets = true,
+                    createdAt = now,
+                    updatedAt = now
+                )
+                repository.insertTransaction(tx)
+                com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+            }
+            userNotificationMessage.value = AppStrings.t("savings_installment_recorded_toast", lang)
+        }
+    }
+
+    private fun syncSavingsInstrumentAfterTransactionDeleted(deletedTx: TransactionEntity) {
+        if (!deletedTx.id.startsWith("tx_sinst_")) return
+        val entryId = deletedTx.id.removePrefix("tx_sinst_")
+        val currentEntries = _savingsInstrumentEntries.value
+        val entry = currentEntries.firstOrNull { it.id == entryId } ?: return
+
+        val remainingEntries = currentEntries.filterNot { it.id == entryId }
+        _savingsInstrumentEntries.value = remainingEntries
+        UserSettingsPreferences.saveSavingsInstrumentEntries(getApplication(), remainingEntries)
+
+        val item = _savingsInstruments.value.firstOrNull { it.id == entry.instrumentId } ?: return
+        val updatedItem = item.copy(
+            depositedAmount = (item.depositedAmount - entry.amount).coerceAtLeast(0.0)
+        )
+        val updatedList = _savingsInstruments.value.map {
+            if (it.id == item.id) updatedItem else it
+        }
+        _savingsInstruments.value = updatedList
+        UserSettingsPreferences.saveSavingsInstruments(getApplication(), updatedList)
+        if (selectedSavingsInstrument.value?.id == item.id) {
+            selectedSavingsInstrument.value = updatedItem
+        }
+    }
+
+    private fun syncSavingsInstrumentAfterTransactionUpdated(
+        oldTx: TransactionEntity,
+        newTx: TransactionEntity
+    ) {
+        if (!oldTx.id.startsWith("tx_sinst_")) return
+        val entryId = oldTx.id.removePrefix("tx_sinst_")
+        val currentEntries = _savingsInstrumentEntries.value
+        val entry = currentEntries.firstOrNull { it.id == entryId } ?: return
+        val diff = newTx.amount - entry.amount
+        val walletName = accounts.value.firstOrNull { it.id == newTx.accountId }?.name ?: entry.walletName
+        val updatedEntry = entry.copy(
+            amount = newTx.amount,
+            timestamp = newTx.timestamp,
+            note = newTx.notes.trim(),
+            walletId = newTx.accountId,
+            walletName = walletName
+        )
+        val updatedEntries = currentEntries.map { if (it.id == entryId) updatedEntry else it }
+        _savingsInstrumentEntries.value = updatedEntries
+        UserSettingsPreferences.saveSavingsInstrumentEntries(getApplication(), updatedEntries)
+
+        if (diff != 0.0) {
+            val item = _savingsInstruments.value.firstOrNull { it.id == entry.instrumentId } ?: return
+            val updatedItem = item.copy(
+                depositedAmount = (item.depositedAmount + diff).coerceAtLeast(0.0)
+            )
+            val updatedList = _savingsInstruments.value.map {
+                if (it.id == item.id) updatedItem else it
+            }
+            _savingsInstruments.value = updatedList
+            UserSettingsPreferences.saveSavingsInstruments(getApplication(), updatedList)
+            if (selectedSavingsInstrument.value?.id == item.id) {
+                selectedSavingsInstrument.value = updatedItem
+            }
+        }
+    }
+
+    private fun syncSavingsInstrumentWalletUpdated(txId: String, newAccount: AccountEntity) {
+        if (!txId.startsWith("tx_sinst_")) return
+        val entryId = txId.removePrefix("tx_sinst_")
+        val currentEntries = _savingsInstrumentEntries.value
+        if (currentEntries.none { it.id == entryId }) return
+        val updatedEntries = currentEntries.map {
+            if (it.id == entryId) it.copy(walletId = newAccount.id, walletName = newAccount.name) else it
+        }
+        _savingsInstrumentEntries.value = updatedEntries
+        UserSettingsPreferences.saveSavingsInstrumentEntries(getApplication(), updatedEntries)
     }
 
     fun prepareBackupPreview(jsonString: String, fileName: String = "backup.json", fileSizeBytes: Long = 0L) {
@@ -3810,6 +4185,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.eraseAllData()
             _savingsGoalContributions.value = emptyList()
             UserSettingsPreferences.saveSavingsGoalContributions(getApplication(), emptyList())
+            _savingsInstruments.value = emptyList()
+            UserSettingsPreferences.saveSavingsInstruments(getApplication(), emptyList())
+            _savingsInstrumentEntries.value = emptyList()
+            UserSettingsPreferences.saveSavingsInstrumentEntries(getApplication(), emptyList())
             if (!preserveCloud) {
                 firestoreRepository.deleteCloudAllData()
                 clearCachedCloudBackupUiState(preserveAppliedMarkers = false)
@@ -3835,11 +4214,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun calculateNetWorth(
         accountsList: List<AccountEntity> = accounts.value,
-        debtsList: List<DebtEntity> = debts.value
+        debtsList: List<DebtEntity> = debts.value,
+        savingsList: List<SavingsInstrument> = savingsInstruments.value
     ): NetWorthSummary {
         val activeAccounts = accountsList.filter { !it.isHidden && it.includeInTotal }
+        val savingsAssets = savingsList.filter { it.includeInTotal && it.depositedAmount > 0.0 }
+            .sumOf { it.depositedAmount }
         val assets = activeAccounts.filter { it.type != AccountType.CREDIT_CARD && it.balance > 0.0 }
             .sumOf { it.balance } +
+            savingsAssets +
             debtsList.filter { it.type == DebtType.LENT && !it.isSettled && it.includeInBalance }
                 .sumOf { calculateDebtRemaining(it) }
 
