@@ -21,14 +21,14 @@
 <table>
   <tr>
     <th align="center">🧱 Offline-First Core</th>
-    <th align="center">🔔 Smart FCM Updates</th>
+    <th align="center">🔐 Keystore + Biometrics</th>
     <th align="center">📱 Dynamic Widgets</th>
     <th align="center">🇧🇩 Local + Global</th>
   </tr>
   <tr>
     <td align="center">Room + WorkManager + optional Cloud Sync</td>
-    <td align="center"><code>/releases</code> fallback, cache bypass &amp; direct dialog</td>
-    <td align="center">Resizable widgets, liquid glass pills &amp; Bento cards</td>
+    <td align="center">AES-256 GCM, Fingerprint, PIN &amp; Security Q&amp;A</td>
+    <td align="center">4×2 &amp; 2×2 widgets, soft tint strip &amp; Bento depth</td>
     <td align="center">61 Banks, 13 MFS, BDT, USD, <b>OMR</b> &amp; EN/BN</td>
   </tr>
 </table>
@@ -37,51 +37,43 @@
 
 ## ✨ Overview
 
-**Hishab Pati** is a privacy-focused, offline-first personal finance management app designed to organize daily transactions, monitor spending, and manage accounts, budgets, savings goals, and debts in one place. Built natively with **Kotlin** and **Jetpack Compose**, it pairs a calm frosted-glass interface with localized banking directories—including **61 local banks** and **13 Mobile Financial Services (MFS)** providers—while keeping your financial records stored privately on your device with optional Google Cloud sync.
+**Hishab Pati** is a privacy-focused, offline-first personal finance management app designed to organize daily transactions, monitor spending, and manage accounts, budgets, savings goals, and debts in one place. Built natively with **Kotlin** and **Jetpack Compose**, it pairs a calm Bento and liquid-glass interface with localized banking directories—including **61 local banks** and **13 Mobile Financial Services (MFS)** providers—while keeping your financial records stored privately on your device with optional Google Cloud sync.
 
 ---
 
-## 🆕 Recent Updates (`v2.9.2` &amp; `v2.9.1`)
+## 🆕 Recent Updates (`v3.1.1`)
 
 <details open>
-  <summary><strong>📦 Expand / Collapse Latest Release Highlights (v2.9.2 • Build 292)</strong></summary>
+  <summary><strong>📦 Expand / Collapse Latest Release Highlights (v3.1.1 • Build 311)</strong></summary>
   <br />
 
   <table>
     <tr>
-      <td><strong>🔄 In-App Updates &amp; Push Notifications</strong></td>
+      <td><strong>🔐 App Lock, Encryption &amp; PIN Recovery</strong></td>
       <td>
         <ul>
-          <li><strong>Reliable Release Detection:</strong> Added <code>/releases</code> fallback when <code>/releases/latest</code> is stale or delayed, normalized <code>v</code>/<code>V</code> tags for semantic version comparison (<code>major.minor.patch</code>), bypassed stale HTTP caches on manual checks, and improved <code>.apk</code> asset matching.</li>
-          <li><strong>Clearer Errors &amp; Proven Installer Flow:</strong> Surfaces explicit error states on network, HTTP, or parsing failures instead of falsely reporting <em>Up to date</em>, while keeping the in-app APK download and installation flow (<code>FileProvider</code>, <code>ACTION_MANAGE_UNKNOWN_APP_SOURCES</code>, <code>PackageInstaller</code>) intact.</li>
-          <li><strong>FCM Update Routing:</strong> Registered the <code>app_updates_channel</code> notification channel and wired <code>app_updates</code> push notification taps (<code>type == "app_update"</code>, <code>version_tag</code>) directly to open the update prompt without interrupting active downloads or installs.</li>
+          <li><strong>Instant Fingerprint + PIN Flow:</strong> Automatically triggers the fingerprint prompt when opening the locked app with both PIN and fingerprint enabled, while keeping direct PIN unlock ready at any time.</li>
+          <li><strong>Minimal Lock Screen &amp; Numpad:</strong> Replaced faint/boxed indicators with clean dot indicators, round keypad keys, and thin minimal strokes.</li>
+          <li><strong>AES-256 GCM &amp; Security Questions:</strong> Protected PIN credentials and security question answers with <strong>AES-256 GCM</strong> backed by <strong>Android Keystore</strong>, and added <strong>Forgot PIN</strong> recovery via security questions.</li>
         </ul>
       </td>
     </tr>
     <tr>
-      <td><strong>💰 Budgets &amp; Loan Repayment</strong></td>
+      <td><strong>🎨 Bento UI, Slide-Up Sheets &amp; Transaction Forms</strong></td>
       <td>
         <ul>
-          <li><strong>Strict Category &amp; Subcategory Isolation:</strong> Scoped subcategory budgets calculate usage strictly from matching subcategory expenses without mixing unrelated parent uncategorized spending, while keeping parent breakdowns and uncategorized handling accurate.</li>
-          <li><strong>Loan Repayment Budget Assignment:</strong> Assign and display budgets on repayment/collection entries with single-budget selection, untick/override support, and clean exclusion from non-repayment flows like <em>Borrow More</em>.</li>
+          <li><strong>Simplified Transaction Forms:</strong> Standardized sub-bento boxes across <em>Expense</em>, <em>Income</em>, and <em>Transfer</em> to match the simple, borderless feel of <em>Date</em> and <em>Transaction Name</em> while keeping single-page fit, spending/transfer nature controls, and smart back navigation intact.</li>
+          <li><strong>Unified Slide-Up Sheets &amp; Home Cards:</strong> Aligned <em>Select Category</em>, <em>Assigned Budgets</em>, and <em>Select Wallet</em> sheets with active theme styling and soft 3D bento depth, tightened 3D edge shadows on cards, and removed leading icons from <em>TOTAL BALANCE</em> and <em>SPENT TODAY</em> cards so only labels and amounts display cleanly.</li>
         </ul>
       </td>
     </tr>
     <tr>
-      <td><strong>💾 Backup, Restore &amp; Settings</strong></td>
+      <td><strong>📱 Widgets (`4×2` &amp; `2×2`), Currencies &amp; Updates</strong></td>
       <td>
         <ul>
-          <li><strong>JSON &amp; Cloud Reliability:</strong> Preserves transaction date ranges, custom category sort order, custom category icons/colors, and extended settings across backup/restore flows alongside Google backup/restore improvements.</li>
-          <li><strong>Settings Enforcement:</strong> Aligned <em>Enable Subcategories</em>, <em>Auto-Open Amount Keypad</em>, screen lock, and notification behavior with their toggle states across screens.</li>
-        </ul>
-      </td>
-    </tr>
-    <tr>
-      <td><strong>📱 Widgets, Currencies &amp; UI Polish</strong></td>
-      <td>
-        <ul>
-          <li><strong>Dynamic Home Screen Widgets:</strong> Added dynamic transaction count scaling on resize, whole-number currency formatting without extra <code>+</code>/<code>-</code> signs on monthly summaries, dynamic eye-icon placement next to the title, and see-through liquid glass styling on <em>Income</em>/<em>Expense</em> pills and the <code>+</code> button.</li>
-          <li><strong>Omani Rial &amp; Bento Refinement:</strong> Added <strong>Omani Rial (<code>OMR</code>)</strong> support, refined billing cycle month chips with smart overdue calculation, tightened billing cycle spacing, and unified Bento card styling across screens.</li>
+          <li><strong>Soft Tint Strip &amp; `2×2` Consistency:</strong> Replaced separate boxed <em>Income</em> and <em>Expense</em> pills under <em>THIS MONTH</em> with a unified borderless soft translucent tint strip, matched top <em>Mic</em> and <code>+</code> buttons to the same soft glass/tinted aesthetic, and brought consistent styling across both <code>4×2</code> and <code>2×2</code> widgets with balanced text scaling and dynamic resizing.</li>
+          <li><strong>Left-Aligned Dates &amp; Deeper Dotted Separators:</strong> Placed date and weekday on the left of widget transaction rows with a larger, deeper dotted vertical separator before title and category.</li>
+          <li><strong>Reliable Updates &amp; Localization:</strong> Preserved <code>/releases</code> fallback, semantic version checks, FCM <code>app_updates</code> routing, <strong>Omani Rial (<code>OMR</code>)</strong> support, and dual-script typography (<strong>Noto Sans Bengali</strong> + <strong>Outfit</strong>).</li>
         </ul>
       </td>
     </tr>
@@ -93,8 +85,9 @@
 ## 🌟 What Makes Hishab Pati Unique?
 
 - 🇧🇩 **Built-in Bangladesh Financial Ecosystem:** Pre-loaded directory of **61 Local Banks** and **13 MFS Providers** (*bKash, Nagad, Rocket, Upay, MYCash, Islami Bank mCash, TAP,* and more) complete with authentic brand badges and virtual card previews.
-- 🌐 **Full Bilingual Experience (English &amp; বাংলা):** Switch seamlessly between **English** and **বাংলা (Bangla)** directly inside the app.
+- 🌐 **Full Bilingual &amp; Dual-Script Experience (English &amp; বাংলা):** Switch seamlessly between **English** and **বাংলা (Bangla)** with **Noto Sans Bengali** for Bengali script/numerals and **Outfit** for English/Latin text.
 - 🔒 **Offline-First &amp; Private by Default:** Powered by local Room storage so the app works 100% offline with zero mandatory sign-up—plus optional **Google Sign-In &amp; Firebase Cloud Sync** for multi-device backup.
+- 🛡️ **Strong App Lock Security:** Supports fingerprint + PIN unlock (with automatic fingerprint prompt on lock screen open), **AES-256 GCM** encryption via **Android Keystore**, and **Forgot PIN** recovery using security questions.
 - 🎙️ **3-in-1 Smart Transaction Entry:** Log transactions effortlessly using the **built-in Calculator Keypad**, **Voice-to-Transaction input**, or **Receipt OCR camera scanning**.
 - 🧰 **All-in-One Financial Toolkit:** Dedicated built-in utilities for **Currency Conversion** (including `BDT ৳`, `USD $`, and `OMR`), **Net Worth tracking**, **Monthly Recaps**, **Spending Comparisons**, **Income Tracking**, and a **Financial Calendar**.
 - 🔄 **Direct GitHub In-App Updates &amp; FCM Alerts:** Receive push notifications on `app_updates` and check for or install the latest APK releases straight from GitHub without leaving the app.
@@ -105,14 +98,14 @@
 
 ### 💳 Multi-Wallet &amp; Card Management
 - **4 Account Types:** Manage **Debit Cards**, **Credit Cards** (with outstanding balance &amp; billing cycle tracking), **Cash**, and **MFS Wallets** in one unified view.
-- **Interactive Virtual Card Previews:** Real-time card styling with custom color themes (*Sapphire Blue*, midnight slate, emerald, crimson, and more), card network badges (*Visa, Mastercard, American Express, UnionPay*), account subtypes (*Salary, Savings, Current*), and last-4-digit identifiers.
+- **Interactive Virtual Card Previews:** Real-time card styling with custom color themes (*Sapphire Blue*, *Royal Indigo*, midnight slate, emerald, crimson, and more), card network badges (*Visa, Mastercard, American Express, UnionPay*), account subtypes (*Salary, Savings, Current*), and last-4-digit identifiers.
 - **Smart Balance Inclusion:** Toggle *"Include in Total Balance"* per wallet to separate savings accounts or credit limits from everyday spending money.
 
 ### ⚡ Fast &amp; Frictionless Transaction Logging
-- **Expense, Income &amp; Transfers:** Dedicated tabs for logging expenses, recording income, and transferring funds between accounts without distorting spending analytics.
-- **Built-In Calculator Keypad:** Calculate split bills or multiple items directly inside the amount input (with an optional auto-open keypad toggle).
+- **Expense, Income &amp; Transfers:** Single-page tabs for logging expenses, recording income, and transferring funds between accounts without distorting spending analytics.
+- **Built-In Calculator Keypad:** Calculate split bills or multiple items directly inside the amount input (with an optional auto-open keypad toggle and smart back dismissal).
 - **Voice &amp; Receipt OCR:** Speak a transaction naturally or snap a photo of a receipt to auto-extract amounts and merchant details.
-- **Categories &amp; Subcategories:** Clean spending categories and subcategories with strict budget isolation and toggleable subcategory granularity.
+- **Categories, Subcategories &amp; Nature Tags:** Clean spending/transfer categories, subcategories with strict budget isolation, and spending/transfer nature selection.
 - **Searchable Activity Feed:** Instantly search transactions by keyword, sort chronologically or by amount, and apply multi-criteria filters.
 
 ### 🎯 Planning, Budgets, Goals &amp; Debts
@@ -134,16 +127,16 @@
 
 ### 🛡️ Backup, Security &amp; Customization
 - **Local &amp; Cloud Backups:** Export and restore full **JSON** or **CSV** files locally—preserving date ranges, custom category ordering, category icons/colors, and extended settings—save or share sample templates, or schedule **Daily / Weekly automatic cloud backups** with multi-device sync.
-- **Device Screen Lock:** Require your device's biometric or PIN screen lock to open the app.
-- **Customizable Home, Widgets &amp; Themes:** Reorder or toggle sections on your Home dashboard, resize home screen widgets with liquid glass pills and clean currency formatting, switch themes (*Sky Cyan*, light/dark modes), set your preferred start of week, and toggle tactile haptic feedback.
+- **App Lock, Biometrics &amp; Security Questions:** Combine PIN and fingerprint authentication with automatic fingerprint prompting on open, **AES-256 GCM** + **Android Keystore** credential protection, and **Forgot PIN** reset via security questions.
+- **Customizable Home, Widgets &amp; Themes:** Reorder or toggle sections on your Home dashboard, use `4×2` and `2×2` dynamic widgets with soft tint strips, liquid-glass styling, and dotted row separators, switch themes (*Sky Cyan*, *Royal Indigo*, light/dark modes), set your preferred start of week, and toggle tactile haptic feedback.
 
 ---
 
 ## 🎨 Design Language
 
-Hishab Pati is built around a calm, modern **Frosted Glass, Bento &amp; Soft Pastel Gradient** design system:
-- **Airy Pastel Canvas &amp; Bento Cards:** Gentle sky-cyan to soft-lavender ambient gradients paired with elevated, rounded cards (`24.dp` corners) and unified Bento surfaces for clear visual hierarchy.
-- **Floating Frosted Navigation &amp; Glass Pills:** A translucent pill-shaped bottom navigation bar (*Home, Activity, Plan, Insights*) paired with a floating `+` quick-action button and liquid glass widget controls.
+Hishab Pati is built around a calm, modern **Bento, Liquid Glass &amp; Soft Pastel Gradient** design system:
+- **Minimal Bento &amp; Edge Depth:** Clean, uncluttered Bento cards and simplified transaction form surfaces with edge-hugging 3D depth and thin minimal strokes.
+- **Floating Frosted Navigation &amp; Soft Tint Widgets:** A translucent pill-shaped bottom navigation bar (*Home, Activity, Plan, Insights*) paired with a floating `+` quick-action button, borderless soft tint strips, and liquid-glass accents.
 - **Tactile Micro-Interactions:** Smooth transitions, live interactive card previews, and subtle haptic feedback across interactions.
 
 ---
@@ -153,7 +146,7 @@ Hishab Pati is built around a calm, modern **Frosted Glass, Bento &amp; Soft Pas
 1. Go to the [**Releases**](https://github.com/khanistiak/Hishab-Pati/releases/latest) page.
 2. Download the latest **`Hishab.Pati.vX.X.X.apk`** (or `HishabPati-vX.X.X.apk`) file under **Assets**.
 3. Open the APK on your Android device (allow *"Install from unknown sources"* if prompted).
-4. Start tracking offline immediately—or sign in with Google to enable cloud backup and sync. *(Once on **v2.9.2** or later, future updates can also be checked, notified via FCM, and installed directly inside the app.)*
+4. Start tracking offline immediately—or sign in with Google to enable cloud backup and sync. *(In-app update checks and FCM `app_updates` notifications let you download and install future releases directly inside the app.)*
 
 ---
 
@@ -164,9 +157,9 @@ Hishab Pati is built around a calm, modern **Frosted Glass, Bento &amp; Soft Pas
   <br />
 
 - **Language:** Kotlin
-- **UI Framework:** Jetpack Compose (Material 3 + Custom Frosted Glass &amp; Bento components) &amp; Glance Widgets
+- **UI Framework:** Jetpack Compose (Material 3 + Custom Bento &amp; Glass components) &amp; Glance Widgets
 - **Architecture:** MVVM + Repository Pattern (`StateFlow` &amp; Kotlin Coroutines)
-- **Local Persistence:** Room Database + DataStore Preferences
+- **Local Persistence:** Room Database, DataStore Preferences &amp; Android Keystore (`AES-256 GCM`)
 - **Cloud &amp; Push Messaging:** Firebase Authentication (Google Sign-In), Cloud Firestore &amp; Firebase Cloud Messaging (`app_updates`)
 - **Smart Input:** Google ML Kit (Receipt OCR) &amp; Android SpeechRecognizer (Voice Entry)
 - **Background Processing:** Android WorkManager (Scheduled Auto-Backups &amp; Reminders)
