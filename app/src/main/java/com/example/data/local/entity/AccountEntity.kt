@@ -67,6 +67,16 @@ fun AccountEntity.savingsKind(): SavingsAccountKind {
 
 fun AccountEntity.isSavingsAccount(): Boolean = savingsKind() != SavingsAccountKind.NONE
 
+fun AccountEntity.isSavingsDestination(): Boolean {
+    if (isSavingsAccount()) return true
+    val combined = "$name $institution ${accountSubtypeOrTier()}".lowercase(java.util.Locale.US)
+    val keywords = listOf(
+        "saving", "dps", "fdr", "fixed deposit", "sanchoy", "goal",
+        "emergency fund", "সঞ্চয়", "ডিপিএস", "এফডিআর", "সঞ্চয়পত্র"
+    )
+    return keywords.any { combined.contains(it) }
+}
+
 fun AccountEntity.isSpendingEligible(): Boolean = !isHidden && !isSavingsAccount()
 
 fun AccountEntity.savingsInstallmentAmount(): Double =
@@ -82,4 +92,56 @@ fun AccountEntity.savingsProfitRate(): Double =
 
 fun AccountEntity.savingsTenureMonths(): Int =
     noteFieldValue("TenureMonths").toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+fun AccountEntity.savingsTotalInstallments(): Int {
+    if (savingsKind() != SavingsAccountKind.DPS) return 0
+    val tenure = savingsTenureMonths()
+    if (tenure > 0) return tenure
+    val inst = savingsInstallmentAmount()
+    val mat = savingsMaturityValue()
+    if (inst > 0.0 && mat > 0.0) {
+        return kotlin.math.ceil(mat / inst).toInt().coerceAtLeast(1)
+    }
+    return 0
+}
+
+fun AccountEntity.savingsPaidInstallments(): Int {
+    if (savingsKind() != SavingsAccountKind.DPS) return 0
+    val total = savingsTotalInstallments()
+    val stored = noteFieldValue("PaidInstallments").toIntOrNull()
+    val raw = when {
+        stored != null && stored >= 0 -> stored
+        savingsInstallmentAmount() > 0.0 && balance > 0.0 -> (balance / savingsInstallmentAmount()).toInt()
+        else -> 0
+    }.coerceAtLeast(0)
+    return if (total > 0) raw.coerceAtMost(total) else raw
+}
+
+fun AccountEntity.savingsNextDueDateMillis(): Long? =
+    noteFieldValue("NextDueDateMillis").toLongOrNull()?.takeIf { it > 0L }
+
+fun AccountEntity.withUpdatedNoteFields(updates: Map<String, String>): AccountEntity {
+    val existingTokens = notes.split("|")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toMutableList()
+    updates.forEach { (key, value) ->
+        val prefix = "$key:"
+        val idx = existingTokens.indexOfFirst { it.startsWith(prefix, ignoreCase = true) }
+        val formatted = "$key: $value"
+        if (idx >= 0) {
+            if (value.isBlank()) {
+                existingTokens.removeAt(idx)
+            } else {
+                existingTokens[idx] = formatted
+            }
+        } else if (value.isNotBlank()) {
+            existingTokens.add(formatted)
+        }
+    }
+    return copy(
+        notes = existingTokens.joinToString(" | "),
+        updatedAt = System.currentTimeMillis()
+    )
+}
 

@@ -156,17 +156,19 @@ fun BudgetDashboardScreen(
     val isBn = language == AppLanguage.BANGLA
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val enableSubcategories = extendedSettings.enableSubcategories
+    val billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay
 
-    val todayCal = remember(currentSubScreen) { FinancialIntegrityValidator.resolveActiveCalendar() }
-    val todayYear = todayCal.get(Calendar.YEAR)
-    val todayMonth = todayCal.get(Calendar.MONTH)
-    val todayDay = todayCal.get(Calendar.DAY_OF_MONTH)
+    val (activeCycleYear, activeCycleMonth) = remember(currentSubScreen, billingCycleStartDay) {
+        FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
+    }
+    val todayYear = activeCycleYear
+    val todayMonth = activeCycleMonth
 
-    var selectedYear by remember { mutableIntStateOf(todayYear) }
-    var selectedMonth by remember { mutableIntStateOf(todayMonth) }
-    LaunchedEffect(currentSubScreen) {
+    var selectedYear by remember { mutableIntStateOf(activeCycleYear) }
+    var selectedMonth by remember { mutableIntStateOf(activeCycleMonth) }
+    LaunchedEffect(currentSubScreen, billingCycleStartDay) {
         if (currentSubScreen == SubScreen.BUDGET_DASHBOARD) {
-            val (nowYear, nowMonth) = FinancialIntegrityValidator.resolveActiveYearMonth()
+            val (nowYear, nowMonth) = FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
             selectedYear = nowYear
             selectedMonth = nowMonth
         }
@@ -178,35 +180,43 @@ fun BudgetDashboardScreen(
         FinancialIntegrityValidator.formatYearMonthKey(selectedYear, selectedMonth)
     }
 
-    val selectedMonthLabel = remember(selectedYear, selectedMonth, language) {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, selectedYear)
-            set(Calendar.MONTH, selectedMonth)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }
-        DateFormatter.localizeText(SimpleDateFormat("MMMM yyyy", Locale.ENGLISH).format(cal.time), language)
+    val selectedCyclePeriod = remember(selectedYear, selectedMonth, billingCycleStartDay) {
+        FinancialIntegrityValidator.getBillingCyclePeriod(
+            anchorYear = selectedYear,
+            anchorMonthZeroBased = selectedMonth,
+            billingCycleStartDay = billingCycleStartDay
+        )
     }
 
-    val daysRemainingInMonth = remember(selectedYear, selectedMonth, todayYear, todayMonth, todayDay) {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, selectedYear)
-            set(Calendar.MONTH, selectedMonth)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }
-        val maxDays = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        when {
-            selectedYear == todayYear && selectedMonth == todayMonth ->
-                (maxDays - todayDay + 1).coerceAtLeast(1)
-            selectedYear > todayYear || (selectedYear == todayYear && selectedMonth > todayMonth) ->
-                maxDays
-            else -> 0
+    val selectedMonthLabel = remember(selectedYear, selectedMonth, selectedCyclePeriod, language, isBn) {
+        if (selectedCyclePeriod.isCustom) {
+            FinancialIntegrityValidator.formatBillingCycleRange(
+                period = selectedCyclePeriod,
+                isBangla = isBn,
+                includeYear = false
+            )
+        } else {
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.YEAR, selectedYear)
+                set(Calendar.MONTH, selectedMonth)
+                set(Calendar.DAY_OF_MONTH, 1)
+            }
+            DateFormatter.localizeText(SimpleDateFormat("MMMM yyyy", Locale.ENGLISH).format(cal.time), language)
         }
     }
 
-    val monthExpenses = remember(transactions, selectedYear, selectedMonth) {
+    val daysRemainingInMonth = remember(selectedCyclePeriod) {
+        FinancialIntegrityValidator.daysRemainingInBillingCycle(selectedCyclePeriod)
+    }
+
+    val monthExpenses = remember(transactions, selectedYear, selectedMonth, billingCycleStartDay) {
         transactions.filter { tx ->
-            FinancialIntegrityValidator.isInYearMonth(tx.timestamp, selectedYear, selectedMonth) &&
-                FinancialIntegrityValidator.isEligibleExpense(tx)
+            FinancialIntegrityValidator.isInBillingCycle(
+                timestamp = tx.timestamp,
+                anchorYear = selectedYear,
+                anchorMonthZeroBased = selectedMonth,
+                billingCycleStartDay = billingCycleStartDay
+            ) && FinancialIntegrityValidator.isEligibleExpense(tx)
         }
     }
 
@@ -664,7 +674,7 @@ fun BudgetDashboardScreen(
                             Box(
                                 modifier = Modifier
                                     .size(46.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(CircleShape)
                                     .background(
                                         Brush.linearGradient(
                                             listOf(
@@ -1424,7 +1434,7 @@ private fun ActiveBudgetBentoTile(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(13.dp),
+                    shape = CircleShape,
                     color = categoryAccent.copy(alpha = if (isDark) 0.22f else 0.14f),
                     modifier = Modifier.size(40.dp)
                 ) {
@@ -1594,7 +1604,7 @@ private fun UnbudgetedCategoryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = CircleShape,
                 color = categoryAccent.copy(alpha = if (isDark) 0.22f else 0.13f),
                 modifier = Modifier.size(40.dp)
             ) {

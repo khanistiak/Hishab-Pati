@@ -113,8 +113,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.ui.util.DragDropListState
 import com.example.ui.util.SixDotDragHandle
-import com.example.ui.util.categoryDragHandle
-import com.example.ui.util.reorderableDragHandle
+import com.example.ui.util.reorderableContainerDrag
 import com.example.ui.util.rememberDragDropListState
 import com.example.ui.screens.transaction.CategorySelectionSheetStyle
 import com.example.ui.screens.transaction.DisableSheetForceDark
@@ -124,6 +123,9 @@ import com.example.data.local.CategorySortType
 import com.example.data.local.loadCategorySortType
 import com.example.data.local.saveCategorySortType
 import com.example.ui.theme.LocalPrimaryCtaGradient
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import kotlin.math.roundToInt
 
 
 private val BUILT_IN_CATEGORY_IDS = setOf(
@@ -142,45 +144,75 @@ private val BUILT_IN_CATEGORY_IDS = setOf(
     "cat_money_rcv", "cat_other_inc"
 )
 
-internal val CATEGORY_COLOR_PALETTE = listOf(
-    "#FF4D4D", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5",
-    "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50",
-    "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800",
-    "#FF5722", "#795548", "#9E9E9E", "#607D8B", "#212121",
-    "#E2136E", "#8B3392", "#F26522", "#0284C7", "#0D9488",
-    "#16A34A", "#D97706", "#DC2626", "#4F46E5", "#059669"
+private fun deduplicateHexColors(hexList: List<String>): List<String> {
+    val seenHex = mutableSetOf<String>()
+    val seenArgb = mutableSetOf<Int>()
+    val result = mutableListOf<String>()
+    for (raw in hexList) {
+        val trimmed = raw.trim().uppercase()
+        val normalized = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
+        if (!seenHex.add(normalized)) continue
+        val argb = runCatching { android.graphics.Color.parseColor(normalized) }.getOrNull() ?: continue
+        if (seenArgb.add(argb)) {
+            result.add(normalized)
+        }
+    }
+    return result
+}
+
+internal val CATEGORY_COLOR_PALETTE = deduplicateHexColors(
+    listOf(
+        // Reds & Roses
+        "#FF4D4D", "#DC2626", "#F43F5E", "#FB7185", "#E91E63", "#E2136E",
+        // Magentas, Purples & Indigos
+        "#D946EF", "#9C27B0", "#8B3392", "#8B5CF6", "#673AB7", "#4F46E5",
+        // Blues & Cyans
+        "#6366F1", "#3F51B5", "#2563EB", "#2196F3", "#0284C7", "#38BDF8",
+        // Sky, Teal & Emerald
+        "#03A9F4", "#06B6D4", "#00BCD4", "#009688", "#0D9488", "#059669",
+        // Greens & Limes
+        "#10B981", "#16A34A", "#4CAF50", "#84CC16", "#8BC34A", "#CDDC39",
+        // Yellows, Golds & Oranges
+        "#FFEB3B", "#FFC107", "#F59E0B", "#D97706", "#FF9800", "#F26522",
+        // Terracotta, Earth & Neutrals
+        "#FF5722", "#795548", "#9E9E9E", "#607D8B", "#475569", "#212121"
+    )
 )
 
 private val COLOR_PALETTE_30 = CATEGORY_COLOR_PALETTE
 
-// Five stable, varied default colors across distinct color spectrums
-private val STABLE_5_PREVIEW_COLORS = listOf("#FF4D4D", "#2196F3", "#10B981", "#FF9800", "#9C27B0")
+// Six distinct, balanced default colors across the spectrum for the inline unified picker
+private val STABLE_6_PREVIEW_COLORS = listOf("#FF4D4D", "#4F46E5", "#10B981", "#F59E0B", "#E91E63", "#0284C7")
 
 internal val CATEGORY_ICON_CATALOG = deduplicateIconKeys(
     listOf(
-        "restaurant", "shopping_bag", "directions_car", "home", "payments",
-        "medical_services", "movie", "face", "shopping_cart", "flight",
-        "family_restroom", "receipt_long", "category", "savings", "trending_up",
-        "card_giftcard", "account_balance_wallet", "account_balance", "credit_card", "swap_horiz",
-        "groups", "percent", "pets", "fitness_center", "local_cafe",
-        "wifi", "phone_android", "flatware", "fastfood", "local_gas_station",
-        "local_parking", "directions_bus", "local_taxi", "cottage", "electric_bolt",
-        "water_drop", "checkroom", "devices", "weekend", "palette",
-        "child_care", "local_laundry_service", "healing", "business_center", "flight_takeoff",
-        "hotel", "beach_access", "menu_book", "school", "receipt", "sports_esports",
-        "music_note", "apps", "stroller", "star", "update",
-        "pie_chart", "directions_walk", "monetization_on", "directions_bike", "bike", "local_pizza",
-        "favorite", "person", "storefront", "laptop_mac", "subscriptions",
-        "spa", "build", "security", "volunteer_activism", "diamond",
-        "local_pharmacy", "lunch_dining", "delivery_dining", "work",
-        "handshake", "lightbulb", "local_atm", "eco"
+        "restaurant", "shopping_bag", "directions_car", "home", "payments", "medical_services",
+        "movie", "face", "shopping_cart", "flight", "family_restroom", "receipt_long",
+        "category", "savings", "trending_up", "card_giftcard", "account_balance_wallet", "account_balance",
+        "credit_card", "swap_horiz", "groups", "percent", "pets", "fitness_center",
+        "local_cafe", "wifi", "phone_android", "flatware", "fastfood", "local_gas_station",
+        "local_parking", "directions_bus", "local_taxi", "cottage", "electric_bolt", "water_drop",
+        "checkroom", "devices", "weekend", "palette", "child_care", "local_laundry_service",
+        "healing", "business_center", "flight_takeoff", "hotel", "beach_access", "menu_book",
+        "school", "receipt", "sports_esports", "music_note", "apps", "stroller",
+        "star", "update", "pie_chart", "directions_walk", "monetization_on", "directions_bike",
+        "bike", "local_pizza", "favorite", "person", "storefront", "laptop_mac",
+        "subscriptions", "spa", "build", "security", "volunteer_activism", "diamond",
+        "local_pharmacy", "lunch_dining", "delivery_dining", "work", "handshake", "lightbulb",
+        "local_atm", "eco", "bakery_dining", "icecream", "local_bar", "ramen_dining",
+        "cake", "directions_subway", "train", "local_shipping", "car_repair", "luggage",
+        "hiking", "camera_alt", "headphones", "tv", "theater_comedy", "sports_soccer",
+        "self_improvement", "content_cut", "cleaning_services", "chair", "yard", "watch",
+        "calculate", "currency_exchange", "real_estate_agent", "mosque", "local_hospital", "medication"
     )
 )
 
 private val ICON_CATALOG_80 = CATEGORY_ICON_CATALOG
 
-// Five stable, varied default icons across distinct categories
-private val STABLE_5_PREVIEW_ICONS = listOf("restaurant", "shopping_bag", "directions_car", "home", "payments")
+// Six varied default icons across core categories for the inline unified picker
+private val STABLE_6_PREVIEW_ICONS = listOf(
+    "restaurant", "shopping_bag", "directions_car", "home", "payments", "medical_services"
+)
 
 @Composable
 fun CategoriesScreen(
@@ -715,101 +747,161 @@ fun CategoriesScreen(
                             )
                         }
                     } else {
-                        LazyColumn(
-                            state = lazyListState,
+                        val draggedCategory = remember(dragDropState.isDragging, dragDropState.draggedItemId, localList) {
+                            if (dragDropState.isDragging) {
+                                localList.firstOrNull { it.id == dragDropState.draggedItemId }
+                            } else {
+                                null
+                            }
+                        }
+
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .testTag("categories_lazy_column"),
-                            contentPadding = PaddingValues(vertical = 4.dp)
-                        ) {
-                            itemsIndexed(localList, key = { _, cat -> cat.id }) { index, cat ->
-                                val isBuiltIn = cat.id in BUILT_IN_CATEGORY_IDS || !cat.id.startsWith("cat_")
-                                val isBeingDragged = dragDropState.isDragging && dragDropState.draggedItemId == cat.id
-
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .then(
-                                            if (!isBeingDragged) {
-                                                Modifier.animateItem()
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        .zIndex(if (isBeingDragged) 10f else 1f)
-                                ) {
-                                    // Display insertion drop target placeholder behind the floating dragged item
-                                    if (isBeingDragged) {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.10f),
-                                            border = BorderStroke(
-                                                width = 1.5.dp,
-                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                            ),
-                                            modifier = Modifier
-                                                .matchParentSize()
-                                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier.fillMaxSize()
-                                            ) {
-                                                Text(
-                                                    text = if (isBangla) "এখানে ড্রপ করুন" else "Drop category here",
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        fontSize = 12.sp
-                                                    )
-                                                )
-                                            }
+                                .reorderableContainerDrag(
+                                    state = dragDropState,
+                                    listSize = localList.size,
+                                    enabled = localList.size > 1,
+                                    onLongPressFeedback = {
+                                        if (hapticsEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         }
                                     }
+                                )
+                        ) {
+                            LazyColumn(
+                                state = lazyListState,
+                                userScrollEnabled = !dragDropState.isDragging,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("categories_lazy_column"),
+                                contentPadding = PaddingValues(vertical = 4.dp)
+                            ) {
+                                itemsIndexed(localList, key = { _, cat -> cat.id }) { index, cat ->
+                                    val isBuiltIn = cat.id in BUILT_IN_CATEGORY_IDS || !cat.id.startsWith("cat_")
+                                    val isBeingDragged = dragDropState.isDragging && dragDropState.draggedItemId == cat.id
+                                    val nextIsBeingDragged = dragDropState.isDragging &&
+                                        index + 1 <= localList.lastIndex &&
+                                        dragDropState.draggedItemId == localList[index + 1].id
 
-                                    // Visibly lift selected row using elevation, subtle shadow, and highlighted border
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (isDark) Color(0xFF1E2230) else Color.White,
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        shadowElevation = if (isBeingDragged) 8.dp else 0.dp,
-                                        border = if (isBeingDragged) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .graphicsLayer {
-                                                if (isBeingDragged) {
-                                                    translationY = dragDropState.translationY
-                                                    scaleX = 1.01f
-                                                    scaleY = 1.01f
+                                            .then(
+                                                if (!isBeingDragged) {
+                                                    Modifier.animateItem()
+                                                } else {
+                                                    Modifier
                                                 }
-                                            }
-                                            .padding(horizontal = 4.dp, vertical = if (isBeingDragged) 2.dp else 0.dp)
+                                            )
                                     ) {
-                                        CategoryListItemRow(
-                                            category = cat,
-                                            language = language,
-                                            isBuiltIn = isBuiltIn,
-                                            isDark = isDark,
-                                            index = index,
-                                            listSize = localList.size,
-                                            dragDropState = dragDropState,
-                                            isBeingDragged = isBeingDragged,
-                                            haptic = haptic,
-                                            onClick = {
-                                                if (!dragDropState.isDragging) {
-                                                    categoryToEdit = cat
-                                                    isEditOrAddMode = true
+                                        if (isBeingDragged) {
+                                            // Exact-height insertion drop target placeholder inside the list slot
+                                            val dropText = if (isBangla) "এখানে ড্রপ করুন" else "Drop category here"
+                                            Box(modifier = Modifier.fillMaxWidth()) {
+                                                // Invisible row preserves exact slot height across all font scales
+                                                Box(modifier = Modifier.graphicsLayer { alpha = 0f }) {
+                                                    CategoryListItemRow(
+                                                        category = cat,
+                                                        language = language,
+                                                        isBuiltIn = isBuiltIn,
+                                                        isDark = isDark,
+                                                        index = index,
+                                                        isDraggingAny = true,
+                                                        isBeingDragged = true,
+                                                        onClick = {}
+                                                    )
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.10f),
+                                                    border = BorderStroke(
+                                                        width = 1.5.dp,
+                                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                                    ),
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        .testTag("category_drop_target_indicator")
+                                                ) {
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    ) {
+                                                        Text(
+                                                            text = dropText,
+                                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                                fontFamily = bilingualFontFamily(dropText, OutfitFontFamily),
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                fontSize = 12.sp
+                                                            )
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        )
+                                        } else {
+                                            CategoryListItemRow(
+                                                category = cat,
+                                                language = language,
+                                                isBuiltIn = isBuiltIn,
+                                                isDark = isDark,
+                                                index = index,
+                                                isDraggingAny = dragDropState.isDragging,
+                                                isBeingDragged = false,
+                                                onClick = {
+                                                    if (!dragDropState.isDragging) {
+                                                        categoryToEdit = cat
+                                                        isEditOrAddMode = true
+                                                    }
+                                                }
+                                            )
+                                        }
+
+                                        if (!isBeingDragged && !nextIsBeingDragged && index < localList.lastIndex) {
+                                            HorizontalDivider(
+                                                color = if (isDark) Color(0x15FFFFFF) else Color(0x0C000000),
+                                                thickness = 1.dp,
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
                                     }
                                 }
+                            }
 
-                                if (!isBeingDragged && index < localList.lastIndex) {
-                                    HorizontalDivider(
-                                        color = if (isDark) Color(0x15FFFFFF) else Color(0x0C000000),
-                                        thickness = 1.dp,
-                                        modifier = Modifier.padding(horizontal = 16.dp)
+                            // Dedicated elevated floating card overlay — never clipped or disposed during auto-scroll
+                            if (draggedCategory != null) {
+                                val draggedIsBuiltIn = draggedCategory.id in BUILT_IN_CATEGORY_IDS ||
+                                    !draggedCategory.id.startsWith("cat_")
+                                val draggedIdx = dragDropState.currentIndex.coerceIn(0, localList.lastIndex)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isDark) Color(0xFF252A3D) else Color.White,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    shadowElevation = 10.dp,
+                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .offset {
+                                            IntOffset(0, dragDropState.floatingOverlayTopPx.roundToInt())
+                                        }
+                                        .graphicsLayer {
+                                            scaleX = 1.015f
+                                            scaleY = 1.015f
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .zIndex(20f)
+                                        .testTag("dragged_category_floating_overlay")
+                                ) {
+                                    CategoryListItemRow(
+                                        category = draggedCategory,
+                                        language = language,
+                                        isBuiltIn = draggedIsBuiltIn,
+                                        isDark = isDark,
+                                        index = draggedIdx,
+                                        isDraggingAny = true,
+                                        isBeingDragged = true,
+                                        onClick = {}
                                     )
                                 }
                             }
@@ -889,10 +981,8 @@ private fun CategoryListItemRow(
     isBuiltIn: Boolean,
     isDark: Boolean,
     index: Int,
-    listSize: Int,
-    dragDropState: DragDropListState,
+    isDraggingAny: Boolean,
     isBeingDragged: Boolean,
-    haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -907,7 +997,7 @@ private fun CategoryListItemRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = !dragDropState.isDragging, onClick = onClick)
+            .clickable(enabled = !isDraggingAny, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -927,6 +1017,7 @@ private fun CategoryListItemRow(
             Text(
                 text = displayName,
                 style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = bilingualFontFamily(displayName, OutfitFontFamily),
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -938,6 +1029,7 @@ private fun CategoryListItemRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = bilingualFontFamily(subtitle, OutfitFontFamily),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -946,25 +1038,13 @@ private fun CategoryListItemRow(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        // Right-aligned Six-Dot Drag Handle (⠿)
-        val hapticsEnabled = com.example.ui.util.LocalHapticsEnabled.current
+        // Right-aligned Six-Dot Drag Handle (⠿) — visual cue; container handles uninterrupted long-press drag
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = if (isBeingDragged) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent,
             modifier = Modifier
                 .size(48.dp)
                 .testTag("drag_handle_$index")
-                .reorderableDragHandle(
-                    key = category.id,
-                    index = index,
-                    listSize = listSize,
-                    state = dragDropState,
-                    onLongPressFeedback = {
-                        if (hapticsEnabled) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        }
-                    }
-                )
         ) {
             Box(contentAlignment = Alignment.Center) {
                 SixDotDragHandle(
@@ -1070,23 +1150,23 @@ fun AddEditCategoryPanel(
         else -> if (isBangla) "খরচের ক্যাটাগরি" else "Expense Category"
     }
 
-    // Stable 5-color preview: always contains selectedColor + deterministic 4 varied colors
+    // Stable 6-color circular preview: always contains selectedColor with zero duplicates
     val previewColors = remember(selectedColor) {
-        val normSelected = selectedColor.uppercase()
-        val stableNorm = STABLE_5_PREVIEW_COLORS.map { it.uppercase() }
+        val normSelected = selectedColor.trim().uppercase()
+        val stableNorm = STABLE_6_PREVIEW_COLORS.map { it.uppercase() }
         if (stableNorm.contains(normSelected)) {
-            STABLE_5_PREVIEW_COLORS
+            STABLE_6_PREVIEW_COLORS
         } else {
-            STABLE_5_PREVIEW_COLORS.take(4) + selectedColor
+            deduplicateHexColors(STABLE_6_PREVIEW_COLORS.take(5) + normSelected)
         }
     }
 
-    // Stable 5-icon preview: always contains selectedIcon + deterministic 4 varied icons
+    // Stable 6-icon circular preview: always contains selectedIcon with zero duplicates
     val previewIcons = remember(selectedIcon) {
-        if (STABLE_5_PREVIEW_ICONS.any { isSameCategoryIcon(selectedIcon, it) }) {
-            STABLE_5_PREVIEW_ICONS
+        if (STABLE_6_PREVIEW_ICONS.any { isSameCategoryIcon(selectedIcon, it) }) {
+            STABLE_6_PREVIEW_ICONS
         } else {
-            STABLE_5_PREVIEW_ICONS.take(4) + selectedIcon
+            deduplicateIconKeys(STABLE_6_PREVIEW_ICONS.take(5) + selectedIcon)
         }
     }
 
@@ -1221,19 +1301,24 @@ fun AddEditCategoryPanel(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Compact colored box on the left
+                    // Compact circular icon preview on the left
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(parsedColor.copy(alpha = 0.18f)),
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(parsedColor.copy(alpha = 0.22f), parsedColor.copy(alpha = 0.10f))
+                                )
+                            )
+                            .border(1.5.dp, parsedColor.copy(alpha = 0.45f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = getIconForName(selectedIcon),
                             contentDescription = null,
                             tint = parsedColor,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
 
@@ -1507,7 +1592,12 @@ fun AddEditCategoryPanel(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Color Selector Header with "Show all" action
+            // Unified Icon & Accent Color Header with single "Show all" action
+            val iconColorTitle = AppStrings.t("pick_icon_color_title", language)
+            val showAllLabel = if (isBangla) "সব দেখুন" else "Show all"
+            val accentLabel = AppStrings.t("accent_color_label", language)
+            val chooseIconLabel = AppStrings.t("choose_icon_label", language)
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1516,149 +1606,162 @@ fun AddEditCategoryPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isBangla) "রং নির্বাচন করুন" else "Select color",
+                    text = iconColorTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = bilingualFontFamily(iconColorTitle, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                 )
                 Text(
-                    text = if (isBangla) "সব দেখুন" else "Show all",
+                    text = showAllLabel,
                     style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = bilingualFontFamily(showAllLabel, OutfitFontFamily),
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 13.sp
                     ),
                     modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { showIconColorBottomSheet = true }
-                        .padding(vertical = 4.dp, horizontal = 4.dp)
-                        .testTag("show_all_colors_btn")
+                        .padding(vertical = 4.dp, horizontal = 6.dp)
+                        .testTag("show_all_icon_color_btn")
                 )
             }
 
-            // Compact horizontal color preview row (exactly 5 colors)
+            // Unified Icon & Accent Color Inline Card (circular color swatches + circular icon options)
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = if (isDark) Color(0xFF1E2230) else Color.White,
                 shadowElevation = 1.dp,
                 border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0x15000000)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    previewColors.forEach { hex ->
-                        val isSelected = selectedColor.equals(hex, ignoreCase = true)
-                        val col = runCatching {
-                            Color(android.graphics.Color.parseColor(hex))
-                        }.getOrElse { MaterialTheme.colorScheme.primary }
-
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .clickable { selectedColor = hex },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .border(2.5.dp, col, CircleShape)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(if (isSelected) 28.dp else 34.dp)
-                                    .clip(CircleShape)
-                                    .background(col)
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Icon Selector Header with "Show all" action
-            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp, start = 4.dp, end = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .testTag("unified_icon_color_card")
             ) {
-                Text(
-                    text = if (isBangla) "আইকন নির্বাচন করুন" else "Select icon",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                )
-                Text(
-                    text = if (isBangla) "সব দেখুন" else "Show all",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 13.sp
-                    ),
-                    modifier = Modifier
-                        .clickable { showIconColorBottomSheet = true }
-                        .padding(vertical = 4.dp, horizontal = 4.dp)
-                        .testTag("show_all_icons_btn")
-                )
-            }
-
-            // Compact horizontal icon preview row (exactly 5 icons)
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = if (isDark) Color(0xFF1E2230) else Color.White,
-                shadowElevation = 1.dp,
-                border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0x15000000)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    previewIcons.forEach { iconKey ->
-                        val isSelected = isSameCategoryIcon(selectedIcon, iconKey)
+                    Text(
+                        text = accentLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = bilingualFontFamily(accentLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
 
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)
-                            } else {
-                                if (isDark) Color(0xFF222638) else Color(0xFFF8FAFC)
-                            },
-                            border = if (isSelected) {
-                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                            } else {
-                                BorderStroke(1.dp, if (isDark) Color(0x15FFFFFF) else Color(0x0C000000))
-                            },
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clickable { selectedIcon = iconKey }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        previewColors.forEach { hex ->
+                            val isSelected = selectedColor.equals(hex, ignoreCase = true)
+                            val col = parseCategoryHexColor(hex, fallback = MaterialTheme.colorScheme.primary)
+                            val checkTint = if (col.luminance() > 0.65f) Color(0xFF0F172A) else Color.White
+
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable { selectedColor = hex }
+                                    .testTag("inline_color_swatch_$hex"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .border(2.5.dp, col, CircleShape)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (isSelected) 30.dp else 34.dp)
+                                        .clip(CircleShape)
+                                        .background(col)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = checkTint,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        color = if (isDark) Color(0x18FFFFFF) else Color(0x0E000000),
+                        thickness = 1.dp
+                    )
+
+                    Text(
+                        text = chooseIconLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = bilingualFontFamily(chooseIconLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        previewIcons.forEach { iconKey ->
+                            val isSelected = isSameCategoryIcon(selectedIcon, iconKey)
+
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) {
+                                            parsedColor.copy(alpha = if (isDark) 0.24f else 0.14f)
+                                        } else {
+                                            if (isDark) Color(0xFF252A3D) else Color(0xFFF4F6FA)
+                                        }
+                                    )
+                                    .border(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) {
+                                            parsedColor
+                                        } else {
+                                            if (isDark) Color(0x1CFFFFFF) else Color(0x10000000)
+                                        },
+                                        shape = CircleShape
+                                    )
+                                    .clickable { selectedIcon = iconKey }
+                                    .testTag("inline_icon_option_$iconKey"),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
                                     imageVector = getIconForName(iconKey),
                                     contentDescription = iconKey,
                                     tint = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
+                                        parsedColor
                                     } else {
                                         if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
                                     },
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
@@ -2040,6 +2143,11 @@ fun CategoryIconColorPickerSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Live Preview Header
+            val sheetTitle = AppStrings.t("pick_icon_color_title", language)
+            val accentColorLabel = AppStrings.t("accent_color_label", language)
+            val chooseIconLabel = AppStrings.t("choose_icon_label", language)
+            val doneLabel = AppStrings.t("done_label", language)
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2047,18 +2155,19 @@ fun CategoryIconColorPickerSheet(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(46.dp)
+                            .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
-                                    listOf(accentColor.copy(alpha = 0.22f), accentColor.copy(alpha = 0.10f))
+                                    listOf(accentColor.copy(alpha = 0.24f), accentColor.copy(alpha = 0.10f))
                                 )
                             )
-                            .border(1.5.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                            .border(1.5.dp, accentColor.copy(alpha = 0.50f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -2068,17 +2177,21 @@ fun CategoryIconColorPickerSheet(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = AppStrings.t("pick_icon_color_title", language),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            text = sheetTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = bilingualFontFamily(sheetTitle, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold
+                            ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         if (categoryTitlePreview.isNotBlank()) {
                             Text(
                                 text = categoryTitlePreview,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(categoryTitlePreview, OutfitFontFamily)
+                                ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -2098,16 +2211,18 @@ fun CategoryIconColorPickerSheet(
                 }
             }
 
-            // Top Box: Accent Color Palette with circular swatches and selected indicator
+            // Top Box: Deduplicated Circular Accent Color Palette
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = AppStrings.t("accent_color_label", language),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    text = accentColorLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(accentColorLabel, OutfitFontFamily),
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = cardBg,
                     border = BorderStroke(1.dp, borderCol)
                 ) {
@@ -2115,39 +2230,58 @@ fun CategoryIconColorPickerSheet(
                         columns = GridCells.Fixed(6),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 152.dp)
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .heightIn(max = 176.dp)
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(CATEGORY_COLOR_PALETTE) { hex ->
+                        items(CATEGORY_COLOR_PALETTE, key = { it }) { hex ->
                             val swatch = parseCategoryHexColor(hex)
                             val isSelected = selectedColorHex.equals(hex, ignoreCase = true)
+                            val checkTint = if (swatch.luminance() > 0.65f) Color(0xFF0F172A) else Color.White
+
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(swatch)
-                                    .border(
-                                        width = if (isSelected) 3.dp else 1.dp,
-                                        color = if (isSelected) {
-                                            if (isDark) Color.White else Color(0xFF0F172A)
-                                        } else {
-                                            Color.White.copy(alpha = 0.25f)
-                                        },
-                                        shape = CircleShape
-                                    )
-                                    .clickable { onSelectColorHex(hex) }
-                                    .testTag("color_swatch_$hex"),
+                                    .fillMaxWidth()
+                                    .height(44.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onSelectColorHex(hex) }
+                                        .testTag("color_swatch_$hex"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .border(2.5.dp, swatch, CircleShape)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (isSelected) 30.dp else 36.dp)
+                                            .clip(CircleShape)
+                                            .background(swatch)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (isDark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.08f),
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = checkTint,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2155,16 +2289,18 @@ fun CategoryIconColorPickerSheet(
                 }
             }
 
-            // Bottom Box: Deduplicated Icon Grid with clear selected state
+            // Bottom Box: Deduplicated Circular Icon Grid with live accent color highlight
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = AppStrings.t("choose_icon_label", language),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    text = chooseIconLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(chooseIconLabel, OutfitFontFamily),
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = cardBg,
                     border = BorderStroke(1.dp, borderCol)
                 ) {
@@ -2172,37 +2308,44 @@ fun CategoryIconColorPickerSheet(
                         columns = GridCells.Fixed(6),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp)
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .heightIn(max = 276.dp)
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(CATEGORY_ICON_CATALOG) { iconKey ->
+                        items(CATEGORY_ICON_CATALOG, key = { it }) { iconKey ->
                             val isSelected = isSameCategoryIcon(selectedIcon, iconKey)
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (isSelected) accentColor.copy(alpha = 0.22f)
-                                        else if (isDark) Color.White.copy(alpha = 0.04f)
-                                        else Color.White
-                                    )
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) accentColor else borderCol,
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
-                                    .clickable { onSelectIcon(iconKey) }
-                                    .testTag("category_icon_option_$iconKey"),
+                                    .fillMaxWidth()
+                                    .height(46.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = getIconForName(iconKey),
-                                    contentDescription = iconKey,
-                                    tint = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(21.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isSelected) accentColor.copy(alpha = if (isDark) 0.26f else 0.16f)
+                                            else if (isDark) Color.White.copy(alpha = 0.05f)
+                                            else Color.White
+                                        )
+                                        .border(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = if (isSelected) accentColor else borderCol,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { onSelectIcon(iconKey) }
+                                        .testTag("category_icon_option_$iconKey"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = getIconForName(iconKey),
+                                        contentDescription = iconKey,
+                                        tint = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -2214,16 +2357,18 @@ fun CategoryIconColorPickerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(LocalPrimaryCtaGradient.current)
                     .clickable { onDismiss() }
                     .testTag("icon_picker_done_button"),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = AppStrings.t("done_label", language),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
+                    text = doneLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(doneLabel, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = Color.White
                 )
             }

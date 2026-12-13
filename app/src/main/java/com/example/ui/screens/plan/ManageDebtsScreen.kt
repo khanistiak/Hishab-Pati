@@ -949,9 +949,9 @@ fun CompactDebtCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 42.dp tinted squircle icon container (12.dp radius)
+                // 42.dp tinted circular icon container
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
                     color = accentTint.copy(alpha = 0.13f),
                     modifier = Modifier.size(42.dp)
                 ) {

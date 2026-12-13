@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.Calendar
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -41,8 +42,19 @@ import com.example.data.local.entity.SavingsGoalContribution
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.INTERNAL_NATURE_NONE_TAG
+import com.example.data.local.entity.SpendingNature
+import com.example.data.local.entity.extractExplicitTransferNeutral
 import com.example.data.local.entity.extractInternalDebtId
+import com.example.data.local.entity.extractSpendingNature
+import com.example.data.local.entity.withUpdatedSpendingNatureTag
+import com.example.data.local.entity.savingsKind
+import com.example.data.local.entity.savingsNextDueDateMillis
+import com.example.data.local.entity.savingsPaidInstallments
+import com.example.data.local.entity.savingsTotalInstallments
 import com.example.data.local.entity.stripInternalDebtTags
+import com.example.data.local.entity.withUpdatedNoteFields
+import com.example.data.local.entity.SavingsAccountKind
 import com.example.data.model.AccountSortOption
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
@@ -159,7 +171,10 @@ enum class SubScreen {
     SAVINGS_ITEM_DETAIL,
     ADD_EDIT_SAVINGS,
     UPCOMING_BILLS,
-    WIDGET_SETTINGS
+    WIDGET_SETTINGS,
+    APP_LOCK,
+    EMI_CALCULATOR,
+    RULE_503020_PLANNER
 }
 
 data class FilteredReportArgs(
@@ -273,6 +288,7 @@ data class TransactionDraftState(
     val editingTransactionId: String? = null,
     val selectedType: TransactionType = TransactionType.EXPENSE,
     val expression: String = "",
+    val transferFeeExpression: String = "",
     val isCalculatorVisible: Boolean = false,
     val title: String = "",
     val selectedCategoryName: String = "Food & Dining",
@@ -289,7 +305,11 @@ data class TransactionDraftState(
     val voiceOrReceiptNotice: String? = null,
     val isReceiptNotice: Boolean = false,
     val excludeFromBudgets: Boolean = false,
-    val assignedBudgetIds: Set<String> = emptySet()
+    val assignedBudgetIds: Set<String> = emptySet(),
+    val spendingNature: SpendingNature? = null,
+    val userManuallyChangedSpendingNature: Boolean = false,
+    val transferNature: SpendingNature? = null,
+    val userManuallyChangedTransferNature: Boolean = false
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -628,8 +648,90 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateExtendedSettings { it.copy(startOfWeek = calendarDay) }
     }
 
+    fun setBillingCycle(useCustom: Boolean, startDay: Int) {
+        val clampedDay = startDay.coerceIn(1, 31)
+        updateExtendedSettings {
+            it.copy(
+                useCustomBillingCycle = useCustom,
+                billingCycleStartDay = clampedDay
+            )
+        }
+    }
+
     fun setUseScreenLock(enabled: Boolean) {
         toggleAppLock(enabled)
+    }
+
+    fun setAppLockAutoLockOption(option: com.example.data.local.AppLockAutoLockOption) {
+        updateExtendedSettings { it.copy(appLockAutoLockOption = option.storageKey) }
+    }
+
+    fun saveAppLockPin(pin: String, enableLock: Boolean = false): Boolean {
+        val saved = UserSettingsPreferences.saveAppLockPin(getApplication(), pin)
+        if (saved) {
+            updateExtendedSettings { current ->
+                current.copy(
+                    hasAppLockPin = true,
+                    useScreenLock = if (enableLock) true else current.useScreenLock
+                )
+            }
+            if (enableLock) {
+                toggleAppLock(true)
+            }
+        }
+        return saved
+    }
+
+    fun clearAppLockPin(disableLockIfNoDeviceLock: Boolean = false) {
+        UserSettingsPreferences.clearAppLockPin(getApplication())
+        updateExtendedSettings { current ->
+            current.copy(
+                hasAppLockPin = false,
+                useScreenLock = if (disableLockIfNoDeviceLock) false else current.useScreenLock
+            )
+        }
+        if (disableLockIfNoDeviceLock) {
+            toggleAppLock(false)
+        }
+    }
+
+    fun verifyAppLockPin(pin: String): Boolean {
+        return UserSettingsPreferences.verifyAppLockPin(getApplication(), pin)
+    }
+
+    fun getSecurityQuestionIds(): List<String> {
+        return UserSettingsPreferences.getSecurityQuestionIds(getApplication())
+    }
+
+    fun saveSecurityQuestions(questionAnswerPairs: List<Pair<String, String>>): Boolean {
+        val saved = UserSettingsPreferences.saveSecurityQuestions(getApplication(), questionAnswerPairs)
+        if (saved) {
+            updateExtendedSettings { current ->
+                current.copy(hasSecurityQuestions = true)
+            }
+        }
+        return saved
+    }
+
+    fun verifySecurityAnswers(answersByQuestionId: Map<String, String>): Boolean {
+        return UserSettingsPreferences.verifySecurityAnswers(getApplication(), answersByQuestionId)
+    }
+
+    fun resetPinWithSecurityQuestions(
+        answersByQuestionId: Map<String, String>,
+        newPin: String
+    ): Boolean {
+        if (!UserSettingsPreferences.verifySecurityAnswers(getApplication(), answersByQuestionId)) {
+            return false
+        }
+        return saveAppLockPin(newPin, enableLock = false)
+    }
+
+    fun clearSecurityQuestions() {
+        UserSettingsPreferences.clearSecurityQuestions(getApplication())
+        updateExtendedSettings { current ->
+            current.copy(hasSecurityQuestions = false)
+        }
     }
 
     fun setHapticFeedbackEnabled(enabled: Boolean) {
@@ -1997,6 +2099,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         openSubScreen(SubScreen.CALENDAR)
     }
 
+    fun openEmiCalculator() {
+        openSubScreen(SubScreen.EMI_CALCULATOR)
+    }
+
+    fun openRule503020Planner() {
+        openSubScreen(SubScreen.RULE_503020_PLANNER)
+    }
+
+    fun reassignRuleCategoryNature(
+        categoryKey: String,
+        year: Int,
+        monthZeroBased: Int,
+        newNature: SpendingNature?
+    ) {
+        if (categoryKey.isBlank() || categoryKey == "__savings_transfer__") return
+        viewModelScope.launch {
+            val cycleStartDay = extendedSettings.value.effectiveBillingCycleStartDay
+            val matching = when (categoryKey) {
+                "__transfer_needs__" -> transactions.value.filter { tx ->
+                    tx.type == TransactionType.TRANSFER &&
+                        extractSpendingNature(tx.notes) == SpendingNature.NEEDS &&
+                        com.example.data.backup.FinancialIntegrityValidator.isInBillingCycle(
+                            timestamp = tx.timestamp,
+                            anchorYear = year,
+                            anchorMonthZeroBased = monthZeroBased,
+                            billingCycleStartDay = cycleStartDay
+                        ) &&
+                        extractSpendingNature(tx.notes) != newNature
+                }
+                "__transfer_wants__" -> transactions.value.filter { tx ->
+                    tx.type == TransactionType.TRANSFER &&
+                        extractSpendingNature(tx.notes) == SpendingNature.WANTS &&
+                        com.example.data.backup.FinancialIntegrityValidator.isInBillingCycle(
+                            timestamp = tx.timestamp,
+                            anchorYear = year,
+                            anchorMonthZeroBased = monthZeroBased,
+                            billingCycleStartDay = cycleStartDay
+                        ) &&
+                        extractSpendingNature(tx.notes) != newNature
+                }
+                else -> transactions.value.filter { tx ->
+                    tx.type == TransactionType.EXPENSE &&
+                        tx.category.trim().lowercase(Locale.US) == categoryKey &&
+                        com.example.data.backup.FinancialIntegrityValidator.isInBillingCycle(
+                            timestamp = tx.timestamp,
+                            anchorYear = year,
+                            anchorMonthZeroBased = monthZeroBased,
+                            billingCycleStartDay = cycleStartDay
+                        ) &&
+                        extractSpendingNature(tx.notes) != newNature
+                }
+            }
+            matching.forEach { tx ->
+                val updated = tx.copy(
+                    notes = withUpdatedSpendingNatureTag(tx.notes, newNature),
+                    updatedAt = System.currentTimeMillis()
+                )
+                repository.updateTransaction(tx, updated)
+            }
+        }
+    }
+
     fun openAddDebtTransaction(debt: DebtEntity, type: String = "REPAYMENT") {
         selectedDebtForTransaction.value = debt
         debtTransactionType.value = type
@@ -2058,9 +2222,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleThemeModeQuick() {
         val current = settings.value?.themeMode ?: ThemeMode.AUTO
         val next = when (current) {
+            ThemeMode.AUTO -> ThemeMode.LIGHT
             ThemeMode.LIGHT -> ThemeMode.DARK
-            ThemeMode.DARK -> ThemeMode.LIGHT
-            ThemeMode.AUTO -> ThemeMode.DARK
+            ThemeMode.DARK -> ThemeMode.AUTO
         }
         setThemeMode(next)
     }
@@ -2326,7 +2490,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         debtId: String? = null,
         excludeFromBudgets: Boolean = false,
         assignedBudgetIds: Set<String> = emptySet(),
-        isRecurring: Boolean? = null
+        isRecurring: Boolean? = null,
+        spendingNature: SpendingNature? = null,
+        explicitInternalTransfer: Boolean = false
     ) {
         viewModelScope.launch {
             val existing = if (id != null) {
@@ -2368,14 +2534,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     existing?.id?.startsWith("tx_debt_") == true ||
                     isSynthesizedInitialDebtTx
                 )
-            val persistedNotes = if (shouldPreserveInternalDebtTag) {
-                buildString {
-                    if (cleanUserNotes.isNotBlank()) append(cleanUserNotes).append(" ")
-                    append("[Debt:$resolvedDebtId]")
-                }.trim()
-            } else {
-                cleanUserNotes
+            val resolvedNatureTag = when (type) {
+                TransactionType.EXPENSE -> {
+                    (spendingNature ?: extractSpendingNature(notes) ?: extractSpendingNature(existing?.notes))?.tagValue
+                }
+                TransactionType.TRANSFER -> when {
+                    spendingNature != null -> spendingNature.tagValue
+                    explicitInternalTransfer -> INTERNAL_NATURE_NONE_TAG
+                    else -> {
+                        extractSpendingNature(notes)?.tagValue
+                            ?: if (extractExplicitTransferNeutral(notes) || extractExplicitTransferNeutral(existing?.notes)) {
+                                INTERNAL_NATURE_NONE_TAG
+                            } else {
+                                extractSpendingNature(existing?.notes)?.tagValue
+                            }
+                    }
+                }
+                else -> null
             }
+            val persistedNotes = buildString {
+                if (cleanUserNotes.isNotBlank()) append(cleanUserNotes)
+                if (shouldPreserveInternalDebtTag) {
+                    if (isNotEmpty()) append(" ")
+                    append("[Debt:$resolvedDebtId]")
+                }
+                if (!resolvedNatureTag.isNullOrBlank()) {
+                    if (isNotEmpty()) append(" ")
+                    append("[nature:$resolvedNatureTag]")
+                }
+            }.trim()
 
             val tx = TransactionEntity(
                 id = resolvedId,
@@ -2438,6 +2625,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (existing?.id?.startsWith("tx_sinst_") == true) {
                 syncSavingsInstrumentAfterTransactionDeleted(existing)
             }
+            if (existing?.id?.startsWith("tx_dpsacc_") == true) {
+                syncDpsAccountAfterTransactionDeleted(existing)
+            }
             com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
@@ -2462,6 +2652,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (existing.id.startsWith("tx_sinst_")) {
                         syncSavingsInstrumentAfterTransactionDeleted(existing)
+                    }
+                    if (existing.id.startsWith("tx_dpsacc_")) {
+                        syncDpsAccountAfterTransactionDeleted(existing)
                     }
                     deletedCount++
                 }
@@ -2654,17 +2847,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun commitRecurringCommitment(item: com.example.ui.screens.plan.RecurringRadarItem) {
         val lang = settings.value?.language ?: AppLanguage.ENGLISH
-        val resolvedAccountId = item.accountId.takeIf { id ->
-            accounts.value.any { it.id == id }
-        } ?: accounts.value.firstOrNull { !it.isHidden }?.id
-            ?: accounts.value.firstOrNull()?.id
-            ?: return
-
         val now = System.currentTimeMillis()
         val noteWithTag = buildString {
             if (item.notes.isNotBlank()) append(item.notes.trim()).append(" ")
             if (!item.ruleId.isNullOrBlank()) append("[rec:${item.ruleId}]")
         }.trim()
+
+        if (item.linkedDpsInstrumentId.isNotBlank()) {
+            val existingInstrument = _savingsInstruments.value.firstOrNull { it.id == item.linkedDpsInstrumentId }
+            if (existingInstrument != null) {
+                val resolvedAccount = item.accountId.takeIf { id ->
+                    accounts.value.any { it.id == id }
+                }?.let { id -> accounts.value.firstOrNull { it.id == id } }
+                val paid = performDpsInstrumentPayment(
+                    instrumentId = existingInstrument.id,
+                    amount = item.amount,
+                    note = item.notes.trim(),
+                    account = resolvedAccount,
+                    paymentTimestamp = now,
+                    recurringRuleId = item.ruleId,
+                    customTitleOverride = item.title
+                )
+                if (paid) {
+                    userNotificationMessage.value = if (lang == AppLanguage.BANGLA) {
+                        "লগ করা হয়েছে: ${item.title}"
+                    } else {
+                        "Logged: ${item.title}"
+                    }
+                }
+                return
+            }
+        }
+
+        if (item.linkedDpsAccountId.isNotBlank()) {
+            val dpsAccount = accounts.value.firstOrNull { it.id == item.linkedDpsAccountId }
+            if (dpsAccount != null) {
+                val sourceAccountId = item.accountId
+                    .takeIf { it.isNotBlank() && it != dpsAccount.id && accounts.value.any { a -> a.id == it } }
+                val paid = performDpsAccountPayment(
+                    dpsAccountId = dpsAccount.id,
+                    sourceAccountId = sourceAccountId,
+                    amount = item.amount,
+                    note = item.notes.trim(),
+                    paymentTimestamp = now,
+                    recurringRuleId = item.ruleId,
+                    customTitleOverride = item.title
+                )
+                if (paid) {
+                    userNotificationMessage.value = if (lang == AppLanguage.BANGLA) {
+                        "লগ করা হয়েছে: ${item.title}"
+                    } else {
+                        "Logged: ${item.title}"
+                    }
+                }
+                return
+            }
+        }
+
+        val resolvedAccountId = item.accountId.takeIf { id ->
+            accounts.value.any { it.id == id }
+        } ?: accounts.value.firstOrNull { !it.isHidden }?.id
+            ?: accounts.value.firstOrNull()?.id
+            ?: return
 
         val tx = TransactionEntity(
             id = "tx_${UUID.randomUUID().toString().take(8)}",
@@ -3907,23 +4151,185 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         userNotificationMessage.value = AppStrings.t("savings_item_deleted_toast", lang)
     }
 
+    private val inFlightDpsPayments = mutableSetOf<String>()
+
+    private fun computeNextInstallmentDueDateMillis(
+        currentNextDueMillis: Long?,
+        linkedRuleDayOfMonth: Int?,
+        paymentTimestamp: Long
+    ): Long {
+        val cal = Calendar.getInstance()
+        val targetDay: Int
+        if (currentNextDueMillis != null && currentNextDueMillis > 0L) {
+            cal.timeInMillis = currentNextDueMillis
+            targetDay = linkedRuleDayOfMonth?.coerceIn(1, 31) ?: cal.get(Calendar.DAY_OF_MONTH)
+        } else {
+            cal.timeInMillis = paymentTimestamp
+            targetDay = linkedRuleDayOfMonth?.coerceIn(1, 31) ?: cal.get(Calendar.DAY_OF_MONTH)
+        }
+        cal.set(Calendar.DAY_OF_MONTH, 1)
+        cal.add(Calendar.MONTH, 1)
+        val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+        cal.set(Calendar.DAY_OF_MONTH, targetDay.coerceIn(1, maxDay))
+        cal.set(Calendar.HOUR_OF_DAY, 12)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    private fun stepBackInstallmentDueDateMillis(
+        currentNextDueMillis: Long?,
+        linkedRuleDayOfMonth: Int?
+    ): Long? {
+        if (currentNextDueMillis == null || currentNextDueMillis <= 0L) return null
+        val cal = Calendar.getInstance().apply { timeInMillis = currentNextDueMillis }
+        val targetDay = linkedRuleDayOfMonth?.coerceIn(1, 31) ?: cal.get(Calendar.DAY_OF_MONTH)
+        cal.set(Calendar.DAY_OF_MONTH, 1)
+        cal.add(Calendar.MONTH, -1)
+        val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+        cal.set(Calendar.DAY_OF_MONTH, targetDay.coerceIn(1, maxDay))
+        cal.set(Calendar.HOUR_OF_DAY, 12)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    private fun buildDpsInstallmentTitle(
+        baseName: String,
+        instrumentType: SavingsInstrumentType,
+        paidCount: Int,
+        totalCount: Int,
+        lang: AppLanguage
+    ): String {
+        val cleanBase = baseName.ifBlank { instrumentType.getDisplayName(lang) }
+        if (instrumentType != SavingsInstrumentType.DPS) {
+            val actionLabel = AppStrings.t("savings_deposit", lang)
+            return "$cleanBase • $actionLabel"
+        }
+        val numStr = CurrencyFormatter.formatNumber(paidCount.coerceAtLeast(1), lang)
+        val label = if (lang == AppLanguage.BANGLA) {
+            if (totalCount > 0) {
+                val totalStr = CurrencyFormatter.formatNumber(totalCount, lang)
+                "ডিপিএস কিস্তি ($numStr/$totalStr)"
+            } else {
+                "ডিপিএস কিস্তি #$numStr"
+            }
+        } else {
+            if (totalCount > 0) "DPS Installment ($paidCount/$totalCount)"
+            else "DPS Installment #$paidCount"
+        }
+        return "$cleanBase • $label"
+    }
+
+    private fun buildRecurringTaggedNote(userNote: String, recurringRuleId: String?): String {
+        val clean = userNote.trim()
+        val ruleTag = recurringRuleId?.trim()?.takeIf { it.isNotEmpty() }?.let { "[rec:$it]" }
+        return when {
+            clean.isNotEmpty() && ruleTag != null -> "$clean $ruleTag"
+            ruleTag != null -> ruleTag
+            else -> clean
+        }
+    }
+
     fun recordSavingsInstrumentDeposit(
         instrumentId: String,
         amount: Double,
         note: String = "",
-        account: AccountEntity? = null
+        account: AccountEntity? = null,
+        paymentTimestamp: Long = System.currentTimeMillis()
     ) {
         if (amount <= 0.0 || !amount.isFinite()) return
         viewModelScope.launch {
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            val paid = performDpsInstrumentPayment(
+                instrumentId = instrumentId,
+                amount = amount,
+                note = note,
+                account = account,
+                paymentTimestamp = paymentTimestamp,
+                recurringRuleId = null
+            )
+            if (paid) {
+                userNotificationMessage.value = AppStrings.t("savings_installment_recorded_toast", lang)
+            }
+        }
+    }
+
+    fun payDpsAccountInstallment(
+        dpsAccountId: String,
+        sourceAccountId: String?,
+        amount: Double,
+        note: String = "",
+        paymentTimestamp: Long = System.currentTimeMillis()
+    ) {
+        if (amount <= 0.0 || !amount.isFinite()) return
+        viewModelScope.launch {
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            val paid = performDpsAccountPayment(
+                dpsAccountId = dpsAccountId,
+                sourceAccountId = sourceAccountId,
+                amount = amount,
+                note = note,
+                paymentTimestamp = paymentTimestamp,
+                recurringRuleId = null
+            )
+            if (paid) {
+                userNotificationMessage.value = AppStrings.t("savings_installment_recorded_toast", lang)
+            }
+        }
+    }
+
+    private suspend fun performDpsInstrumentPayment(
+        instrumentId: String,
+        amount: Double,
+        note: String,
+        account: AccountEntity?,
+        paymentTimestamp: Long,
+        recurringRuleId: String?,
+        customTitleOverride: String? = null
+    ): Boolean {
+        if (amount <= 0.0 || !amount.isFinite()) return false
+        val lockKey = "inst_$instrumentId"
+        if (!inFlightDpsPayments.add(lockKey)) return false
+        try {
             val existing = _savingsInstruments.value.firstOrNull { it.id == instrumentId }
                 ?: selectedSavingsInstrument.value?.takeIf { it.id == instrumentId }
-                ?: return@launch
+                ?: return false
+
+            val linkedRule = recurringRuleId?.takeIf { it.isNotBlank() }?.let { rId ->
+                _recurringRules.value.firstOrNull { it.id == rId }
+            } ?: _recurringRules.value.firstOrNull { it.linkedDpsInstrumentId == instrumentId }
+
+            linkedRule?.let { cancelPendingRecurringLogsForRule(it.id) }
+
             val resolvedAccount = account?.let { acc ->
-                accounts.value.firstOrNull { it.id == acc.id } ?: acc
+                repository.getAccountById(acc.id) ?: accounts.value.firstOrNull { it.id == acc.id } ?: acc
             }
-            val now = System.currentTimeMillis()
+
+            val isDps = existing.instrumentType == SavingsInstrumentType.DPS
+            val totalInst = existing.effectiveTotalInstallments()
+            val currentPaid = existing.effectivePaidInstallments()
+            val newPaid = if (isDps) {
+                if (totalInst > 0) (currentPaid + 1).coerceAtMost(totalInst) else (currentPaid + 1)
+            } else {
+                existing.paidInstallments
+            }
+            val newNextDue = if (isDps) {
+                computeNextInstallmentDueDateMillis(
+                    currentNextDueMillis = existing.nextDueDateMillis,
+                    linkedRuleDayOfMonth = linkedRule?.dayOfMonth,
+                    paymentTimestamp = paymentTimestamp
+                )
+            } else {
+                existing.nextDueDateMillis
+            }
+
             val updatedItem = existing.copy(
-                depositedAmount = (existing.depositedAmount + amount).coerceAtLeast(0.0)
+                depositedAmount = (existing.depositedAmount + amount).coerceAtLeast(0.0),
+                paidInstallments = newPaid,
+                nextDueDateMillis = newNextDue
             )
             val updatedList = _savingsInstruments.value.map {
                 if (it.id == instrumentId) updatedItem else it
@@ -3934,12 +4340,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedSavingsInstrument.value = updatedItem
             }
 
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            val baseName = existing.title.ifBlank { existing.providerName.ifBlank { existing.instrumentType.name } }
+            val installmentTitle = customTitleOverride?.trim()?.takeIf { it.isNotEmpty() }
+                ?: buildDpsInstallmentTitle(baseName, existing.instrumentType, newPaid, totalInst, lang)
+            val entryDisplayNote = note.trim().ifBlank {
+                if (isDps) {
+                    if (lang == AppLanguage.BANGLA) {
+                        val n = CurrencyFormatter.formatNumber(newPaid, lang)
+                        "ডিপিএস কিস্তি #$n"
+                    } else {
+                        "DPS Installment #$newPaid"
+                    }
+                } else ""
+            }
+
             val entry = SavingsInstrumentEntry(
-                id = "sie_${now}_${UUID.randomUUID().toString().take(6)}",
+                id = "sie_${paymentTimestamp}_${UUID.randomUUID().toString().take(6)}",
                 instrumentId = instrumentId,
                 amount = amount,
-                timestamp = now,
-                note = note.trim(),
+                timestamp = paymentTimestamp,
+                note = entryDisplayNote,
                 walletId = resolvedAccount?.id ?: "",
                 walletName = resolvedAccount?.name ?: ""
             )
@@ -3947,29 +4368,154 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _savingsInstrumentEntries.value = updatedEntries
             UserSettingsPreferences.saveSavingsInstrumentEntries(getApplication(), updatedEntries)
 
-            val lang = settings.value?.language ?: AppLanguage.ENGLISH
             if (resolvedAccount != null) {
-                val actionLabel = AppStrings.t("savings_deposit", lang)
-                val baseName = existing.title.ifBlank { existing.providerName.ifBlank { existing.instrumentType.name } }
+                val txNotes = buildRecurringTaggedNote(note.trim(), linkedRule?.id)
                 val tx = TransactionEntity(
                     id = "tx_sinst_${entry.id}",
-                    type = TransactionType.EXPENSE,
+                    type = TransactionType.TRANSFER,
                     amount = amount,
-                    title = "$baseName • $actionLabel",
-                    category = "Savings",
-                    subcategory = "${existing.instrumentType.name} Deposit",
+                    title = installmentTitle,
+                    category = "Savings Transfer",
+                    subcategory = if (isDps) "DPS Installment" else "${existing.instrumentType.name} Deposit",
                     accountId = resolvedAccount.id,
-                    timestamp = now,
-                    notes = note.trim(),
+                    toAccountId = null,
+                    payeeOrPayer = baseName,
+                    timestamp = paymentTimestamp,
+                    notes = txNotes,
+                    isRecurring = linkedRule != null,
                     excludeFromBudgets = true,
-                    createdAt = now,
-                    updatedAt = now
+                    createdAt = paymentTimestamp,
+                    updatedAt = paymentTimestamp
                 )
                 repository.insertTransaction(tx)
                 com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
             }
-            userNotificationMessage.value = AppStrings.t("savings_installment_recorded_toast", lang)
+            return true
+        } finally {
+            inFlightDpsPayments.remove(lockKey)
         }
+    }
+
+    private suspend fun performDpsAccountPayment(
+        dpsAccountId: String,
+        sourceAccountId: String?,
+        amount: Double,
+        note: String,
+        paymentTimestamp: Long,
+        recurringRuleId: String?,
+        customTitleOverride: String? = null
+    ): Boolean {
+        if (amount <= 0.0 || !amount.isFinite()) return false
+        val lockKey = "acc_$dpsAccountId"
+        if (!inFlightDpsPayments.add(lockKey)) return false
+        try {
+            val freshDpsAccount = repository.getAccountById(dpsAccountId)
+                ?: accounts.value.firstOrNull { it.id == dpsAccountId }
+                ?: return false
+
+            val linkedRule = recurringRuleId?.takeIf { it.isNotBlank() }?.let { rId ->
+                _recurringRules.value.firstOrNull { it.id == rId }
+            } ?: _recurringRules.value.firstOrNull { it.linkedDpsAccountId == freshDpsAccount.id }
+
+            linkedRule?.let { cancelPendingRecurringLogsForRule(it.id) }
+
+            val sourceAccount = sourceAccountId
+                ?.takeIf { it.isNotBlank() && it != freshDpsAccount.id }
+                ?.let { id -> repository.getAccountById(id) ?: accounts.value.firstOrNull { it.id == id } }
+
+            val totalInst = freshDpsAccount.savingsTotalInstallments()
+            val currentPaid = freshDpsAccount.savingsPaidInstallments()
+            val newPaid = if (totalInst > 0) (currentPaid + 1).coerceAtMost(totalInst) else (currentPaid + 1)
+            val newNextDue = computeNextInstallmentDueDateMillis(
+                currentNextDueMillis = freshDpsAccount.savingsNextDueDateMillis(),
+                linkedRuleDayOfMonth = linkedRule?.dayOfMonth,
+                paymentTimestamp = paymentTimestamp
+            )
+
+            // Update installment progress metadata BEFORE inserting the transfer transaction
+            // so WalletRepository.insertTransaction atomically applies the balance changes without double-counting.
+            val updatedDpsMetaAccount = freshDpsAccount.withUpdatedNoteFields(
+                mapOf(
+                    "PaidInstallments" to newPaid.toString(),
+                    "NextDueDateMillis" to newNextDue.toString()
+                )
+            )
+            repository.updateAccount(updatedDpsMetaAccount)
+
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            val baseName = freshDpsAccount.name.ifBlank { freshDpsAccount.institution.ifBlank { "DPS" } }
+            val installmentTitle = customTitleOverride?.trim()?.takeIf { it.isNotEmpty() }
+                ?: buildDpsInstallmentTitle(baseName, SavingsInstrumentType.DPS, newPaid, totalInst, lang)
+            val txNotes = buildRecurringTaggedNote(note.trim(), linkedRule?.id)
+            val txId = "tx_dpsacc_${freshDpsAccount.id}_${paymentTimestamp}_${UUID.randomUUID().toString().take(6)}"
+
+            val tx = if (sourceAccount != null) {
+                TransactionEntity(
+                    id = txId,
+                    type = TransactionType.TRANSFER,
+                    amount = amount,
+                    title = installmentTitle,
+                    category = "Savings Transfer",
+                    subcategory = "DPS Installment",
+                    accountId = sourceAccount.id,
+                    toAccountId = freshDpsAccount.id,
+                    payeeOrPayer = baseName,
+                    timestamp = paymentTimestamp,
+                    notes = txNotes,
+                    isRecurring = linkedRule != null,
+                    excludeFromBudgets = true,
+                    createdAt = paymentTimestamp,
+                    updatedAt = paymentTimestamp
+                )
+            } else {
+                TransactionEntity(
+                    id = txId,
+                    type = TransactionType.INCOME,
+                    amount = amount,
+                    title = installmentTitle,
+                    category = "Savings Transfer",
+                    subcategory = "DPS Installment",
+                    accountId = freshDpsAccount.id,
+                    toAccountId = null,
+                    payeeOrPayer = baseName,
+                    timestamp = paymentTimestamp,
+                    notes = txNotes,
+                    isRecurring = linkedRule != null,
+                    excludeFromBudgets = true,
+                    createdAt = paymentTimestamp,
+                    updatedAt = paymentTimestamp
+                )
+            }
+
+            repository.insertTransaction(tx)
+            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+            return true
+        } finally {
+            inFlightDpsPayments.remove(lockKey)
+        }
+    }
+
+    private suspend fun syncDpsAccountAfterTransactionDeleted(deletedTx: TransactionEntity) {
+        if (!deletedTx.id.startsWith("tx_dpsacc_")) return
+        val targetDpsAccountId = when {
+            !deletedTx.toAccountId.isNullOrBlank() -> deletedTx.toAccountId
+            else -> deletedTx.accountId
+        }
+        val freshDps = repository.getAccountById(targetDpsAccountId) ?: return
+        if (freshDps.savingsKind() != SavingsAccountKind.DPS) return
+
+        val linkedRule = _recurringRules.value.firstOrNull { it.linkedDpsAccountId == freshDps.id }
+        val currentPaid = freshDps.savingsPaidInstallments()
+        val revertedPaid = (currentPaid - 1).coerceAtLeast(0)
+        val revertedNextDue = stepBackInstallmentDueDateMillis(
+            currentNextDueMillis = freshDps.savingsNextDueDateMillis(),
+            linkedRuleDayOfMonth = linkedRule?.dayOfMonth
+        )
+        val updates = mutableMapOf("PaidInstallments" to revertedPaid.toString())
+        if (revertedNextDue != null) {
+            updates["NextDueDateMillis"] = revertedNextDue.toString()
+        }
+        repository.updateAccount(freshDps.withUpdatedNoteFields(updates))
     }
 
     private fun syncSavingsInstrumentAfterTransactionDeleted(deletedTx: TransactionEntity) {
@@ -3983,8 +4529,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         UserSettingsPreferences.saveSavingsInstrumentEntries(getApplication(), remainingEntries)
 
         val item = _savingsInstruments.value.firstOrNull { it.id == entry.instrumentId } ?: return
+        val isDps = item.instrumentType == SavingsInstrumentType.DPS
+        val linkedRule = if (isDps) {
+            _recurringRules.value.firstOrNull { it.linkedDpsInstrumentId == item.id }
+        } else null
+        val revertedPaid = if (isDps) {
+            (item.effectivePaidInstallments() - 1).coerceAtLeast(0)
+        } else {
+            item.paidInstallments
+        }
+        val revertedNextDue = if (isDps) {
+            stepBackInstallmentDueDateMillis(item.nextDueDateMillis, linkedRule?.dayOfMonth)
+        } else {
+            item.nextDueDateMillis
+        }
         val updatedItem = item.copy(
-            depositedAmount = (item.depositedAmount - entry.amount).coerceAtLeast(0.0)
+            depositedAmount = (item.depositedAmount - entry.amount).coerceAtLeast(0.0),
+            paidInstallments = revertedPaid,
+            nextDueDateMillis = revertedNextDue
         )
         val updatedList = _savingsInstruments.value.map {
             if (it.id == item.id) updatedItem else it

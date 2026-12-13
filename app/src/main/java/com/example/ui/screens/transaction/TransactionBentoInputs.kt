@@ -69,8 +69,290 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.unit.sp
+
+/**
+ * Screen-size-adaptive layout metrics for the single-page Add / Edit Transaction screen.
+ * Scales card heights, wallet card dimensions, icon sizes, typography accents, and vertical
+ * rhythm smoothly based on available container dimensions and active transaction mode so
+ * Expense, Income, and Transfer all feel equally well-proportioned with no awkward bottom gaps.
+ */
+internal data class AddTransactionAdaptiveMetrics(
+    val horizontalPadding: Dp,
+    val topSpacer: Dp,
+    val segmentedTabsHeight: Dp,
+    val segmentedTabsIconSize: Dp,
+    val sectionGap: Dp,
+    val compactGap: Dp,
+    val labelBottomGap: Dp,
+    val sectionLabelFontSize: TextUnit,
+    val dateCardMinHeight: Dp,
+    val amountCardMinHeight: Dp,
+    val amountVerticalPadding: Dp,
+    val amountCurrencyFontSize: TextUnit,
+    val amountValueFontSize: TextUnit,
+    val amountLongValueFontSize: TextUnit,
+    val calcButtonSize: Dp,
+    val calcIconSize: Dp,
+    val transferFeeCardMinHeight: Dp,
+    val transferFeeVerticalPadding: Dp,
+    val transferFeeCalcButtonSize: Dp,
+    val textFieldMinHeight: Dp,
+    val categoryCardMinHeight: Dp,
+    val categoryIconSize: Dp,
+    val fieldBadgeSize: Dp,
+    val fieldIconSize: Dp,
+    val fieldVerticalPadding: Dp,
+    val chevronSize: Dp,
+    val natureChipMinHeight: Dp,
+    val natureChipVerticalPadding: Dp,
+    val spendingNatureChipHorizontalPadding: Dp,
+    val spendingNatureIconSize: Dp,
+    val spendingNatureFontSize: TextUnit,
+    val transferNatureChipHorizontalPadding: Dp,
+    val transferNatureIconSize: Dp,
+    val transferNatureFontSize: TextUnit,
+    val natureHeaderGap: Dp,
+    val budgetCardMinHeight: Dp,
+    val budgetIconBadgeSize: Dp,
+    val budgetIconSize: Dp,
+    val budgetVerticalPadding: Dp,
+    val walletHeaderGap: Dp,
+    val walletCardWidth: Dp,
+    val walletCardMinHeight: Dp,
+    val walletIconSize: Dp,
+    val walletCheckBadgeSize: Dp,
+    val walletCardHorizontalPadding: Dp,
+    val walletCardVerticalPadding: Dp,
+    val walletNameFontSize: TextUnit,
+    val walletBalanceFontSize: TextUnit,
+    val bottomBreathingSpacer: Dp,
+    val saveButtonHeight: Dp,
+    val saveButtonVerticalPadding: Dp
+)
+
+private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction
+
+@Composable
+internal fun rememberAddTransactionAdaptiveMetrics(
+    availableBodyHeight: Dp,
+    availableWidth: Dp,
+    selectedType: TransactionType
+): AddTransactionAdaptiveMetrics {
+    val contentWidth = availableWidth.coerceAtMost(600.dp)
+    val widthFactor = ((contentWidth - 340.dp) / (420.dp - 340.dp)).coerceIn(0f, 1f)
+
+    val isIncomeMode = selectedType == TransactionType.INCOME || selectedType == TransactionType.BORROW
+    val isTransferMode = selectedType == TransactionType.TRANSFER
+
+    val heightFraction = when {
+        isIncomeMode -> ((availableBodyHeight - 460.dp) / (700.dp - 460.dp)).coerceIn(0f, 1f)
+        isTransferMode -> ((availableBodyHeight - 525.dp) / (715.dp - 525.dp)).coerceIn(0f, 1f)
+        else -> ((availableBodyHeight - 505.dp) / (715.dp - 505.dp)).coerceIn(0f, 1f)
+    }
+
+    val animSpecDp = tween<Dp>(durationMillis = 220, easing = FastOutSlowInEasing)
+    val animSpecFloat = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+
+    val targetTopSpacer = when {
+        isIncomeMode -> lerpDp(4.dp, 14.dp, heightFraction)
+        isTransferMode -> lerpDp(2.dp, 7.dp, heightFraction)
+        else -> lerpDp(2.dp, 9.dp, heightFraction)
+    }
+    val targetSegmentedHeight = when {
+        isIncomeMode -> lerpDp(40.dp, 47.dp, heightFraction)
+        isTransferMode -> lerpDp(38.dp, 44.dp, heightFraction)
+        else -> lerpDp(39.dp, 45.dp, heightFraction)
+    }
+    val targetSectionGap = when {
+        isIncomeMode -> lerpDp(10.dp, 21.dp, heightFraction)
+        isTransferMode -> lerpDp(5.dp, 10.dp, heightFraction)
+        else -> lerpDp(6.dp, 13.dp, heightFraction)
+    }
+    val targetCompactGap = when {
+        isIncomeMode -> lerpDp(8.dp, 17.dp, heightFraction)
+        isTransferMode -> lerpDp(5.dp, 9.dp, heightFraction)
+        else -> lerpDp(5.dp, 11.dp, heightFraction)
+    }
+    val targetLabelBottomGap = when {
+        isIncomeMode -> lerpDp(3.dp, 6.dp, heightFraction)
+        isTransferMode -> lerpDp(2.dp, 4.dp, heightFraction)
+        else -> lerpDp(2.5.dp, 5.dp, heightFraction)
+    }
+    val targetDateMinHeight = when {
+        isIncomeMode -> lerpDp(46.dp, 58.dp, heightFraction)
+        isTransferMode -> lerpDp(42.dp, 51.dp, heightFraction)
+        else -> lerpDp(43.dp, 53.dp, heightFraction)
+    }
+    val targetAmountMinHeight = when {
+        isIncomeMode -> lerpDp(54.dp, 76.dp, heightFraction)
+        isTransferMode -> lerpDp(46.dp, 57.dp, heightFraction)
+        else -> lerpDp(48.dp, 65.dp, heightFraction)
+    }
+    val targetAmountVertPad = when {
+        isIncomeMode -> lerpDp(8.dp, 14.dp, heightFraction)
+        isTransferMode -> lerpDp(6.dp, 10.dp, heightFraction)
+        else -> lerpDp(7.dp, 12.dp, heightFraction)
+    }
+    val targetCalcButtonSize = when {
+        isIncomeMode -> lerpDp(36.dp, 44.dp, heightFraction)
+        isTransferMode -> lerpDp(32.dp, 38.dp, heightFraction)
+        else -> lerpDp(34.dp, 41.dp, heightFraction)
+    }
+    // Keep Transaction Name and Category boxes sleek and compact so they never feel oversized
+    val targetTextFieldMinHeight = when {
+        isIncomeMode -> lerpDp(43.dp, 49.dp, heightFraction)
+        isTransferMode -> lerpDp(40.dp, 46.dp, heightFraction)
+        else -> lerpDp(42.dp, 47.dp, heightFraction)
+    }
+    val targetCategoryMinHeight = when {
+        isIncomeMode -> lerpDp(45.dp, 51.dp, heightFraction)
+        else -> lerpDp(43.dp, 49.dp, heightFraction)
+    }
+    val targetCategoryIconSize = when {
+        isIncomeMode -> lerpDp(31.dp, 35.dp, heightFraction)
+        else -> lerpDp(29.dp, 33.dp, heightFraction)
+    }
+    val targetFieldBadgeSize = when {
+        isIncomeMode -> lerpDp(30.dp, 33.dp, heightFraction)
+        isTransferMode -> lerpDp(26.dp, 30.dp, heightFraction)
+        else -> lerpDp(28.dp, 31.dp, heightFraction)
+    }
+    val targetFieldVertPad = when {
+        isIncomeMode -> lerpDp(6.dp, 8.dp, heightFraction)
+        isTransferMode -> lerpDp(4.5.dp, 6.5.dp, heightFraction)
+        else -> lerpDp(5.dp, 7.dp, heightFraction)
+    }
+    val targetNatureMinHeight = when {
+        isTransferMode -> lerpDp(30.dp, 36.dp, heightFraction)
+        else -> lerpDp(31.dp, 37.dp, heightFraction)
+    }
+    val targetNatureVertPad = lerpDp(4.dp, 6.dp, heightFraction)
+    val targetNatureHeaderGap = lerpDp(3.dp, 5.dp, heightFraction)
+    val targetBudgetMinHeight = lerpDp(42.dp, 52.dp, heightFraction)
+    val targetBudgetIconBadgeSize = lerpDp(28.dp, 34.dp, heightFraction)
+    val targetBudgetVertPad = lerpDp(6.dp, 9.dp, heightFraction)
+    val targetWalletHeaderGap = when {
+        isIncomeMode -> lerpDp(5.dp, 9.dp, heightFraction)
+        isTransferMode -> lerpDp(2.dp, 5.dp, heightFraction)
+        else -> lerpDp(3.dp, 7.dp, heightFraction)
+    }
+    val targetWalletCardMinHeight = when {
+        isIncomeMode -> lerpDp(86.dp, 122.dp, heightFraction)
+        isTransferMode -> lerpDp(71.dp, 92.dp, heightFraction)
+        else -> lerpDp(76.dp, 110.dp, heightFraction)
+    }
+    val targetWalletIconSize = when {
+        isIncomeMode -> lerpDp(30.dp, 38.dp, heightFraction)
+        isTransferMode -> lerpDp(24.dp, 31.dp, heightFraction)
+        else -> lerpDp(28.dp, 35.dp, heightFraction)
+    }
+    val targetWalletVertPad = when {
+        isIncomeMode -> lerpDp(8.dp, 12.dp, heightFraction)
+        isTransferMode -> lerpDp(5.dp, 8.5.dp, heightFraction)
+        else -> lerpDp(6.5.dp, 10.5.dp, heightFraction)
+    }
+    val targetBottomBreathing = when {
+        isIncomeMode -> lerpDp(6.dp, 12.dp, heightFraction)
+        isTransferMode -> lerpDp(3.dp, 8.dp, heightFraction)
+        else -> lerpDp(4.dp, 9.dp, heightFraction)
+    }
+    val targetAmountFontFloat = when {
+        isIncomeMode -> lerpFloat(22f, 27f, heightFraction)
+        isTransferMode -> lerpFloat(20f, 24f, heightFraction)
+        else -> lerpFloat(21f, 25.5f, heightFraction)
+    }
+
+    val topSpacer by animateDpAsState(targetTopSpacer, animSpecDp, label = "adaptive_top_spacer")
+    val segmentedTabsHeight by animateDpAsState(targetSegmentedHeight, animSpecDp, label = "adaptive_tabs_height")
+    val sectionGap by animateDpAsState(targetSectionGap, animSpecDp, label = "adaptive_section_gap")
+    val compactGap by animateDpAsState(targetCompactGap, animSpecDp, label = "adaptive_compact_gap")
+    val labelBottomGap by animateDpAsState(targetLabelBottomGap, animSpecDp, label = "adaptive_label_gap")
+    val dateCardMinHeight by animateDpAsState(targetDateMinHeight, animSpecDp, label = "adaptive_date_height")
+    val amountCardMinHeight by animateDpAsState(targetAmountMinHeight, animSpecDp, label = "adaptive_amount_height")
+    val amountVerticalPadding by animateDpAsState(targetAmountVertPad, animSpecDp, label = "adaptive_amount_vpad")
+    val calcButtonSize by animateDpAsState(targetCalcButtonSize, animSpecDp, label = "adaptive_calc_btn")
+    val textFieldMinHeight by animateDpAsState(targetTextFieldMinHeight, animSpecDp, label = "adaptive_text_height")
+    val categoryCardMinHeight by animateDpAsState(targetCategoryMinHeight, animSpecDp, label = "adaptive_cat_height")
+    val categoryIconSize by animateDpAsState(targetCategoryIconSize, animSpecDp, label = "adaptive_cat_icon")
+    val fieldBadgeSize by animateDpAsState(targetFieldBadgeSize, animSpecDp, label = "adaptive_badge_size")
+    val fieldVerticalPadding by animateDpAsState(targetFieldVertPad, animSpecDp, label = "adaptive_field_vpad")
+    val natureChipMinHeight by animateDpAsState(targetNatureMinHeight, animSpecDp, label = "adaptive_nature_height")
+    val natureChipVerticalPadding by animateDpAsState(targetNatureVertPad, animSpecDp, label = "adaptive_nature_vpad")
+    val natureHeaderGap by animateDpAsState(targetNatureHeaderGap, animSpecDp, label = "adaptive_nature_hgap")
+    val budgetCardMinHeight by animateDpAsState(targetBudgetMinHeight, animSpecDp, label = "adaptive_budget_height")
+    val budgetIconBadgeSize by animateDpAsState(targetBudgetIconBadgeSize, animSpecDp, label = "adaptive_budget_badge")
+    val budgetVerticalPadding by animateDpAsState(targetBudgetVertPad, animSpecDp, label = "adaptive_budget_vpad")
+    val walletHeaderGap by animateDpAsState(targetWalletHeaderGap, animSpecDp, label = "adaptive_wallet_hgap")
+    val walletCardMinHeight by animateDpAsState(targetWalletCardMinHeight, animSpecDp, label = "adaptive_wallet_height")
+    val walletIconSize by animateDpAsState(targetWalletIconSize, animSpecDp, label = "adaptive_wallet_icon")
+    val walletCardVerticalPadding by animateDpAsState(targetWalletVertPad, animSpecDp, label = "adaptive_wallet_vpad")
+    val bottomBreathingSpacer by animateDpAsState(targetBottomBreathing, animSpecDp, label = "adaptive_bottom_spacer")
+    val amountFontFloat by animateFloatAsState(targetAmountFontFloat, animSpecFloat, label = "adaptive_amount_font")
+
+    val horizontalPadding = lerpDp(14.dp, 16.dp, widthFactor)
+    val availableRowWidth = contentWidth - horizontalPadding * 2
+    val walletCardWidth = ((availableRowWidth - 18.dp) / 2.28f).coerceIn(136.dp, 176.dp)
+
+    return AddTransactionAdaptiveMetrics(
+        horizontalPadding = horizontalPadding,
+        topSpacer = topSpacer,
+        segmentedTabsHeight = segmentedTabsHeight,
+        segmentedTabsIconSize = lerpDp(13.5.dp, 15.5.dp, heightFraction),
+        sectionGap = sectionGap,
+        compactGap = compactGap,
+        labelBottomGap = labelBottomGap,
+        sectionLabelFontSize = lerpFloat(13f, 14.5f, heightFraction).sp,
+        dateCardMinHeight = dateCardMinHeight,
+        amountCardMinHeight = amountCardMinHeight,
+        amountVerticalPadding = amountVerticalPadding,
+        amountCurrencyFontSize = amountFontFloat.sp,
+        amountValueFontSize = amountFontFloat.sp,
+        amountLongValueFontSize = (amountFontFloat - 4f).coerceAtLeast(17f).sp,
+        calcButtonSize = calcButtonSize,
+        calcIconSize = (calcButtonSize * 0.52f).coerceIn(17.dp, 23.dp),
+        transferFeeCardMinHeight = lerpDp(40.dp, 47.dp, heightFraction),
+        transferFeeVerticalPadding = lerpDp(5.dp, 7.5.dp, heightFraction),
+        transferFeeCalcButtonSize = lerpDp(29.dp, 35.dp, heightFraction),
+        textFieldMinHeight = textFieldMinHeight,
+        categoryCardMinHeight = categoryCardMinHeight,
+        categoryIconSize = categoryIconSize,
+        fieldBadgeSize = fieldBadgeSize,
+        fieldIconSize = (fieldBadgeSize * 0.52f).coerceIn(14.dp, 18.dp),
+        fieldVerticalPadding = fieldVerticalPadding,
+        chevronSize = lerpDp(24.dp, 28.dp, heightFraction),
+        natureChipMinHeight = natureChipMinHeight,
+        natureChipVerticalPadding = natureChipVerticalPadding,
+        spendingNatureChipHorizontalPadding = lerpDp(5.dp, 8.dp, widthFactor),
+        spendingNatureIconSize = lerpDp(13.dp, 14.5.dp, heightFraction),
+        spendingNatureFontSize = lerpFloat(11f, 12f, widthFactor).sp,
+        transferNatureChipHorizontalPadding = lerpDp(3.5.dp, 6.dp, widthFactor),
+        transferNatureIconSize = lerpDp(12.dp, 13.5.dp, heightFraction),
+        transferNatureFontSize = lerpFloat(10f, 11f, widthFactor).sp,
+        natureHeaderGap = natureHeaderGap,
+        budgetCardMinHeight = budgetCardMinHeight,
+        budgetIconBadgeSize = budgetIconBadgeSize,
+        budgetIconSize = (budgetIconBadgeSize * 0.52f).coerceIn(15.dp, 18.dp),
+        budgetVerticalPadding = budgetVerticalPadding,
+        walletHeaderGap = walletHeaderGap,
+        walletCardWidth = walletCardWidth,
+        walletCardMinHeight = walletCardMinHeight,
+        walletIconSize = walletIconSize,
+        walletCheckBadgeSize = lerpDp(17.dp, 21.dp, heightFraction),
+        walletCardHorizontalPadding = lerpDp(10.dp, 13.dp, widthFactor),
+        walletCardVerticalPadding = walletCardVerticalPadding,
+        walletNameFontSize = lerpFloat(12.5f, 13.5f, heightFraction).sp,
+        walletBalanceFontSize = lerpFloat(11.5f, 12.5f, heightFraction).sp,
+        bottomBreathingSpacer = bottomBreathingSpacer,
+        saveButtonHeight = lerpDp(46.dp, 51.dp, heightFraction),
+        saveButtonVerticalPadding = lerpDp(6.dp, 10.dp, heightFraction)
+    )
+}
 
 /**
  * Tactile, elevated Bento text input container used for Transaction Name and Note (optional)
@@ -95,7 +377,11 @@ internal fun BentoTransactionTextField(
     singleLine: Boolean = true,
     maxLines: Int = if (singleLine) 1 else 4,
     contentDescription: String? = null,
-    onFocusGained: () -> Unit = {}
+    onFocusGained: () -> Unit = {},
+    minHeight: Dp = 50.dp,
+    badgeSize: Dp = 34.dp,
+    iconSize: Dp = 18.dp,
+    verticalPadding: Dp = 8.dp
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var isFocused by remember { mutableStateOf(false) }
@@ -105,16 +391,6 @@ internal fun BentoTransactionTextField(
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "bento_input_focus_progress"
     )
-    val borderWidth by animateDpAsState(
-        targetValue = if (isFocused) 1.5.dp else 1.dp,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        label = "bento_input_border_width"
-    )
-    val shadowElevation by animateDpAsState(
-        targetValue = if (isFocused) 6.dp else 4.dp,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        label = "bento_input_shadow"
-    )
     val animatedIconTint by animateColorAsState(
         targetValue = if (isFocused) activeAccentColor else iconTint,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
@@ -122,46 +398,18 @@ internal fun BentoTransactionTextField(
     )
 
     val fieldShape = RoundedCornerShape(18.dp)
-    val badgeShape = RoundedCornerShape(11.dp)
+    val badgeShape = CircleShape
 
-    val surfaceColor = if (isDark) {
+    val baseSurfaceColor = if (isDark) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         Color.White.copy(alpha = 0.94f)
     }
-
-    val outlineMuted = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-    val borderBrush = if (isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                lerp(Color.White.copy(alpha = 0.12f), activeAccentColor, focusProgress),
-                lerp(Color.White.copy(alpha = 0.05f), activeAccentColor.copy(alpha = 0.85f), focusProgress),
-                lerp(Color.White.copy(alpha = 0.02f), activeAccentColor.copy(alpha = 0.72f), focusProgress)
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                lerp(Color.White, activeAccentColor, focusProgress),
-                lerp(outlineMuted, activeAccentColor.copy(alpha = 0.88f), focusProgress)
-            )
-        )
-    }
-
-    val shadowSpotColor = if (isDark) {
-        lerp(Color.Black.copy(alpha = 0.45f), activeAccentColor.copy(alpha = 0.24f), focusProgress)
-    } else {
-        lerp(
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-            activeAccentColor.copy(alpha = 0.16f),
-            focusProgress
-        )
-    }
-    val shadowAmbientColor = if (isDark) {
-        Color.Black.copy(alpha = 0.38f)
-    } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
-    }
+    val surfaceColor = lerp(
+        baseSurfaceColor,
+        activeAccentColor,
+        (if (isDark) 0.11f else 0.055f) * focusProgress
+    )
 
     BasicTextField(
         value = value,
@@ -190,17 +438,10 @@ internal fun BentoTransactionTextField(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 58.dp)
-                    .shadow(
-                        elevation = shadowElevation,
-                        shape = fieldShape,
-                        ambientColor = shadowAmbientColor,
-                        spotColor = shadowSpotColor
-                    )
+                    .defaultMinSize(minHeight = minHeight)
                     .clip(fieldShape)
                     .background(surfaceColor, fieldShape)
-                    .border(width = borderWidth, brush = borderBrush, shape = fieldShape)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 12.dp, vertical = verticalPadding),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Row(
@@ -209,7 +450,7 @@ internal fun BentoTransactionTextField(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(badgeSize)
                             .clip(badgeShape)
                             .background(
                                 lerp(
@@ -217,15 +458,6 @@ internal fun BentoTransactionTextField(
                                     activeAccentColor.copy(alpha = if (isDark) 0.22f else 0.12f),
                                     focusProgress
                                 )
-                            )
-                            .border(
-                                width = 0.75.dp,
-                                color = lerp(
-                                    badgeBorderColor,
-                                    activeAccentColor.copy(alpha = if (isDark) 0.35f else 0.24f),
-                                    focusProgress
-                                ),
-                                shape = badgeShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -233,11 +465,11 @@ internal fun BentoTransactionTextField(
                             imageVector = leadingIcon,
                             contentDescription = contentDescription ?: placeholder,
                             tint = animatedIconTint,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(iconSize)
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
                     Box(
                         modifier = Modifier.weight(1f),
@@ -262,7 +494,7 @@ internal fun BentoTransactionTextField(
 }
 
 /**
- * Tactile, elevated Bento Date selector card with a soft sky-blue squircle calendar badge,
+ * Clean, minimal Bento Date selector card with a soft circular calendar badge,
  * stacked "Date" micro-label above bold formatted date text, and a trailing chevron pill.
  */
 @Composable
@@ -271,78 +503,58 @@ internal fun BentoTransactionDateField(
     formattedDate: String,
     onClick: () -> Unit,
     testTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    minHeight: Dp = 52.dp,
+    badgeSize: Dp = 34.dp,
+    iconSize: Dp = 17.dp,
+    verticalPadding: Dp = 9.dp,
+    chevronSize: Dp = 28.dp
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val fieldShape = RoundedCornerShape(18.dp)
-    val badgeShape = RoundedCornerShape(11.dp)
+    val badgeShape = CircleShape
 
     val skyBlue = Color(0xFF0EA5E9)
     val iconTint = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
     val badgeBg = skyBlue.copy(alpha = if (isDark) 0.20f else 0.12f)
-    val badgeBorder = skyBlue.copy(alpha = if (isDark) 0.30f else 0.20f)
 
     val surfaceColor = if (isDark) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         Color.White.copy(alpha = 0.94f)
     }
-    val borderBrush = if (isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.05f),
-                Color.White.copy(alpha = 0.02f)
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-            )
-        )
-    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 60.dp)
-            .shadow(
-                elevation = 4.dp,
-                shape = fieldShape,
-                ambientColor = if (isDark) Color.Black.copy(alpha = 0.38f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.07f),
-                spotColor = if (isDark) Color.Black.copy(alpha = 0.45f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-            )
+            .defaultMinSize(minHeight = minHeight)
             .clip(fieldShape)
             .background(surfaceColor, fieldShape)
-            .border(width = 1.dp, brush = borderBrush, shape = fieldShape)
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 13.dp, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(badgeSize)
                     .clip(badgeShape)
-                    .background(badgeBg)
-                    .border(width = 0.75.dp, color = badgeBorder, shape = badgeShape),
+                    .background(badgeBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.CalendarToday,
                     contentDescription = label,
                     tint = iconTint,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(iconSize)
                 )
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -352,12 +564,11 @@ internal fun BentoTransactionDateField(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = bilingualFontFamily(label, OutfitFontFamily),
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
                     )
                 )
-                Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = formattedDate,
                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -372,14 +583,14 @@ internal fun BentoTransactionDateField(
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.50f),
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(chevronSize)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(12.dp)
+                        modifier = Modifier.size((chevronSize * 0.40f).coerceIn(10.dp, 13.dp))
                     )
                 }
             }
@@ -389,14 +600,16 @@ internal fun BentoTransactionDateField(
 
 /**
  * Silky spring-animated segmented tab switcher (`↓ Expense` / `↑ Income` / `⇄ Transfer`)
- * powered by a single sliding elevated underlay capsule pill inside a frosted glass track.
+ * powered by a single sliding underlay capsule pill inside a soft minimal track.
  */
 @Composable
 internal fun TransactionTypeSegmentedTabs(
     selectedType: TransactionType,
     language: AppLanguage,
     onSelectType: (TransactionType) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    height: Dp = 44.dp,
+    iconSize: Dp = 15.dp
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
@@ -412,53 +625,25 @@ internal fun TransactionTypeSegmentedTabs(
     val transferAccent = semanticTransferColor(isDark)
     val mutedSlate = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
 
-    val activeAccentColor by animateColorAsState(
-        targetValue = when (selectedIndex) {
-            0 -> semanticExpenseButtonColor(isDark)
-            1 -> semanticIncomeButtonColor(isDark)
-            else -> transferAccent
-        },
-        animationSpec = tween(durationMillis = 220),
-        label = "tabActiveAccentColor"
-    )
-
     val trackBg = if (isDark) {
         MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
     } else {
         Color.White.copy(alpha = 0.55f)
     }
-    val trackBorder = Color.White.copy(alpha = if (isDark) 0.14f else 0.45f)
 
     val pillSurface = if (isDark) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         Color.White
     }
-    val pillRimBrush = if (isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.24f),
-                Color.White.copy(alpha = 0.08f),
-                Color.White.copy(alpha = 0.02f)
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.85f),
-                Color.White.copy(alpha = 0.40f)
-            )
-        )
-    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(height)
             .clip(CircleShape)
             .background(trackBg, CircleShape)
-            .border(width = 1.dp, color = trackBorder, shape = CircleShape)
-            .padding(4.dp)
+            .padding(3.dp)
             .testTag("tx_type_segmented_tabs")
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -472,21 +657,14 @@ internal fun TransactionTypeSegmentedTabs(
                 label = "tabIndicatorOffset"
             )
 
-            // Single elevated sliding underlay capsule pill
+            // Single clean sliding underlay capsule pill (no shadow or border clutter)
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(tabWidth)
                     .fillMaxHeight()
-                    .shadow(
-                        elevation = 4.dp,
-                        shape = CircleShape,
-                        ambientColor = activeAccentColor.copy(alpha = if (isDark) 0.22f else 0.14f),
-                        spotColor = activeAccentColor.copy(alpha = if (isDark) 0.30f else 0.22f)
-                    )
                     .clip(CircleShape)
                     .background(pillSurface, CircleShape)
-                    .border(width = 1.dp, brush = pillRimBrush, shape = CircleShape)
             )
 
             // Three foreground tab items with synchronized icon + label tint crossfade
@@ -502,6 +680,7 @@ internal fun TransactionTypeSegmentedTabs(
                     unselectedColor = mutedSlate,
                     onClick = { onSelectType(TransactionType.EXPENSE) },
                     testTag = "tx_type_tab_expense",
+                    iconSize = iconSize,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -513,6 +692,7 @@ internal fun TransactionTypeSegmentedTabs(
                     unselectedColor = mutedSlate,
                     onClick = { onSelectType(TransactionType.INCOME) },
                     testTag = "tx_type_tab_income",
+                    iconSize = iconSize,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -524,6 +704,7 @@ internal fun TransactionTypeSegmentedTabs(
                     unselectedColor = mutedSlate,
                     onClick = { onSelectType(TransactionType.TRANSFER) },
                     testTag = "tx_type_tab_transfer",
+                    iconSize = iconSize,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -540,6 +721,7 @@ private fun SegmentedTabItem(
     unselectedColor: Color,
     onClick: () -> Unit,
     testTag: String,
+    iconSize: Dp,
     modifier: Modifier = Modifier
 ) {
     val animatedTint by animateColorAsState(
@@ -565,7 +747,7 @@ private fun SegmentedTabItem(
             imageVector = icon,
             contentDescription = null,
             tint = animatedTint,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(iconSize)
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(

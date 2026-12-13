@@ -5,7 +5,7 @@
     android:height="240dp"
     android:viewportWidth="320"
     android:viewportHeight="240">
-    <!-- Full-bleed 66%-75% smoked dark frosted base gradient for dark-mode consistency -->
+    <!-- Refined dark smoked frosted glass-card base gradient for XML preview -->
     <path android:pathData="M0,0 L320,0 L320,240 L0,240 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -14,116 +14,118 @@
                 android:startX="160"
                 android:startY="0"
                 android:type="linear">
-                <item android:color="#BF182136" android:offset="0.0" />
-                <item android:color="#B8141C2F" android:offset="0.30" />
-                <item android:color="#B0111829" android:offset="0.65" />
-                <item android:color="#A80E1525" android:offset="1.0" />
+                <item android:color="#DC1C263B" android:offset="0.0" />
+                <item android:color="#CF141D30" android:offset="0.28" />
+                <item android:color="#C7101829" android:offset="0.68" />
+                <item android:color="#D4182236" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Top-seam soft mist highlight bleeding gently from hero border -->
-    <path android:pathData="M0,0 L320,0 L320,42 L0,42 Z">
+    <!-- Soft top frost sheen and gentle bottom bounce -->
+    <path android:pathData="M0,0 L320,0 L320,240 L0,240 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:endX="160"
-                android:endY="42"
+                android:endY="240"
                 android:startX="160"
                 android:startY="0"
                 android:type="linear">
-                <item android:color="#2EE2E8F0" android:offset="0.0" />
-                <item android:color="#10CBD5E1" android:offset="0.40" />
-                <item android:color="#0094A3B8" android:offset="1.0" />
+                <item android:color="#2BFFFFFF" android:offset="0.0" />
+                <item android:color="#0EFFFFFF" android:offset="0.14" />
+                <item android:color="#00FFFFFF" android:offset="0.30" />
+                <item android:color="#00FFFFFF" android:offset="0.84" />
+                <item android:color="#16FFFFFF" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Upper-left cool frosted dispersion bloom -->
-    <path android:pathData="M64,48 m-135,0 a135,135 0 1,0 270,0 a135,135 0 1,0 -270,0">
+    <!-- Upper-left smoked frost cloud -->
+    <path android:pathData="M58,28 m-152,0 a152,152 0 1,0 304,0 a152,152 0 1,0 -304,0">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="64"
-                android:centerY="48"
-                android:gradientRadius="135"
+                android:centerX="58"
+                android:centerY="28"
+                android:gradientRadius="152"
                 android:type="radial">
-                <item android:color="#18CBD5E1" android:offset="0.0" />
+                <item android:color="#20CBD5E1" android:offset="0.0" />
+                <item android:color="#0D64748B" android:offset="0.52" />
+                <item android:color="#0064748B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper-right cool satin cloud -->
+    <path android:pathData="M262,44 m-140,0 a140,140 0 1,0 280,0 a140,140 0 1,0 -280,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="262"
+                android:centerY="44"
+                android:gradientRadius="140"
+                android:type="radial">
+                <item android:color="#18E2E8F0" android:offset="0.0" />
                 <item android:color="#0A64748B" android:offset="0.52" />
                 <item android:color="#0064748B" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Center-right smoked slate frost bloom -->
-    <path android:pathData="M240,94 m-150,0 a150,150 0 1,0 300,0 a150,150 0 1,0 -300,0">
+    <!-- Soft center smoked frosted diffusion -->
+    <path android:pathData="M160,128 m-172,0 a172,172 0 1,0 344,0 a172,172 0 1,0 -344,0">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="240"
-                android:centerY="94"
-                android:gradientRadius="150"
+                android:centerX="160"
+                android:centerY="128"
+                android:gradientRadius="172"
                 android:type="radial">
-                <item android:color="#1694A3B8" android:offset="0.0" />
-                <item android:color="#08475569" android:offset="0.55" />
-                <item android:color="#00475569" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Center cool atmospheric haze -->
-    <path android:pathData="M162,122 m-155,0 a155,155 0 1,0 310,0 a155,155 0 1,0 -310,0">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:centerX="162"
-                android:centerY="122"
-                android:gradientRadius="155"
-                android:type="radial">
-                <item android:color="#1494A3B8" android:offset="0.0" />
+                <item android:color="#14CBD5E1" android:offset="0.0" />
                 <item android:color="#08334155" android:offset="0.55" />
                 <item android:color="#00334155" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Mid-left subtle indigo-mist refraction -->
-    <path android:pathData="M88,154 m-130,0 a130,130 0 1,0 260,0 a130,130 0 1,0 -260,0">
+    <!-- Subtle lower-left slate-mist frost dispersion -->
+    <path android:pathData="M76,202 m-134,0 a134,134 0 1,0 268,0 a134,134 0 1,0 -268,0">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="88"
-                android:centerY="154"
-                android:gradientRadius="130"
+                android:centerX="76"
+                android:centerY="202"
+                android:gradientRadius="134"
                 android:type="radial">
-                <item android:color="#14818CF8" android:offset="0.0" />
-                <item android:color="#07475569" android:offset="0.55" />
-                <item android:color="#00818CF8" android:offset="1.0" />
+                <item android:color="#1894A3B8" android:offset="0.0" />
+                <item android:color="#08475569" android:offset="0.52" />
+                <item android:color="#0094A3B8" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Bottom-right soft silver frosted bounce -->
-    <path android:pathData="M254,206 m-140,0 a140,140 0 1,0 280,0 a140,140 0 1,0 -280,0">
+    <!-- Bottom-right soft frosted bounce -->
+    <path android:pathData="M256,212 m-134,0 a134,134 0 1,0 268,0 a134,134 0 1,0 -268,0">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="254"
-                android:centerY="206"
-                android:gradientRadius="140"
+                android:centerX="256"
+                android:centerY="212"
+                android:gradientRadius="134"
                 android:type="radial">
-                <item android:color="#16E2E8F0" android:offset="0.0" />
-                <item android:color="#0864748B" android:offset="0.55" />
+                <item android:color="#18CBD5E1" android:offset="0.0" />
+                <item android:color="#0864748B" android:offset="0.52" />
                 <item android:color="#0064748B" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Soft diagonal diffused glass sheen -->
-    <path android:pathData="M0,78 L320,0 L320,136 L0,218 Z">
+    <!-- Delicate diagonal frosted sheen -->
+    <path android:pathData="M0,62 L300,0 L320,120 L0,196 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="220"
-                android:endY="185"
-                android:startX="95"
-                android:startY="20"
+                android:endX="240"
+                android:endY="186"
+                android:startX="72"
+                android:startY="12"
                 android:type="linear">
                 <item android:color="#00FFFFFF" android:offset="0.0" />
-                <item android:color="#0EFFFFFF" android:offset="0.5" />
+                <item android:color="#10E2E8F0" android:offset="0.5" />
                 <item android:color="#00FFFFFF" android:offset="1.0" />
             </gradient>
         </aapt:attr>

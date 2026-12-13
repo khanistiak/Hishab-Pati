@@ -842,8 +842,10 @@ fun ActivityScreen(
                                     val acc = accountsById[tx.accountId]
                                     val toAcc = tx.toAccountId?.let { accountsById[it] }
 
-                                    val accountLabel = if (isTransfer && toAcc != null) {
-                                        "${acc?.name ?: "Wallet"} → ${toAcc.name}"
+                                    val destinationLabel = toAcc?.name
+                                        ?: tx.payeeOrPayer.takeIf { isTransfer && it.isNotBlank() }
+                                    val accountLabel = if (isTransfer && destinationLabel != null) {
+                                        "${acc?.name ?: "Wallet"} → $destinationLabel"
                                     } else {
                                         acc?.name ?: "Wallet"
                                     }

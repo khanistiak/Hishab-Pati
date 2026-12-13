@@ -568,6 +568,10 @@ internal object FinanceWidgetRenderer {
         val rowId: Int,
         val badgeId: Int,
         val iconId: Int,
+        val dateColId: Int,
+        val dayId: Int,
+        val weekdayId: Int,
+        val verticalDividerId: Int,
         val titleId: Int,
         val subtitleId: Int,
         val amountId: Int,
@@ -587,6 +591,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_1,
             badgeId = R.id.widget_tx_badge_1,
             iconId = R.id.widget_tx_icon_1,
+            dateColId = R.id.widget_tx_date_col_1,
+            dayId = R.id.widget_tx_day_1,
+            weekdayId = R.id.widget_tx_weekday_1,
+            verticalDividerId = R.id.widget_tx_vdiv_1,
             titleId = R.id.widget_tx_title_1,
             subtitleId = R.id.widget_tx_subtitle_1,
             amountId = R.id.widget_tx_amount_1,
@@ -596,6 +604,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_2,
             badgeId = R.id.widget_tx_badge_2,
             iconId = R.id.widget_tx_icon_2,
+            dateColId = R.id.widget_tx_date_col_2,
+            dayId = R.id.widget_tx_day_2,
+            weekdayId = R.id.widget_tx_weekday_2,
+            verticalDividerId = R.id.widget_tx_vdiv_2,
             titleId = R.id.widget_tx_title_2,
             subtitleId = R.id.widget_tx_subtitle_2,
             amountId = R.id.widget_tx_amount_2,
@@ -605,6 +617,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_3,
             badgeId = R.id.widget_tx_badge_3,
             iconId = R.id.widget_tx_icon_3,
+            dateColId = R.id.widget_tx_date_col_3,
+            dayId = R.id.widget_tx_day_3,
+            weekdayId = R.id.widget_tx_weekday_3,
+            verticalDividerId = R.id.widget_tx_vdiv_3,
             titleId = R.id.widget_tx_title_3,
             subtitleId = R.id.widget_tx_subtitle_3,
             amountId = R.id.widget_tx_amount_3,
@@ -614,6 +630,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_4,
             badgeId = R.id.widget_tx_badge_4,
             iconId = R.id.widget_tx_icon_4,
+            dateColId = R.id.widget_tx_date_col_4,
+            dayId = R.id.widget_tx_day_4,
+            weekdayId = R.id.widget_tx_weekday_4,
+            verticalDividerId = R.id.widget_tx_vdiv_4,
             titleId = R.id.widget_tx_title_4,
             subtitleId = R.id.widget_tx_subtitle_4,
             amountId = R.id.widget_tx_amount_4,
@@ -623,6 +643,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_5,
             badgeId = R.id.widget_tx_badge_5,
             iconId = R.id.widget_tx_icon_5,
+            dateColId = R.id.widget_tx_date_col_5,
+            dayId = R.id.widget_tx_day_5,
+            weekdayId = R.id.widget_tx_weekday_5,
+            verticalDividerId = R.id.widget_tx_vdiv_5,
             titleId = R.id.widget_tx_title_5,
             subtitleId = R.id.widget_tx_subtitle_5,
             amountId = R.id.widget_tx_amount_5,
@@ -632,6 +656,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_6,
             badgeId = R.id.widget_tx_badge_6,
             iconId = R.id.widget_tx_icon_6,
+            dateColId = R.id.widget_tx_date_col_6,
+            dayId = R.id.widget_tx_day_6,
+            weekdayId = R.id.widget_tx_weekday_6,
+            verticalDividerId = R.id.widget_tx_vdiv_6,
             titleId = R.id.widget_tx_title_6,
             subtitleId = R.id.widget_tx_subtitle_6,
             amountId = R.id.widget_tx_amount_6,
@@ -641,6 +669,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_7,
             badgeId = R.id.widget_tx_badge_7,
             iconId = R.id.widget_tx_icon_7,
+            dateColId = R.id.widget_tx_date_col_7,
+            dayId = R.id.widget_tx_day_7,
+            weekdayId = R.id.widget_tx_weekday_7,
+            verticalDividerId = R.id.widget_tx_vdiv_7,
             titleId = R.id.widget_tx_title_7,
             subtitleId = R.id.widget_tx_subtitle_7,
             amountId = R.id.widget_tx_amount_7,
@@ -650,6 +682,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_8,
             badgeId = R.id.widget_tx_badge_8,
             iconId = R.id.widget_tx_icon_8,
+            dateColId = R.id.widget_tx_date_col_8,
+            dayId = R.id.widget_tx_day_8,
+            weekdayId = R.id.widget_tx_weekday_8,
+            verticalDividerId = R.id.widget_tx_vdiv_8,
             titleId = R.id.widget_tx_title_8,
             subtitleId = R.id.widget_tx_subtitle_8,
             amountId = R.id.widget_tx_amount_8,
@@ -659,6 +695,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_9,
             badgeId = R.id.widget_tx_badge_9,
             iconId = R.id.widget_tx_icon_9,
+            dateColId = R.id.widget_tx_date_col_9,
+            dayId = R.id.widget_tx_day_9,
+            weekdayId = R.id.widget_tx_weekday_9,
+            verticalDividerId = R.id.widget_tx_vdiv_9,
             titleId = R.id.widget_tx_title_9,
             subtitleId = R.id.widget_tx_subtitle_9,
             amountId = R.id.widget_tx_amount_9,
@@ -668,6 +708,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_10,
             badgeId = R.id.widget_tx_badge_10,
             iconId = R.id.widget_tx_icon_10,
+            dateColId = R.id.widget_tx_date_col_10,
+            dayId = R.id.widget_tx_day_10,
+            weekdayId = R.id.widget_tx_weekday_10,
+            verticalDividerId = R.id.widget_tx_vdiv_10,
             titleId = R.id.widget_tx_title_10,
             subtitleId = R.id.widget_tx_subtitle_10,
             amountId = R.id.widget_tx_amount_10,
@@ -677,6 +721,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_11,
             badgeId = R.id.widget_tx_badge_11,
             iconId = R.id.widget_tx_icon_11,
+            dateColId = R.id.widget_tx_date_col_11,
+            dayId = R.id.widget_tx_day_11,
+            weekdayId = R.id.widget_tx_weekday_11,
+            verticalDividerId = R.id.widget_tx_vdiv_11,
             titleId = R.id.widget_tx_title_11,
             subtitleId = R.id.widget_tx_subtitle_11,
             amountId = R.id.widget_tx_amount_11,
@@ -686,6 +734,10 @@ internal object FinanceWidgetRenderer {
             rowId = R.id.widget_tx_row_12,
             badgeId = R.id.widget_tx_badge_12,
             iconId = R.id.widget_tx_icon_12,
+            dateColId = R.id.widget_tx_date_col_12,
+            dayId = R.id.widget_tx_day_12,
+            weekdayId = R.id.widget_tx_weekday_12,
+            verticalDividerId = R.id.widget_tx_vdiv_12,
             titleId = R.id.widget_tx_title_12,
             subtitleId = R.id.widget_tx_subtitle_12,
             amountId = R.id.widget_tx_amount_12,
@@ -789,7 +841,7 @@ internal object FinanceWidgetRenderer {
         val expandedPillInnerWidthDp = if (useStackedPills) {
             (expandedPillRowWidthDp - expandedTypo.stackedPillPadHorizDp * 2f - 21f).coerceAtLeast(40f)
         } else {
-            ((expandedPillRowWidthDp - 8f) / 2f - (expandedTypo.sidePillPadHorizDp * 2f + 21f)).coerceAtLeast(32f)
+            ((expandedPillRowWidthDp - 1f) / 2f - (expandedTypo.sidePillPadHorizDp * 2f + 21f)).coerceAtLeast(32f)
         }
         val (expandedInSpec, expandedOutSpec) = computeCashflowSpecs(
             snapshot = snapshot,
@@ -1012,7 +1064,7 @@ internal object FinanceWidgetRenderer {
         val singlePillInnerWidthDp = if (useStackedPills) {
             (pillRowWidthDp - typo.stackedPillPadHorizDp * 2f - 21f).coerceAtLeast(40f)
         } else {
-            ((pillRowWidthDp - 8f) / 2f - (typo.sidePillPadHorizDp * 2f + 21f)).coerceAtLeast(32f)
+            ((pillRowWidthDp - 1f) / 2f - (typo.sidePillPadHorizDp * 2f + 21f)).coerceAtLeast(32f)
         }
         val (inSpec, outSpec) = if (isExpanded) {
             expandedInSpec to expandedOutSpec
@@ -1764,14 +1816,13 @@ internal object FinanceWidgetRenderer {
         val rawFontScale = config?.fontScale?.takeIf { it.isFinite() && it > 0f } ?: 1f
         val smallestScreenWidthDp = config?.smallestScreenWidthDp?.takeIf { it > 0 } ?: 360
 
-        // Clamp system fontScale so accessibility extremes never clip widget bounds
-        // while keeping small font settings readable.
-        val userFontFactor = rawFontScale.coerceIn(0.95f, 1.14f)
+        // Gently dampen system fontScale extremes so phone display/font scaling keeps widget
+        // typography refined and proportional to in-app text without clipping bounds.
+        val userFontFactor = (1f + (rawFontScale - 1f) * 0.45f).coerceIn(0.92f, 1.06f)
 
-        // Subtle DPI legibility compensation across mdpi..xxxhdpi screens
+        // Minimal DPI compensation since widget text sizes already use density-independent dp
         val dpiLegibilityFactor = when {
-            densityDpi >= 520 -> 1.06f
-            densityDpi >= 420 -> 1.03f
+            densityDpi >= 520 -> 1.02f
             densityDpi <= 240 -> 0.97f
             else -> 1.0f
         }
@@ -1794,9 +1845,9 @@ internal object FinanceWidgetRenderer {
         val w = widthDp.toFloat().coerceAtLeast(105f)
         val h = heightDp.toFloat().coerceAtLeast(105f)
 
-        val wRatio = (w / 156f).coerceIn(0.74f, 1.42f)
-        val hRatio = (h / 162f).coerceIn(0.70f, 1.38f)
-        val sizeFactor = (wRatio * 0.54f + hRatio * 0.46f).coerceIn(0.75f, 1.36f)
+        val wRatio = (w / 156f).coerceIn(0.76f, 1.32f)
+        val hRatio = (h / 162f).coerceIn(0.72f, 1.28f)
+        val sizeFactor = (wRatio * 0.54f + hRatio * 0.46f).coerceIn(0.78f, 1.26f)
 
         val padHorizDp = when {
             w < 132f -> 9
@@ -1824,32 +1875,32 @@ internal object FinanceWidgetRenderer {
             (((h - 110f) / 60f) * 2.8f + 4.0f).coerceIn(4.0f, 7.5f)
         }
 
-        val labelScale = (0.74f + 0.26f * sizeFactor) * device.dpiLegibilityFactor * device.userFontFactor
+        val labelScale = (0.80f + 0.20f * sizeFactor) * device.dpiLegibilityFactor * device.userFontFactor
 
-        val headerLabelPreferredDp = (11.5f * labelScale).coerceIn(10.0f, 14.5f)
-        val headerLabelMinDp = (8.8f * device.dpiLegibilityFactor).coerceIn(8.5f, 9.8f)
+        val headerLabelPreferredDp = (10.2f * labelScale).coerceIn(9.2f, 12.0f)
+        val headerLabelMinDp = (8.4f * device.dpiLegibilityFactor).coerceIn(8.0f, 9.2f)
 
-        val thisMonthBaseDp = (10.5f * labelScale).coerceIn(9.4f, 13.0f)
-        val pillLabelPreferredDp = (11.5f * labelScale).coerceIn(10.0f, 14.5f)
-        val pillLabelMinDp = (8.5f * device.dpiLegibilityFactor).coerceIn(8.2f, 9.5f)
-        val pillValueBaseDp = (13.0f * labelScale).coerceIn(11.0f, 16.0f)
-        val pillValueMinFullDp = (9.0f * device.dpiLegibilityFactor).coerceIn(8.8f, 10.0f)
+        val thisMonthBaseDp = (9.4f * labelScale).coerceIn(8.6f, 11.0f)
+        val pillLabelPreferredDp = (10.4f * labelScale).coerceIn(9.2f, 12.0f)
+        val pillLabelMinDp = (8.2f * device.dpiLegibilityFactor).coerceIn(7.8f, 9.0f)
+        val pillValueBaseDp = (11.5f * labelScale).coerceIn(10.0f, 13.6f)
+        val pillValueMinFullDp = (8.8f * device.dpiLegibilityFactor).coerceIn(8.4f, 9.6f)
 
         val isUltraShort = h < 126f
-        val thisMonthDp = if (isUltraShort) thisMonthBaseDp.coerceAtMost(9.8f) else thisMonthBaseDp
-        val pillValuePreferredDp = if (isUltraShort) pillValueBaseDp.coerceAtMost(11.8f) else pillValueBaseDp
+        val thisMonthDp = if (isUltraShort) thisMonthBaseDp.coerceAtMost(9.2f) else thisMonthBaseDp
+        val pillValuePreferredDp = if (isUltraShort) pillValueBaseDp.coerceAtMost(10.8f) else pillValueBaseDp
 
         // Ensure primary balance figure fits inside remaining vertical height without bottom clipping
         val innerHeightDp = (h - (padVertDp * 2f + 1.5f)).coerceAtLeast(78f)
         val topRowChromeDp = 23f + 4f
         val pillHeightDp = (pillPadVertDp * 2f) + maxOf(15f, pillValuePreferredDp * 1.28f)
-        val bottomSectionHeightDp = (thisMonthDp * 1.22f) + 5f + (pillHeightDp * 2f) + 5f
+        val bottomSectionHeightDp = (thisMonthDp * 1.22f) + 5f + (pillHeightDp * 2f) + 1f
         val maxBalanceBoxDp = (innerHeightDp - topRowChromeDp - bottomSectionHeightDp - 5f).coerceAtLeast(20f)
-        val maxSafeBalanceDp = (maxBalanceBoxDp / 1.24f).coerceIn(18.0f, 34.0f)
+        val maxSafeBalanceDp = (maxBalanceBoxDp / 1.24f).coerceIn(17.5f, 27.5f)
 
-        val rawBalancePreferredDp = (26.5f * sizeFactor * device.userFontFactor).coerceIn(18.5f, 34.0f)
-        val balancePreferredDp = minOf(rawBalancePreferredDp, maxSafeBalanceDp).coerceAtLeast(18.0f)
-        val balanceMinFullDp = (13.0f * (0.88f + 0.12f * wRatio)).coerceIn(11.5f, 15.0f)
+        val rawBalancePreferredDp = (22.5f * (0.82f + 0.18f * sizeFactor) * device.userFontFactor).coerceIn(17.5f, 27.5f)
+        val balancePreferredDp = minOf(rawBalancePreferredDp, maxSafeBalanceDp).coerceAtLeast(17.5f)
+        val balanceMinFullDp = (12.2f * (0.88f + 0.12f * wRatio)).coerceIn(11.0f, 14.0f)
 
         return CompactTypographySpec(
             padHorizDp = padHorizDp,
@@ -1878,14 +1929,14 @@ internal object FinanceWidgetRenderer {
         val w = widthDp.toFloat().coerceAtLeast(150f)
         val h = heightDp.toFloat().coerceAtLeast(110f)
 
-        val wRatio = (w / 280f).coerceIn(0.76f, 1.48f)
+        val wRatio = (w / 290f).coerceIn(0.76f, 1.36f)
         val hRatio = if (isExpanded) {
-            (h / 280f).coerceIn(0.90f, 1.38f)
+            (h / 300f).coerceIn(0.88f, 1.28f)
         } else {
-            (h / 150f).coerceIn(0.75f, 1.28f)
+            (h / 156f).coerceIn(0.76f, 1.22f)
         }
-        val heroScale = (wRatio * 0.60f + hRatio * 0.40f).coerceIn(0.80f, 1.38f)
-        val textScale = (0.72f + 0.28f * heroScale) * device.dpiLegibilityFactor * device.userFontFactor
+        val heroScale = (wRatio * 0.62f + hRatio * 0.38f).coerceIn(0.82f, 1.24f)
+        val textScale = (0.80f + 0.20f * heroScale) * device.dpiLegibilityFactor * device.userFontFactor
 
         val padStartDp = when {
             w < 185f -> 14
@@ -1933,36 +1984,36 @@ internal object FinanceWidgetRenderer {
         val sectionPadBottomDp = (8.5f + (heroScale - 1f) * 4.0f).coerceIn(8.0f, 11.5f)
         val baseRowPadVertDp = (6.0f + (hRatio - 1f) * 3.5f).coerceIn(5.5f, 8.0f)
 
-        val headerLabelPreferredDp = (12.0f * textScale).coerceIn(10.5f, 15.0f)
-        val headerLabelMinDp = (9.0f * device.dpiLegibilityFactor).coerceIn(8.8f, 10.0f)
-        val thisMonthDp = (11.0f * textScale).coerceIn(9.8f, 13.8f)
-        val pillLabelPreferredDp = (12.0f * textScale).coerceIn(10.5f, 15.0f)
-        val pillLabelMinDp = (8.8f * device.dpiLegibilityFactor).coerceIn(8.5f, 9.8f)
-        val pillValuePreferredDp = (13.5f * textScale).coerceIn(11.5f, 17.0f)
-        val pillValueMinFullDp = (9.5f * device.dpiLegibilityFactor).coerceIn(9.0f, 10.5f)
+        val headerLabelPreferredDp = (10.5f * textScale).coerceIn(9.5f, 12.2f)
+        val headerLabelMinDp = (8.5f * device.dpiLegibilityFactor).coerceIn(8.2f, 9.2f)
+        val thisMonthDp = (9.6f * textScale).coerceIn(8.8f, 11.2f)
+        val pillLabelPreferredDp = (10.8f * textScale).coerceIn(9.5f, 12.4f)
+        val pillLabelMinDp = (8.4f * device.dpiLegibilityFactor).coerceIn(8.0f, 9.2f)
+        val pillValuePreferredDp = (11.8f * textScale).coerceIn(10.2f, 13.8f)
+        val pillValueMinFullDp = (9.0f * device.dpiLegibilityFactor).coerceIn(8.6f, 9.8f)
 
-        val rawBalancePreferredDp = (31.5f * heroScale * device.userFontFactor).coerceIn(22.5f, 41.0f)
+        val rawBalancePreferredDp = (26.0f * (0.82f + 0.18f * heroScale) * device.userFontFactor).coerceIn(20.0f, 30.5f)
         val balancePreferredDp = if (!isExpanded && !useStackedPills) {
             val innerH = (h - padVertDp * 2f).coerceAtLeast(86f)
             val topChrome = 28f + 4f
             val bottomChrome = (9f + thisMonthDp * 1.20f) +
                 (6f + sidePillPadVertDp * 2f + maxOf(16f, pillValuePreferredDp * 1.28f))
-            val maxSafeBalanceDp = ((innerH - topChrome - bottomChrome - 4f) / 1.24f).coerceIn(20.0f, 38.0f)
+            val maxSafeBalanceDp = ((innerH - topChrome - bottomChrome - 4f) / 1.24f).coerceIn(19.0f, 30.5f)
             minOf(rawBalancePreferredDp, maxSafeBalanceDp)
         } else {
             rawBalancePreferredDp
         }
-        val balanceMinFullDp = (14.0f * (0.88f + 0.12f * wRatio)).coerceIn(12.5f, 16.5f)
+        val balanceMinFullDp = (13.0f * (0.88f + 0.12f * wRatio)).coerceIn(11.5f, 15.0f)
 
-        val listFactor = (wRatio * 0.65f + hRatio * 0.35f).coerceIn(0.84f, 1.40f)
-        val listScale = (0.72f + 0.28f * listFactor) * device.dpiLegibilityFactor * device.userFontFactor
-        val sectionTitleDp = (14.0f * listScale).coerceIn(12.5f, 16.8f)
-        val seeAllDp = (13.0f * listScale).coerceIn(11.5f, 15.2f)
-        val emptyStateDp = (12.5f * listScale).coerceIn(11.0f, 14.5f)
-        val rowTitleDp = (13.5f * listScale).coerceIn(12.0f, 16.2f)
-        val rowSubtitleDp = (11.5f * listScale).coerceIn(10.0f, 13.6f)
-        val rowAmountPreferredDp = (13.5f * listScale).coerceIn(12.0f, 16.2f)
-        val rowAmountMinDp = (10.0f * device.dpiLegibilityFactor).coerceIn(9.5f, 11.2f)
+        val listFactor = (wRatio * 0.65f + hRatio * 0.35f).coerceIn(0.84f, 1.26f)
+        val listScale = (0.80f + 0.20f * listFactor) * device.dpiLegibilityFactor * device.userFontFactor
+        val sectionTitleDp = (12.6f * listScale).coerceIn(11.2f, 14.2f)
+        val seeAllDp = (11.4f * listScale).coerceIn(10.2f, 13.0f)
+        val emptyStateDp = (11.2f * listScale).coerceIn(10.0f, 12.8f)
+        val rowTitleDp = (12.2f * listScale).coerceIn(11.0f, 13.8f)
+        val rowSubtitleDp = (10.2f * listScale).coerceIn(9.2f, 11.6f)
+        val rowAmountPreferredDp = (12.2f * listScale).coerceIn(10.8f, 13.8f)
+        val rowAmountMinDp = (9.5f * device.dpiLegibilityFactor).coerceIn(9.0f, 10.6f)
 
         return HomeTypographySpec(
             padStartDp = padStartDp,
@@ -2276,46 +2327,50 @@ internal object FinanceWidgetRenderer {
             tx.category.trim().ifBlank { fallbackLabel }
         }
         val categoryPart = tx.category.trim().ifBlank { fallbackLabel }
-        val datePart = formatShortWidgetDate(tx.timestamp, language)
-        val subtitle = if (categoryPart.equals(displayTitle, ignoreCase = true)) {
-            datePart
-        } else if (datePart.isNotEmpty()) {
-            "$categoryPart • $datePart"
-        } else {
-            categoryPart
+        val subCategoryPart = tx.subcategory.trim()
+        val subtitle = when {
+            !categoryPart.equals(displayTitle, ignoreCase = true) -> categoryPart
+            subCategoryPart.isNotEmpty() && !subCategoryPart.equals(displayTitle, ignoreCase = true) -> subCategoryPart
+            else -> fallbackLabel
         }
+        val (dayText, weekdayText) = formatWidgetDayAndWeekday(tx.timestamp, language)
 
         val safeAmount = tx.amount.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
         val useCompactAmount = effectiveWidthDp < 200 && safeAmount >= 100_000.0
         val formattedBase = safeFormatAmount(safeAmount, symbol, language, compact = useCompactAmount)
 
-        val (badgeRes, iconRes, amountColor, rawSignedAmount) = when (tx.type) {
-            TransactionType.INCOME -> Quad(
-                R.drawable.bg_widget_badge_income,
-                R.drawable.ic_widget_income,
-                if (isDark) COLOR_INCOME_DARK else COLOR_INCOME,
-                "+$formattedBase"
-            )
-            TransactionType.TRANSFER, TransactionType.CC_PAYMENT -> Quad(
-                R.drawable.bg_widget_badge_transfer,
-                R.drawable.ic_widget_transfer,
-                if (isDark) COLOR_TRANSFER_DARK else COLOR_TRANSFER,
-                formattedBase
-            )
-            else -> Quad(
-                R.drawable.bg_widget_badge_expense,
-                R.drawable.ic_widget_expense,
-                if (isDark) COLOR_EXPENSE_DARK else COLOR_EXPENSE,
-                "-$formattedBase"
-            )
+        val (amountColor, rawSignedAmount) = when (tx.type) {
+            TransactionType.INCOME -> (if (isDark) COLOR_INCOME_DARK else COLOR_INCOME) to "+$formattedBase"
+            TransactionType.TRANSFER, TransactionType.CC_PAYMENT ->
+                (if (isDark) COLOR_TRANSFER_DARK else COLOR_TRANSFER) to formattedBase
+            else -> (if (isDark) COLOR_EXPENSE_DARK else COLOR_EXPENSE) to "-$formattedBase"
         }
         val displayAmount = if (hideBalance) "${symbol}••••" else rawSignedAmount
         val amountDp = computeRightValueDp(displayAmount, effectiveWidthDp, density, typo)
 
-        runCatching {
-            views.setInt(slot.badgeId, "setBackgroundResource", badgeRes)
-            views.setImageViewResource(slot.iconId, iconRes)
+        val dayColor = if (isDark) Color.parseColor("#F8FAFC") else Color.parseColor("#0F172A")
+        val weekdayColor = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#475569")
+        val verticalDividerRes = if (isDark) {
+            R.drawable.ic_widget_vertical_dotted_divider_dark
+        } else {
+            R.drawable.ic_widget_vertical_dotted_divider
         }
+        val dayTextDp = (typo.rowTitleDp * 1.02f).coerceIn(11.2f, 14.2f)
+        val weekdayTextDp = (typo.rowSubtitleDp * 0.84f).coerceIn(8.0f, 9.6f)
+
+        runCatching {
+            views.setViewVisibility(slot.badgeId, View.GONE)
+            views.setViewVisibility(slot.dateColId, View.VISIBLE)
+            views.setViewVisibility(slot.verticalDividerId, View.VISIBLE)
+            views.setImageViewResource(slot.verticalDividerId, verticalDividerRes)
+        }
+        views.setTextViewText(slot.dayId, boldText(dayText))
+        views.setTextColor(slot.dayId, dayColor)
+        views.setTextViewTextSize(slot.dayId, TypedValue.COMPLEX_UNIT_DIP, dayTextDp)
+        views.setTextViewText(slot.weekdayId, weekdayText)
+        views.setTextColor(slot.weekdayId, weekdayColor)
+        views.setTextViewTextSize(slot.weekdayId, TypedValue.COMPLEX_UNIT_DIP, weekdayTextDp)
+
         views.setTextViewText(slot.titleId, displayTitle)
         views.setTextViewTextSize(slot.titleId, TypedValue.COMPLEX_UNIT_DIP, typo.rowTitleDp)
         views.setTextViewText(slot.subtitleId, subtitle)
@@ -2392,6 +2447,9 @@ internal object FinanceWidgetRenderer {
         val rightDp = computeRightValueDp(rightText, effectiveWidthDp, density, typo)
 
         runCatching {
+            views.setViewVisibility(slot.dateColId, View.GONE)
+            views.setViewVisibility(slot.verticalDividerId, View.GONE)
+            views.setViewVisibility(slot.badgeId, View.VISIBLE)
             views.setInt(slot.badgeId, "setBackgroundResource", badgeRes)
             views.setImageViewResource(slot.iconId, R.drawable.ic_widget_budget)
         }
@@ -2401,7 +2459,15 @@ internal object FinanceWidgetRenderer {
         views.setTextViewTextSize(slot.subtitleId, TypedValue.COMPLEX_UNIT_DIP, typo.rowSubtitleDp)
         views.setTextViewText(slot.amountId, rightText)
         views.setTextColor(slot.amountId, rightColor)
-        views.setTextViewTextSize(slot.amountId, TypedValue.COMPLEX_UNIT_DIP, rightDp)
+        applyAutoSizedTextBox(
+            views = views,
+            viewId = slot.amountId,
+            desiredTextDp = rightDp,
+            density = density,
+            lineHeightFactor = 1.26f,
+            minBoxDp = 15f,
+            minTextDp = typo.rowAmountMinDp
+        )
 
         FinanceWidgetContracts.createLaunchPendingIntent(
             context = context,
@@ -2460,6 +2526,9 @@ internal object FinanceWidgetRenderer {
         val rightDp = computeRightValueDp(rightText, effectiveWidthDp, density, typo)
 
         runCatching {
+            views.setViewVisibility(slot.dateColId, View.GONE)
+            views.setViewVisibility(slot.verticalDividerId, View.GONE)
+            views.setViewVisibility(slot.badgeId, View.VISIBLE)
             views.setInt(slot.badgeId, "setBackgroundResource", badgeRes)
             views.setImageViewResource(slot.iconId, iconRes)
         }
@@ -2469,7 +2538,15 @@ internal object FinanceWidgetRenderer {
         views.setTextViewTextSize(slot.subtitleId, TypedValue.COMPLEX_UNIT_DIP, typo.rowSubtitleDp)
         views.setTextViewText(slot.amountId, rightText)
         views.setTextColor(slot.amountId, amountColor)
-        views.setTextViewTextSize(slot.amountId, TypedValue.COMPLEX_UNIT_DIP, rightDp)
+        applyAutoSizedTextBox(
+            views = views,
+            viewId = slot.amountId,
+            desiredTextDp = rightDp,
+            density = density,
+            lineHeightFactor = 1.26f,
+            minBoxDp = 15f,
+            minTextDp = typo.rowAmountMinDp
+        )
 
         FinanceWidgetContracts.createLaunchPendingIntent(
             context = context,
@@ -2508,6 +2585,9 @@ internal object FinanceWidgetRenderer {
         val rightDp = computeRightValueDp(rightText, effectiveWidthDp, density, typo)
 
         runCatching {
+            views.setViewVisibility(slot.dateColId, View.GONE)
+            views.setViewVisibility(slot.verticalDividerId, View.GONE)
+            views.setViewVisibility(slot.badgeId, View.VISIBLE)
             views.setInt(slot.badgeId, "setBackgroundResource", badgeRes)
             views.setImageViewResource(slot.iconId, R.drawable.ic_widget_bill)
         }
@@ -2517,7 +2597,15 @@ internal object FinanceWidgetRenderer {
         views.setTextViewTextSize(slot.subtitleId, TypedValue.COMPLEX_UNIT_DIP, typo.rowSubtitleDp)
         views.setTextViewText(slot.amountId, rightText)
         views.setTextColor(slot.amountId, if (isDark) COLOR_EXPENSE_DARK else COLOR_EXPENSE)
-        views.setTextViewTextSize(slot.amountId, TypedValue.COMPLEX_UNIT_DIP, rightDp)
+        applyAutoSizedTextBox(
+            views = views,
+            viewId = slot.amountId,
+            desiredTextDp = rightDp,
+            density = density,
+            lineHeightFactor = 1.26f,
+            minBoxDp = 15f,
+            minTextDp = typo.rowAmountMinDp
+        )
 
         FinanceWidgetContracts.createLaunchPendingIntent(
             context = context,
@@ -2566,6 +2654,9 @@ internal object FinanceWidgetRenderer {
         val rightDp = computeRightValueDp(rightText, effectiveWidthDp, density, typo)
 
         runCatching {
+            views.setViewVisibility(slot.dateColId, View.GONE)
+            views.setViewVisibility(slot.verticalDividerId, View.GONE)
+            views.setViewVisibility(slot.badgeId, View.VISIBLE)
             views.setInt(slot.badgeId, "setBackgroundResource", R.drawable.bg_widget_badge_income)
             views.setImageViewResource(slot.iconId, R.drawable.ic_widget_goal)
         }
@@ -2575,7 +2666,15 @@ internal object FinanceWidgetRenderer {
         views.setTextViewTextSize(slot.subtitleId, TypedValue.COMPLEX_UNIT_DIP, typo.rowSubtitleDp)
         views.setTextViewText(slot.amountId, rightText)
         views.setTextColor(slot.amountId, if (isDark) COLOR_INCOME_DARK else COLOR_INCOME)
-        views.setTextViewTextSize(slot.amountId, TypedValue.COMPLEX_UNIT_DIP, rightDp)
+        applyAutoSizedTextBox(
+            views = views,
+            viewId = slot.amountId,
+            desiredTextDp = rightDp,
+            density = density,
+            lineHeightFactor = 1.26f,
+            minBoxDp = 15f,
+            minTextDp = typo.rowAmountMinDp
+        )
 
         FinanceWidgetContracts.createLaunchPendingIntent(
             context = context,
@@ -2681,33 +2780,40 @@ internal object FinanceWidgetRenderer {
         }.getOrElse { "${symbol}0" }
     }
 
-    private fun formatShortWidgetDate(timestamp: Long, language: AppLanguage): String {
-        if (timestamp <= 0L) return ""
+    private fun formatWidgetDayAndWeekday(timestamp: Long, language: AppLanguage): Pair<String, String> {
+        val safeTimestamp = if (timestamp > 0L) timestamp else System.currentTimeMillis()
         return runCatching {
-            val now = Calendar.getInstance()
-            val txCal = Calendar.getInstance().apply { timeInMillis = timestamp }
-            val sameYear = now.get(Calendar.YEAR) == txCal.get(Calendar.YEAR)
-            val dayDiff = now.get(Calendar.DAY_OF_YEAR) - txCal.get(Calendar.DAY_OF_YEAR)
-
-            when {
-                sameYear && dayDiff == 0 -> if (language == AppLanguage.BANGLA) "আজ" else "Today"
-                sameYear && dayDiff == 1 -> if (language == AppLanguage.BANGLA) "গতকাল" else "Yesterday"
-                else -> {
-                    val formatted = SimpleDateFormat("dd MMM", Locale.US).format(Date(timestamp))
-                    if (language == AppLanguage.BANGLA) {
-                        DateFormatter.localizeText(formatted, language)
-                    } else {
-                        formatted
-                    }
+            val txCal = Calendar.getInstance().apply { timeInMillis = safeTimestamp }
+            val rawDay = txCal.get(Calendar.DAY_OF_MONTH).toString()
+            val dayLabel = if (language == AppLanguage.BANGLA) {
+                CurrencyFormatter.convertToBanglaDigits(rawDay)
+            } else {
+                rawDay
+            }
+            val weekdayLabel = if (language == AppLanguage.BANGLA) {
+                when (txCal.get(Calendar.DAY_OF_WEEK)) {
+                    Calendar.SUNDAY -> "রবি"
+                    Calendar.MONDAY -> "সোম"
+                    Calendar.TUESDAY -> "মঙ্গল"
+                    Calendar.WEDNESDAY -> "বুধ"
+                    Calendar.THURSDAY -> "বৃহঃ"
+                    Calendar.FRIDAY -> "শুক্র"
+                    Calendar.SATURDAY -> "শনি"
+                    else -> ""
+                }
+            } else {
+                when (txCal.get(Calendar.DAY_OF_WEEK)) {
+                    Calendar.SUNDAY -> "SUN"
+                    Calendar.MONDAY -> "MON"
+                    Calendar.TUESDAY -> "TUE"
+                    Calendar.WEDNESDAY -> "WED"
+                    Calendar.THURSDAY -> "THU"
+                    Calendar.FRIDAY -> "FRI"
+                    Calendar.SATURDAY -> "SAT"
+                    else -> ""
                 }
             }
-        }.getOrDefault("")
+            dayLabel to weekdayLabel
+        }.getOrDefault("" to "")
     }
-
-    private data class Quad<A, B, C, D>(
-        val first: A,
-        val second: B,
-        val third: C,
-        val fourth: D
-    )
 }

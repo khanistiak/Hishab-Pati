@@ -49,14 +49,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
@@ -64,6 +68,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,9 +84,14 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -116,6 +127,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.isSavingsAccount
+import com.example.data.local.entity.isSavingsDestination
 import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.components.CalculatorEvaluator
@@ -140,9 +152,15 @@ import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
 import com.example.data.model.AppLanguage
+import com.example.data.local.UserSettingsPreferences
+import com.example.data.local.loadRulePlannerBucketOverrides
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.SpendingNature
 import com.example.data.local.entity.SubcategoryEntity
+import com.example.data.local.entity.defaultSpendingNatureForCategory
+import com.example.data.local.entity.extractExplicitTransferNeutral
 import com.example.data.local.entity.extractInternalDebtId
+import com.example.data.local.entity.extractSpendingNature
 import com.example.data.local.entity.stripInternalDebtTags
 import com.example.ui.screens.settings.AddEditCategoryPanel
 import androidx.compose.foundation.interaction.FocusInteraction
@@ -153,6 +171,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
 import com.example.ui.ActiveWalletSheet
 import com.example.ui.SubScreen
@@ -162,6 +183,11 @@ import com.example.ui.screens.accounts.EditAccountScreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private enum class AddTxCalculatorTarget {
+    AMOUNT,
+    TRANSFER_FEE
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -239,11 +265,25 @@ fun AddTransactionScreen(
         )
     }
 
+    var transferFeeExpression by remember(txToEdit) {
+        mutableStateOf(activeDraft?.transferFeeExpression ?: "")
+    }
+
+    var activeCalculatorTarget by remember(txToEdit) {
+        mutableStateOf(AddTxCalculatorTarget.AMOUNT)
+    }
+
     var isCalculatorVisible by remember(txToEdit, extendedSettings.autoOpenAmountKeypad) {
         mutableStateOf(
             activeDraft?.isCalculatorVisible
                 ?: (txToEdit == null && extendedSettings.autoOpenAmountKeypad)
         )
+    }
+
+    LaunchedEffect(selectedType) {
+        if (selectedType != TransactionType.TRANSFER && activeCalculatorTarget == AddTxCalculatorTarget.TRANSFER_FEE) {
+            activeCalculatorTarget = AddTxCalculatorTarget.AMOUNT
+        }
     }
 
     LaunchedEffect(isCalculatorVisible) {
@@ -254,9 +294,21 @@ fun AddTransactionScreen(
     }
 
     val commitAndCloseCalculator: () -> Unit = {
-        val evaluated = CalculatorEvaluator.evaluate(expression)
-        if (evaluated > 0.0) {
-            expression = formatEvaluatedNumber(evaluated)
+        when (activeCalculatorTarget) {
+            AddTxCalculatorTarget.AMOUNT -> {
+                val evaluated = CalculatorEvaluator.evaluate(expression)
+                if (evaluated > 0.0) {
+                    expression = formatEvaluatedNumber(evaluated)
+                }
+            }
+            AddTxCalculatorTarget.TRANSFER_FEE -> {
+                val evaluatedFee = CalculatorEvaluator.evaluate(transferFeeExpression)
+                transferFeeExpression = if (evaluatedFee > 0.0) {
+                    formatEvaluatedNumber(evaluatedFee)
+                } else {
+                    ""
+                }
+            }
         }
         isCalculatorVisible = false
     }
@@ -363,10 +415,9 @@ fun AddTransactionScreen(
             ?: resolvedDefaultWallet?.id
             ?: ""
         mutableStateOf(
-            activeDraft?.selectedToAccountId?.takeIf { it.isNotBlank() }
-                ?: txToEdit?.toAccountId
+            activeDraft?.selectedToAccountId?.takeIf { it.isNotBlank() && it != initialFrom }
+                ?: txToEdit?.toAccountId?.takeIf { it.isNotBlank() && it != initialFrom }
                 ?: nonHidden.firstOrNull { it.id != initialFrom }?.id
-                ?: nonHidden.firstOrNull()?.id
                 ?: ""
         )
     }
@@ -385,10 +436,7 @@ fun AddTransactionScreen(
             }
             if (selectedToAccountId.isBlank() || selectedToAccountId == selectedAccountId || selectedToAccountId !in effectiveAccounts.filter { !it.isHidden }.map { it.id }) {
                 val other = effectiveAccounts.firstOrNull { !it.isHidden && it.id != selectedAccountId }
-                    ?: effectiveAccounts.firstOrNull { !it.isHidden }
-                if (other != null) {
-                    selectedToAccountId = other.id
-                }
+                selectedToAccountId = other?.id ?: ""
             }
         } else if (txToEdit == null && selectedType == TransactionType.EXPENSE) {
             val activeSpendableIds = spendableAccounts.filter { !it.isHidden }.map { it.id }.toSet()
@@ -397,6 +445,9 @@ fun AddTransactionScreen(
                     ?: spendableAccounts.firstOrNull { !it.isHidden }?.id
                     ?: ""
             }
+        } else if (selectedType == TransactionType.TRANSFER && selectedToAccountId == selectedAccountId) {
+            val other = effectiveAccounts.firstOrNull { !it.isHidden && it.id != selectedAccountId }
+            selectedToAccountId = other?.id ?: ""
         }
     }
 
@@ -453,6 +504,134 @@ fun AddTransactionScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
+    val ruleCategoryOverrides = remember(context, currentSubScreen) {
+        UserSettingsPreferences.loadRulePlannerBucketOverrides(context)
+            .mapNotNull { (k, v) -> SpendingNature.fromTag(v)?.let { k to it } }
+            .toMap()
+    }
+    fun resolveAutoSpendingNature(categoryName: String): SpendingNature {
+        val matchedCat = effectiveCategories.firstOrNull {
+            it.name.equals(categoryName, ignoreCase = true) ||
+                it.nameBn.equals(categoryName, ignoreCase = true)
+        }
+        val canonicalName = matchedCat?.name ?: categoryName
+        val keyCanonical = canonicalName.trim().lowercase(Locale.US)
+        val keyRaw = categoryName.trim().lowercase(Locale.US)
+        return ruleCategoryOverrides[keyCanonical]
+            ?: ruleCategoryOverrides[keyRaw]
+            ?: defaultSpendingNatureForCategory(canonicalName)
+    }
+
+    fun resolveAutoTransferNature(fromId: String, toId: String): SpendingNature? {
+        val fromAcc = effectiveAccounts.firstOrNull { it.id == fromId }
+        val toAcc = effectiveAccounts.firstOrNull { it.id == toId }
+        return if (toAcc != null && toAcc.isSavingsDestination() && fromAcc?.isSavingsDestination() != true) {
+            SpendingNature.SAVINGS_DEBT
+        } else {
+            null
+        }
+    }
+
+    var selectedSpendingNature by remember(txToEdit) {
+        val extracted = extractSpendingNature(txToEdit?.notes)
+        mutableStateOf(
+            activeDraft?.spendingNature
+                ?: extracted
+                ?: resolveAutoSpendingNature(selectedCategoryName)
+        )
+    }
+    var userManuallyChangedSpendingNature by remember(txToEdit) {
+        val extracted = extractSpendingNature(txToEdit?.notes)
+        val autoForTx = resolveAutoSpendingNature(txToEdit?.category ?: selectedCategoryName)
+        mutableStateOf(
+            activeDraft?.userManuallyChangedSpendingNature
+                ?: (extracted != null && extracted != autoForTx)
+        )
+    }
+    var lastAutoNatureCategory by remember(txToEdit) {
+        mutableStateOf(
+            if (selectedType == TransactionType.EXPENSE) selectedCategoryName else ""
+        )
+    }
+
+    var selectedTransferNature by remember(txToEdit) {
+        val extractedNature = extractSpendingNature(txToEdit?.notes)
+        val markedNeutral = extractExplicitTransferNeutral(txToEdit?.notes)
+        mutableStateOf(
+            when {
+                activeDraft != null && activeDraft.selectedType == TransactionType.TRANSFER -> activeDraft.transferNature
+                txToEdit != null && txToEdit.type == TransactionType.TRANSFER -> when {
+                    markedNeutral -> null
+                    extractedNature != null -> extractedNature
+                    else -> resolveAutoTransferNature(selectedAccountId, selectedToAccountId)
+                }
+                else -> resolveAutoTransferNature(selectedAccountId, selectedToAccountId)
+            }
+        )
+    }
+    var userManuallyChangedTransferNature by remember(txToEdit) {
+        val extractedNature = extractSpendingNature(txToEdit?.notes)
+        val markedNeutral = extractExplicitTransferNeutral(txToEdit?.notes)
+        val autoForTx = resolveAutoTransferNature(selectedAccountId, selectedToAccountId)
+        mutableStateOf(
+            when {
+                activeDraft != null && activeDraft.selectedType == TransactionType.TRANSFER -> activeDraft.userManuallyChangedTransferNature
+                txToEdit != null && txToEdit.type == TransactionType.TRANSFER -> when {
+                    markedNeutral -> autoForTx != null
+                    extractedNature != null -> extractedNature != autoForTx
+                    else -> false
+                }
+                else -> false
+            }
+        )
+    }
+    var lastAutoTransferPair by remember(txToEdit) {
+        mutableStateOf(
+            if (selectedType == TransactionType.TRANSFER) selectedAccountId to selectedToAccountId else "" to ""
+        )
+    }
+
+    fun applyAutoSpendingNature(categoryName: String) {
+        lastAutoNatureCategory = categoryName
+        selectedSpendingNature = resolveAutoSpendingNature(categoryName)
+        userManuallyChangedSpendingNature = false
+    }
+
+    fun applyAutoTransferNature(fromId: String, toId: String) {
+        lastAutoTransferPair = fromId to toId
+        selectedTransferNature = resolveAutoTransferNature(fromId, toId)
+        userManuallyChangedTransferNature = false
+    }
+
+    LaunchedEffect(selectedCategoryName, selectedType, ruleCategoryOverrides) {
+        if (selectedType == TransactionType.EXPENSE) {
+            if (selectedCategoryName.isNotBlank() &&
+                !selectedCategoryName.equals(lastAutoNatureCategory, ignoreCase = true)
+            ) {
+                applyAutoSpendingNature(selectedCategoryName)
+            } else if (!userManuallyChangedSpendingNature && selectedCategoryName.isNotBlank()) {
+                selectedSpendingNature = resolveAutoSpendingNature(selectedCategoryName)
+            }
+        } else {
+            lastAutoNatureCategory = ""
+            userManuallyChangedSpendingNature = false
+        }
+    }
+
+    LaunchedEffect(selectedAccountId, selectedToAccountId, selectedType, effectiveAccounts) {
+        if (selectedType == TransactionType.TRANSFER) {
+            val currentPair = selectedAccountId to selectedToAccountId
+            if (currentPair != lastAutoTransferPair) {
+                applyAutoTransferNature(selectedAccountId, selectedToAccountId)
+            } else if (!userManuallyChangedTransferNature) {
+                selectedTransferNature = resolveAutoTransferNature(selectedAccountId, selectedToAccountId)
+            }
+        } else {
+            lastAutoTransferPair = "" to ""
+            userManuallyChangedTransferNature = false
+        }
+    }
+
     var showVoiceDialog by remember { mutableStateOf(false) }
     var isScanningReceipt by remember { mutableStateOf(false) }
     var voiceOrReceiptNotice by remember(txToEdit) {
@@ -477,6 +656,7 @@ fun AddTransactionScreen(
             editingTransactionId = txToEdit?.id,
             selectedType = selectedType,
             expression = expression,
+            transferFeeExpression = transferFeeExpression,
             isCalculatorVisible = overrideCalculatorVisible ?: isCalculatorVisible,
             title = title,
             selectedCategoryName = selectedCategoryName,
@@ -493,7 +673,11 @@ fun AddTransactionScreen(
             voiceOrReceiptNotice = voiceOrReceiptNotice,
             isReceiptNotice = isReceiptNotice,
             excludeFromBudgets = excludeFromBudgets,
-            assignedBudgetIds = assignedBudgetIds
+            assignedBudgetIds = assignedBudgetIds,
+            spendingNature = selectedSpendingNature,
+            userManuallyChangedSpendingNature = userManuallyChangedSpendingNature,
+            transferNature = selectedTransferNature,
+            userManuallyChangedTransferNature = userManuallyChangedTransferNature
         )
     }
 
@@ -501,6 +685,7 @@ fun AddTransactionScreen(
         txToEdit?.id,
         selectedType,
         expression,
+        transferFeeExpression,
         isCalculatorVisible,
         title,
         selectedCategoryName,
@@ -518,7 +703,11 @@ fun AddTransactionScreen(
         voiceOrReceiptNotice,
         isReceiptNotice,
         excludeFromBudgets,
-        assignedBudgetIds
+        assignedBudgetIds,
+        selectedSpendingNature,
+        userManuallyChangedSpendingNature,
+        selectedTransferNature,
+        userManuallyChangedTransferNature
     ) {
         if (!isExiting && currentSubScreen == SubScreen.ADD_EDIT_TRANSACTION) {
             viewModel.updateTransactionDraft(currentDraftSnapshot())
@@ -781,6 +970,9 @@ fun AddTransactionScreen(
     val liveEvaluatedAmount = remember(expression) {
         CalculatorEvaluator.evaluate(expression)
     }
+    val liveEvaluatedTransferFee = remember(transferFeeExpression) {
+        CalculatorEvaluator.evaluate(transferFeeExpression).coerceAtLeast(0.0)
+    }
 
     val formattedDate = remember(selectedDateTimestamp, language) {
         val raw = SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).format(Date(selectedDateTimestamp))
@@ -859,9 +1051,9 @@ fun AddTransactionScreen(
         val isBackdropActive = !isExiting && currentSubScreen == SubScreen.ADD_EDIT_TRANSACTION
         val glassLayout = rememberScrollAwareGlassLayout(
             scrollState = scrollState,
-            defaultHeaderHeight = 56.dp,
-            extraTopGap = 4.dp,
-            bottomNavClearance = 72.dp,
+            defaultHeaderHeight = 52.dp,
+            extraTopGap = 2.dp,
+            bottomNavClearance = 66.dp,
             isActive = isBackdropActive
         )
         val headerPillBg = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.72f else 0.78f)
@@ -872,12 +1064,31 @@ fun AddTransactionScreen(
         val imeInsets = WindowInsets.ime
         val navBarInsets = WindowInsets.navigationBars
         val density = LocalDensity.current
-        val closedBottomClearancePx = with(density) { 72.dp.roundToPx() }
         val imeBottomBreathingPx = with(density) { 8.dp.roundToPx() }
 
-        Box(
+        BoxWithConstraints(
             modifier = modifier.fillMaxSize()
         ) {
+            val imeBottomPx = imeInsets.getBottom(density)
+            val navBottomDp = with(density) { navBarInsets.getBottom(density).toDp() }
+            var stableViewportHeight by remember(maxWidth) { mutableStateOf(maxHeight) }
+            if (imeBottomPx == 0 && maxHeight > 0.dp) {
+                stableViewportHeight = maxHeight
+            } else if (maxHeight > stableViewportHeight) {
+                stableViewportHeight = maxHeight
+            }
+            val topClearanceDp = glassLayout.contentPadding.calculateTopPadding()
+            val availableBodyHeight = (stableViewportHeight - topClearanceDp - navBottomDp - 66.dp).coerceAtLeast(360.dp)
+            val adaptiveMetrics = rememberAddTransactionAdaptiveMetrics(
+                availableBodyHeight = availableBodyHeight,
+                availableWidth = maxWidth,
+                selectedType = selectedType
+            )
+            val sidePadding = ((maxWidth - 600.dp) / 2f).coerceAtLeast(0.dp) + adaptiveMetrics.horizontalPadding
+            val closedBottomClearancePx = with(density) {
+                (adaptiveMetrics.saveButtonHeight + adaptiveMetrics.saveButtonVerticalPadding * 2).roundToPx()
+            }
+
             // Scrollable Content Underneath Seamless Frosted Header & Pinned Bottom Save Button
             Column(
                 modifier = Modifier
@@ -896,8 +1107,8 @@ fun AddTransactionScreen(
                         commitAndCloseCalculator()
                         focusManager.clearFocus()
                     }
-                    .padding(horizontal = 16.dp)
-                    .padding(top = glassLayout.contentPadding.calculateTopPadding())
+                    .padding(horizontal = sidePadding)
+                    .padding(top = topClearanceDp)
                     .testTag("add_transaction_scroll_content")
             ) {
                     // Voice or Receipt Feedback Banner
@@ -1060,7 +1271,7 @@ fun AddTransactionScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(adaptiveMetrics.topSpacer))
 
                 // 2. Segmented Tabs: Expense, Income, Transfer (or locked flow badge for Lent/Borrowed debt records)
                 if (selectedType == TransactionType.LEND || selectedType == TransactionType.BORROW) {
@@ -1077,7 +1288,7 @@ fun AddTransactionScreen(
                         border = BorderStroke(1.dp, flowAccent.copy(alpha = if (isDark) 0.35f else 0.25f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(adaptiveMetrics.segmentedTabsHeight)
                             .testTag("debt_tx_locked_type_pill")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1096,6 +1307,8 @@ fun AddTransactionScreen(
                     TransactionTypeSegmentedTabs(
                         selectedType = selectedType,
                         language = language,
+                        height = adaptiveMetrics.segmentedTabsHeight,
+                        iconSize = adaptiveMetrics.segmentedTabsIconSize,
                         onSelectType = { newType ->
                             if (newType != selectedType) {
                                 selectedType = newType
@@ -1106,15 +1319,23 @@ fun AddTransactionScreen(
                                         if (defaultCat != null) {
                                             selectedCategoryName = defaultCat.name
                                             selectedSubcategoryName = ""
+                                            applyAutoSpendingNature(defaultCat.name)
                                         }
                                     }
                                     TransactionType.INCOME -> {
+                                        lastAutoNatureCategory = ""
+                                        userManuallyChangedSpendingNature = false
                                         val defaultCat = effectiveCategories.firstOrNull { it.isIncome && it.isActive }
                                             ?: effectiveCategories.firstOrNull { it.isIncome }
                                         if (defaultCat != null) {
                                             selectedCategoryName = defaultCat.name
                                             selectedSubcategoryName = ""
                                         }
+                                    }
+                                    TransactionType.TRANSFER -> {
+                                        lastAutoNatureCategory = ""
+                                        userManuallyChangedSpendingNature = false
+                                        applyAutoTransferNature(selectedAccountId, selectedToAccountId)
                                     }
                                     else -> Unit
                                 }
@@ -1123,9 +1344,28 @@ fun AddTransactionScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(adaptiveMetrics.compactGap))
 
-                // 3. Simplified, Compact Amount Section (with Prominent Calculator Button)
+                // 3. Date Selector Card (First field under mode switcher for Expense, Income & Transfer)
+                BentoTransactionDateField(
+                    label = AppStrings.t("date", language),
+                    formattedDate = formattedDate,
+                    onClick = {
+                        commitAndCloseCalculator()
+                        focusManager.clearFocus()
+                        showDatePickerDialog = true
+                    },
+                    testTag = "transaction_date_picker",
+                    minHeight = adaptiveMetrics.dateCardMinHeight,
+                    badgeSize = adaptiveMetrics.fieldBadgeSize,
+                    iconSize = adaptiveMetrics.fieldIconSize,
+                    verticalPadding = adaptiveMetrics.fieldVerticalPadding,
+                    chevronSize = adaptiveMetrics.chevronSize
+                )
+
+                Spacer(modifier = Modifier.height(adaptiveMetrics.compactGap))
+
+                // 4. Compact Amount Section (with Prominent In-App Calculator Trigger)
                 val isDarkSemantic = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 val activeTypeSemantic = when (selectedType) {
                     TransactionType.EXPENSE, TransactionType.LEND -> semanticExpenseColor(isDarkSemantic)
@@ -1139,15 +1379,45 @@ fun AddTransactionScreen(
                     TransactionType.TRANSFER -> semanticTransferColor(isDarkSemantic)
                     else -> MaterialTheme.colorScheme.primary
                 }
+                val isAmountCalcFocused = isCalculatorVisible && activeCalculatorTarget == AddTxCalculatorTarget.AMOUNT
+                val isFeeCalcFocused = isCalculatorVisible && activeCalculatorTarget == AddTxCalculatorTarget.TRANSFER_FEE
+
+                val cleanCardSurface = if (isDarkSemantic) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    Color.White.copy(alpha = 0.94f)
+                }
+                val amountCardSurface by animateColorAsState(
+                    targetValue = if (isAmountCalcFocused) {
+                        androidx.compose.ui.graphics.lerp(
+                            cleanCardSurface,
+                            activeTypeSemantic,
+                            if (isDarkSemantic) 0.12f else 0.06f
+                        )
+                    } else {
+                        cleanCardSurface
+                    },
+                    animationSpec = tween(durationMillis = 180),
+                    label = "amount_card_surface"
+                )
+                val feeCardSurface by animateColorAsState(
+                    targetValue = if (isFeeCalcFocused) {
+                        androidx.compose.ui.graphics.lerp(
+                            cleanCardSurface,
+                            activeTypeSemantic,
+                            if (isDarkSemantic) 0.12f else 0.06f
+                        )
+                    } else {
+                        cleanCardSurface
+                    },
+                    animationSpec = tween(durationMillis = 180),
+                    label = "transfer_fee_card_surface"
+                )
+
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        1.2.dp,
-                        if (isCalculatorVisible) activeTypeSemantic.copy(alpha = 0.5f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                    ),
-                    shadowElevation = if (isCalculatorVisible) 3.dp else 1.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    color = amountCardSurface,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(
@@ -1156,6 +1426,7 @@ fun AddTransactionScreen(
                         ) {
                             focusManager.clearFocus()
                             keyboardController?.hide()
+                            activeCalculatorTarget = AddTxCalculatorTarget.AMOUNT
                             isCalculatorVisible = true
                         }
                         .testTag("amount_card_container")
@@ -1163,7 +1434,8 @@ fun AddTransactionScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .defaultMinSize(minHeight = adaptiveMetrics.amountCardMinHeight)
+                            .padding(horizontal = 14.dp, vertical = adaptiveMetrics.amountVerticalPadding),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Amount Area: Currency Symbol + Amount Numerals
@@ -1176,6 +1448,7 @@ fun AddTransactionScreen(
                                 ) {
                                     focusManager.clearFocus()
                                     keyboardController?.hide()
+                                    activeCalculatorTarget = AddTxCalculatorTarget.AMOUNT
                                     isCalculatorVisible = true
                                 }
                                 .testTag("amount_display_field"),
@@ -1187,7 +1460,7 @@ fun AddTransactionScreen(
                                     fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
                                     color = activeTypeSemantic,
-                                    fontSize = 24.sp
+                                    fontSize = adaptiveMetrics.amountCurrencyFontSize
                                 )
                             )
 
@@ -1199,7 +1472,7 @@ fun AddTransactionScreen(
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontFamily = bilingualFontFamily(displayStr, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = if (displayStr.length > 12) 20.sp else 24.sp,
+                                    fontSize = if (displayStr.length > 12) adaptiveMetrics.amountLongValueFontSize else adaptiveMetrics.amountValueFontSize,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontFeatureSettings = "tnum"
                                 ),
@@ -1226,17 +1499,19 @@ fun AddTransactionScreen(
 
                         // Prominent Calculator Keypad Toggle Button
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isCalculatorVisible) calcButtonSemantic
+                            shape = CircleShape,
+                            color = if (isAmountCalcFocused) calcButtonSemantic
                             else calcButtonSemantic.copy(alpha = 0.12f),
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .size(adaptiveMetrics.calcButtonSize)
+                                .clip(CircleShape)
                                 .clickable {
-                                    if (isCalculatorVisible) {
+                                    if (isAmountCalcFocused) {
                                         commitAndCloseCalculator()
                                     } else {
                                         focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                        activeCalculatorTarget = AddTxCalculatorTarget.AMOUNT
                                         isCalculatorVisible = true
                                     }
                                 }
@@ -1246,47 +1521,190 @@ fun AddTransactionScreen(
                                 Icon(
                                     imageVector = Icons.Default.Calculate,
                                     contentDescription = if (isBn) "ক্যালকুলেটর খুলুন" else "Toggle Calculator",
-                                    tint = if (isCalculatorVisible) Color.White else calcButtonSemantic,
-                                    modifier = Modifier.size(22.dp)
+                                    tint = if (isAmountCalcFocused) Color.White else calcButtonSemantic,
+                                    modifier = Modifier.size(adaptiveMetrics.calcIconSize)
                                 )
                             }
                         }
                     }
                 }
 
-                // 3b. Assigned Budget Preview Row (Expense mode only)
+                // 4b. Transfer Fee Field (Transfer mode only, directly beneath Amount)
                 AnimatedVisibility(
-                    visible = selectedType == TransactionType.EXPENSE,
+                    visible = selectedType == TransactionType.TRANSFER,
                     enter = fadeIn(tween(180)) + expandVertically(tween(200)),
                     exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        AssignedBudgetPreviewCard(
-                            budgets = budgets,
-                            transactions = transactions,
-                            selectedCategoryName = selectedCategoryName,
-                            selectedSubcategoryName = if (extendedSettings.enableSubcategories) selectedSubcategoryName else "",
-                            selectedDateTimestamp = selectedDateTimestamp,
-                            pendingAmount = liveEvaluatedAmount,
-                            excludeFromBudgets = excludeFromBudgets,
-                            editingTransactionId = txToEdit?.id,
-                            currencySymbol = currencySymbol,
-                            language = language,
-                            assignedBudgetIds = assignedBudgetIds,
-                            onClick = {
-                                commitAndCloseCalculator()
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                                showAssignedBudgetsSheet = true
-                            }
+                        Spacer(modifier = Modifier.height(adaptiveMetrics.compactGap))
+                        val transferFeeLabel = if (isBn) "ট্রান্সফার ফি" else "Transfer fee"
+                        val transferFeeOptionalHint = if (isBn) "ঐচ্ছিক • ০" else "Optional • 0"
+                        val hasFeeInput = transferFeeExpression.isNotBlank()
+                        val feeDisplayStr = if (hasFeeInput) {
+                            formatCalculatorDisplayExpression(transferFeeExpression, language)
+                        } else {
+                            transferFeeOptionalHint
+                        }
+
+                        Text(
+                            text = transferFeeLabel,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = bilingualFontFamily(transferFeeLabel, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = adaptiveMetrics.sectionLabelFontSize,
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier.padding(bottom = adaptiveMetrics.labelBottomGap)
                         )
+
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = feeCardSurface,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    activeCalculatorTarget = AddTxCalculatorTarget.TRANSFER_FEE
+                                    isCalculatorVisible = true
+                                }
+                                .testTag("transfer_fee_input_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = adaptiveMetrics.transferFeeCardMinHeight)
+                                    .padding(horizontal = 12.dp, vertical = adaptiveMetrics.transferFeeVerticalPadding),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = currencySymbol,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (hasFeeInput) activeTypeSemantic else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                        fontSize = 18.sp
+                                    )
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = feeDisplayStr,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = bilingualFontFamily(feeDisplayStr, OutfitFontFamily),
+                                        fontWeight = if (hasFeeInput) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 16.sp,
+                                        color = if (hasFeeInput) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (hasFeeInput) {
+                                    IconButton(
+                                        onClick = { transferFeeExpression = "" },
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .testTag("clear_transfer_fee_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = if (isBn) "ফি মুছুন" else "Clear fee",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isFeeCalcFocused) calcButtonSemantic
+                                    else calcButtonSemantic.copy(alpha = 0.12f),
+                                    modifier = Modifier
+                                        .size(adaptiveMetrics.transferFeeCalcButtonSize)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            if (isFeeCalcFocused) {
+                                                commitAndCloseCalculator()
+                                            } else {
+                                                focusManager.clearFocus()
+                                                keyboardController?.hide()
+                                                activeCalculatorTarget = AddTxCalculatorTarget.TRANSFER_FEE
+                                                isCalculatorVisible = true
+                                            }
+                                        }
+                                        .testTag("transfer_fee_calculator_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Calculate,
+                                            contentDescription = if (isBn) "ট্রান্সফার ফি ক্যালকুলেটর" else "Transfer fee calculator",
+                                            tint = if (isFeeCalcFocused) Color.White else calcButtonSemantic,
+                                            modifier = Modifier.size((adaptiveMetrics.transferFeeCalcButtonSize * 0.50f).coerceIn(17.dp, 20.dp))
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(adaptiveMetrics.sectionGap))
 
-                // 4 & 5. Wallet Selector & Category Section (smoothly crossfade when toggling Transfer)
+                val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                val activeTypeAccent = when (selectedType) {
+                    TransactionType.EXPENSE, TransactionType.LEND -> semanticExpenseColor(isDarkTheme)
+                    TransactionType.INCOME, TransactionType.BORROW -> semanticIncomeColor(isDarkTheme)
+                    TransactionType.TRANSFER -> semanticTransferColor(isDarkTheme)
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val primaryBadgeAccent = MaterialTheme.colorScheme.primary
+
+                // 5. Transaction Name (Directly beneath Amount for Expense/Income, and beneath Transfer Fee for Transfer)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val txNameLabel = AppStrings.t("transaction_name_label", language)
+                    Text(
+                        text = txNameLabel,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = bilingualFontFamily(txNameLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = adaptiveMetrics.sectionLabelFontSize,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier.padding(bottom = adaptiveMetrics.labelBottomGap)
+                    )
+
+                    BentoTransactionTextField(
+                        value = title,
+                        onValueChange = {
+                            isCalculatorVisible = false
+                            title = it
+                        },
+                        placeholder = AppStrings.t("enter_transaction_name", language),
+                        leadingIcon = Icons.Rounded.EditNote,
+                        iconTint = if (isDarkTheme) androidx.compose.ui.graphics.lerp(primaryBadgeAccent, Color.White, 0.28f) else primaryBadgeAccent,
+                        badgeBackgroundColor = primaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.22f else 0.11f),
+                        badgeBorderColor = primaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.32f else 0.20f),
+                        activeAccentColor = activeTypeAccent,
+                        interactionSource = titleInteractionSource,
+                        singleLine = true,
+                        onFocusGained = { isCalculatorVisible = false },
+                        testTag = "merchant_payee_input",
+                        minHeight = adaptiveMetrics.textFieldMinHeight,
+                        badgeSize = adaptiveMetrics.fieldBadgeSize,
+                        iconSize = adaptiveMetrics.fieldIconSize,
+                        verticalPadding = adaptiveMetrics.fieldVerticalPadding
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(adaptiveMetrics.sectionGap))
+
+                // 6 & 7. Mode-Specific Remaining Fields:
+                // - Expense & Income: Category (with inline subcategories) -> Assigned Budget (Expense) -> Wallets / Accounts
+                // - Transfer: From Wallet -> To Wallet
                 AnimatedContent(
                     targetState = selectedType == TransactionType.TRANSFER,
                     transitionSpec = {
@@ -1305,28 +1723,7 @@ fun AddTransactionScreen(
                 ) { isTransferMode ->
                     Column(modifier = Modifier.fillMaxWidth()) {
                         if (!isTransferMode) {
-                            WalletRowSelector(
-                                label = if (isBn) "ওয়ালেট / অ্যাকাউন্ট" else "Wallet / Account",
-                                selectedAccountId = selectedAccountId,
-                                accounts = if (selectedType == TransactionType.EXPENSE) spendableAccounts else effectiveAccounts,
-                                currencySymbol = currencySymbol,
-                                onSelectAccount = {
-                                    commitAndCloseCalculator()
-                                    focusManager.clearFocus()
-                                    userManuallyChangedWallet = true
-                                    selectedAccountId = it.id
-                                },
-                                onViewAllWallets = {
-                                    commitAndCloseCalculator()
-                                    focusManager.clearFocus()
-                                    showSourceWalletSheet = true
-                                },
-                                testTagPrefix = "tx_wallet"
-                            )
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // Category Selection Field (for Expense & Income)
+                            // Category Selection Field + Inline Subcategory Pills (for Expense & Income)
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 val categoryLabelText = if (isBn) "ক্যাটাগরি" else "Category"
                                 Text(
@@ -1334,10 +1731,10 @@ fun AddTransactionScreen(
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontFamily = bilingualFontFamily(categoryLabelText, OutfitFontFamily),
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
+                                        fontSize = adaptiveMetrics.sectionLabelFontSize,
                                         color = MaterialTheme.colorScheme.onSurface
                                     ),
-                                    modifier = Modifier.padding(bottom = 6.dp)
+                                    modifier = Modifier.padding(bottom = adaptiveMetrics.labelBottomGap)
                                 )
 
                                 val currentCategory = effectiveCategories.firstOrNull {
@@ -1363,9 +1760,8 @@ fun AddTransactionScreen(
                                         showCategorySheet = true
                                     },
                                     shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                                    shadowElevation = 1.dp,
+                                    color = cleanCardSurface,
+                                    shadowElevation = 0.dp,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("category_field_selector")
@@ -1373,16 +1769,17 @@ fun AddTransactionScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            .defaultMinSize(minHeight = adaptiveMetrics.categoryCardMinHeight)
+                                            .padding(horizontal = 12.dp, vertical = adaptiveMetrics.fieldVerticalPadding),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         CategoryIcon(
                                             iconName = currentCategory?.iconName ?: "category",
                                             colorHex = currentCategory?.colorHex ?: "#6366F1",
-                                            size = 40.dp
+                                            size = adaptiveMetrics.categoryIconSize
                                         )
 
-                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
 
                                         val categoryDisplayName = currentCategory?.getDisplayName(language) ?: selectedCategoryName
                                         val subDisplayName = currentSubEntity?.getDisplayName(language) ?: selectedSubcategoryName
@@ -1392,7 +1789,7 @@ fun AddTransactionScreen(
                                                 style = MaterialTheme.typography.titleMedium.copy(
                                                     fontFamily = bilingualFontFamily(categoryDisplayName, OutfitFontFamily),
                                                     fontWeight = FontWeight.Bold,
-                                                    fontSize = 15.sp,
+                                                    fontSize = 14.5.sp,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
                                             )
@@ -1401,7 +1798,7 @@ fun AddTransactionScreen(
                                                     text = subDisplayName,
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         fontFamily = bilingualFontFamily(subDisplayName, OutfitFontFamily),
-                                                        fontSize = 12.sp,
+                                                        fontSize = 11.5.sp,
                                                         color = MaterialTheme.colorScheme.primary
                                                     ),
                                                     maxLines = 1,
@@ -1413,24 +1810,113 @@ fun AddTransactionScreen(
                                         Surface(
                                             shape = CircleShape,
                                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                            modifier = Modifier.size(30.dp)
+                                            modifier = Modifier.size(adaptiveMetrics.chevronSize)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
                                                     contentDescription = if (isBn) "ক্যাটাগরি নির্বাচন করুন" else "Select Category",
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(12.dp)
+                                                    modifier = Modifier.size((adaptiveMetrics.chevronSize * 0.40f).coerceIn(10.dp, 13.dp))
                                                 )
                                             }
                                         }
                                     }
-                             }
                                 }
+                            }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            // Assigned Budget Preview (Expense mode only, directly beneath Category)
+                            AnimatedVisibility(
+                                visible = selectedType == TransactionType.EXPENSE,
+                                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                                exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(modifier = Modifier.height(adaptiveMetrics.compactGap))
+                                    AssignedBudgetPreviewCard(
+                                        budgets = budgets,
+                                        transactions = transactions,
+                                        selectedCategoryName = selectedCategoryName,
+                                        selectedSubcategoryName = if (extendedSettings.enableSubcategories) selectedSubcategoryName else "",
+                                        selectedDateTimestamp = selectedDateTimestamp,
+                                        pendingAmount = liveEvaluatedAmount,
+                                        excludeFromBudgets = excludeFromBudgets,
+                                        editingTransactionId = txToEdit?.id,
+                                        currencySymbol = currencySymbol,
+                                        language = language,
+                                        assignedBudgetIds = assignedBudgetIds,
+                                        billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay,
+                                        minHeight = adaptiveMetrics.budgetCardMinHeight,
+                                        iconBadgeSize = adaptiveMetrics.budgetIconBadgeSize,
+                                        iconSize = adaptiveMetrics.budgetIconSize,
+                                        verticalPadding = adaptiveMetrics.budgetVerticalPadding,
+                                        onClick = {
+                                            commitAndCloseCalculator()
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            showAssignedBudgetsSheet = true
+                                        }
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(adaptiveMetrics.sectionGap))
+
+                            // Wallets / Accounts Selector
+                            WalletRowSelector(
+                                label = if (isBn) "ওয়ালেট / অ্যাকাউন্ট" else "Wallet / Account",
+                                selectedAccountId = selectedAccountId,
+                                accounts = if (selectedType == TransactionType.EXPENSE) spendableAccounts else effectiveAccounts,
+                                currencySymbol = currencySymbol,
+                                onSelectAccount = {
+                                    commitAndCloseCalculator()
+                                    focusManager.clearFocus()
+                                    userManuallyChangedWallet = true
+                                    selectedAccountId = it.id
+                                },
+                                onViewAllWallets = {
+                                    commitAndCloseCalculator()
+                                    focusManager.clearFocus()
+                                    showSourceWalletSheet = true
+                                },
+                                testTagPrefix = "tx_wallet",
+                                labelFontSize = adaptiveMetrics.sectionLabelFontSize,
+                                headerGap = adaptiveMetrics.walletHeaderGap,
+                                cardWidth = adaptiveMetrics.walletCardWidth,
+                                cardMinHeight = adaptiveMetrics.walletCardMinHeight,
+                                iconSize = adaptiveMetrics.walletIconSize,
+                                checkBadgeSize = adaptiveMetrics.walletCheckBadgeSize,
+                                cardHorizontalPadding = adaptiveMetrics.walletCardHorizontalPadding,
+                                cardVerticalPadding = adaptiveMetrics.walletCardVerticalPadding,
+                                nameFontSize = adaptiveMetrics.walletNameFontSize,
+                                balanceFontSize = adaptiveMetrics.walletBalanceFontSize
+                            )
+
+                            // Spending Nature Selector (Expense mode only, aligned below Wallet & above Save just like Transfer Nature)
+                            AnimatedVisibility(
+                                visible = selectedType == TransactionType.EXPENSE,
+                                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                                exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(modifier = Modifier.height(adaptiveMetrics.compactGap))
+                                    SpendingNatureSelector(
+                                        selectedNature = selectedSpendingNature,
+                                        isManualOverride = userManuallyChangedSpendingNature,
+                                        language = language,
+                                        adaptiveMetrics = adaptiveMetrics,
+                                        onSelectNature = { picked ->
+                                            commitAndCloseCalculator()
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            selectedSpendingNature = picked
+                                            userManuallyChangedSpendingNature = true
+                                        }
+                                    )
+                                }
+                            }
                         } else {
-                            // Transfer: Source Wallet
+                            // Transfer: From Wallet
                             WalletRowSelector(
                                 label = if (isBn) "উৎস ওয়ালেট" else "From Wallet",
                                 selectedAccountId = selectedAccountId,
@@ -1443,20 +1929,31 @@ fun AddTransactionScreen(
                                     selectedAccountId = it.id
                                     if (selectedToAccountId == it.id) {
                                         val other = effectiveAccounts.firstOrNull { acc -> !acc.isHidden && acc.id != it.id }
-                                        if (other != null) selectedToAccountId = other.id
+                                        selectedToAccountId = other?.id ?: ""
                                     }
+                                    applyAutoTransferNature(it.id, selectedToAccountId)
                                 },
                                 onViewAllWallets = {
                                     commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     showSourceWalletSheet = true
                                 },
-                                testTagPrefix = "transfer_from_wallet"
+                                testTagPrefix = "transfer_from_wallet",
+                                labelFontSize = adaptiveMetrics.sectionLabelFontSize,
+                                headerGap = adaptiveMetrics.walletHeaderGap,
+                                cardWidth = adaptiveMetrics.walletCardWidth,
+                                cardMinHeight = adaptiveMetrics.walletCardMinHeight,
+                                iconSize = adaptiveMetrics.walletIconSize,
+                                checkBadgeSize = adaptiveMetrics.walletCheckBadgeSize,
+                                cardHorizontalPadding = adaptiveMetrics.walletCardHorizontalPadding,
+                                cardVerticalPadding = adaptiveMetrics.walletCardVerticalPadding,
+                                nameFontSize = adaptiveMetrics.walletNameFontSize,
+                                balanceFontSize = adaptiveMetrics.walletBalanceFontSize
                             )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(adaptiveMetrics.compactGap))
 
-                            // Transfer: Destination Wallet (source wallet is excluded)
+                            // Transfer: To Wallet (source wallet is excluded & unselectable)
                             WalletRowSelector(
                                 label = if (isBn) "গন্তব্য ওয়ালেট" else "To Wallet",
                                 selectedAccountId = selectedToAccountId,
@@ -1464,79 +1961,51 @@ fun AddTransactionScreen(
                                 currencySymbol = currencySymbol,
                                 excludedAccountId = selectedAccountId,
                                 onSelectAccount = {
+                                    if (it.id == selectedAccountId) return@WalletRowSelector
                                     commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     userManuallyChangedWallet = true
                                     selectedToAccountId = it.id
+                                    applyAutoTransferNature(selectedAccountId, it.id)
                                 },
                                 onViewAllWallets = {
                                     commitAndCloseCalculator()
                                     focusManager.clearFocus()
                                     showDestinationWalletSheet = true
                                 },
-                                testTagPrefix = "transfer_to_wallet"
+                                testTagPrefix = "transfer_to_wallet",
+                                labelFontSize = adaptiveMetrics.sectionLabelFontSize,
+                                headerGap = adaptiveMetrics.walletHeaderGap,
+                                cardWidth = adaptiveMetrics.walletCardWidth,
+                                cardMinHeight = adaptiveMetrics.walletCardMinHeight,
+                                iconSize = adaptiveMetrics.walletIconSize,
+                                checkBadgeSize = adaptiveMetrics.walletCheckBadgeSize,
+                                cardHorizontalPadding = adaptiveMetrics.walletCardHorizontalPadding,
+                                cardVerticalPadding = adaptiveMetrics.walletCardVerticalPadding,
+                                nameFontSize = adaptiveMetrics.walletNameFontSize,
+                                balanceFontSize = adaptiveMetrics.walletBalanceFontSize
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(adaptiveMetrics.compactGap))
+
+                            TransferNatureSelector(
+                                selectedNature = selectedTransferNature,
+                                isManualOverride = userManuallyChangedTransferNature,
+                                language = language,
+                                adaptiveMetrics = adaptiveMetrics,
+                                onSelectNature = { picked ->
+                                    commitAndCloseCalculator()
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    selectedTransferNature = picked
+                                    userManuallyChangedTransferNature = true
+                                }
+                            )
                         }
                     }
                 }
 
-                val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                val activeTypeAccent = when (selectedType) {
-                    TransactionType.EXPENSE, TransactionType.LEND -> semanticExpenseColor(isDarkTheme)
-                    TransactionType.INCOME, TransactionType.BORROW -> semanticIncomeColor(isDarkTheme)
-                    TransactionType.TRANSFER -> semanticTransferColor(isDarkTheme)
-                    else -> MaterialTheme.colorScheme.primary
-                }
-                val primaryBadgeAccent = MaterialTheme.colorScheme.primary
-
-                // 6. Transaction Name (Elevated Tactile Bento Input)
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    val txNameLabel = AppStrings.t("transaction_name_label", language)
-                    Text(
-                        text = txNameLabel,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = bilingualFontFamily(txNameLabel, OutfitFontFamily),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-
-                    BentoTransactionTextField(
-                        value = title,
-                        onValueChange = {
-                            isCalculatorVisible = false
-                            title = it
-                        },
-                        placeholder = AppStrings.t("enter_transaction_name", language),
-                        leadingIcon = Icons.Rounded.EditNote,
-                        iconTint = if (isDarkTheme) androidx.compose.ui.graphics.lerp(primaryBadgeAccent, Color.White, 0.28f) else primaryBadgeAccent,
-                        badgeBackgroundColor = primaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.22f else 0.11f),
-                        badgeBorderColor = primaryBadgeAccent.copy(alpha = if (isDarkTheme) 0.32f else 0.20f),
-                        activeAccentColor = activeTypeAccent,
-                        interactionSource = titleInteractionSource,
-                        singleLine = true,
-                        onFocusGained = { isCalculatorVisible = false },
-                        testTag = "merchant_payee_input"
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // 7. Date Selector Card (Elevated Tactile Bento Input)
-                BentoTransactionDateField(
-                    label = AppStrings.t("date", language),
-                    formattedDate = formattedDate,
-                    onClick = {
-                        commitAndCloseCalculator()
-                        focusManager.clearFocus()
-                        showDatePickerDialog = true
-                    },
-                    testTag = "transaction_date_picker"
-                )
+                Spacer(modifier = Modifier.height(adaptiveMetrics.bottomBreathingSpacer))
 
                 Spacer(
                     modifier = Modifier
@@ -1556,15 +2025,22 @@ fun AddTransactionScreen(
                 )
             }
 
-            // 8. Always-Pinned Bottom Save Pill Button (Stays anchored at bottom even when IME or Calculator is open)
+            // 8. Always-Pinned Bottom Save Pill Button (Dimmed & Disabled Until All Required Fields Are Validly Filled)
             val finalAmountToSave = if (liveEvaluatedAmount > 0) liveEvaluatedAmount else CalculatorEvaluator.evaluate(expression)
+            val finalTransferFeeToSave = if (selectedType == TransactionType.TRANSFER) {
+                (if (liveEvaluatedTransferFee > 0) liveEvaluatedTransferFee else CalculatorEvaluator.evaluate(transferFeeExpression)).coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
             val isDebtLinked = !linkedDebtId.isNullOrBlank()
+            val hasValidTitle = title.trim().isNotEmpty()
+            val hasValidCategory = selectedType == TransactionType.TRANSFER || selectedCategoryName.trim().isNotEmpty()
             val isValidAccountSelection = if (selectedType == TransactionType.TRANSFER) {
                 selectedAccountId.isNotBlank() && selectedToAccountId.isNotBlank() && selectedAccountId != selectedToAccountId
             } else {
                 selectedAccountId.isNotBlank() || isDebtLinked
             }
-            val saveButtonEnabled = finalAmountToSave > 0 && isValidAccountSelection
+            val saveButtonEnabled = finalAmountToSave > 0.0 && hasValidTitle && hasValidCategory && isValidAccountSelection
             val activeSaveColor = when (selectedType) {
                 TransactionType.EXPENSE, TransactionType.LEND -> semanticExpenseButtonColor(isDark)
                 TransactionType.INCOME, TransactionType.BORROW -> semanticIncomeButtonColor(isDark)
@@ -1573,10 +2049,20 @@ fun AddTransactionScreen(
             }
             val disabledSaveContainerColor = if (isDark) Color(0xFF282D3E) else Color(0xFFE2E6EF)
             val disabledSaveContentColor = if (isDark) Color.White.copy(alpha = 0.45f) else Color(0xFF64748B)
+            val animatedSaveContainerColor by animateColorAsState(
+                targetValue = if (saveButtonEnabled) activeSaveColor else disabledSaveContainerColor,
+                animationSpec = tween(durationMillis = 200),
+                label = "save_button_container_color"
+            )
+            val animatedSaveContentColor by animateColorAsState(
+                targetValue = if (saveButtonEnabled) Color.White else disabledSaveContentColor,
+                animationSpec = tween(durationMillis = 200),
+                label = "save_button_content_color"
+            )
 
             Button(
                 onClick = {
-                    if (isExiting) return@Button
+                    if (isExiting || !saveButtonEnabled) return@Button
                     isExiting = true
                     isCalculatorVisible = false
                     focusManager.clearFocus()
@@ -1588,10 +2074,7 @@ fun AddTransactionScreen(
                     } else {
                         selectedSubcategoryName
                     }
-                    val cleanTitle = title.ifBlank {
-                        if (selectedType == TransactionType.TRANSFER) "Transfer to ${selectedToAccount?.name ?: "Account"}"
-                        else "$selectedCategoryName ${if (effectiveSubcategoryToSave.isNotBlank()) "($effectiveSubcategoryToSave)" else ""}".trim()
-                    }
+                    val cleanTitle = title.trim()
                     viewModel.saveTransaction(
                         id = txToEdit?.id,
                         type = selectedType,
@@ -1605,8 +2088,38 @@ fun AddTransactionScreen(
                         notes = notes,
                         debtId = linkedDebtId,
                         excludeFromBudgets = if (selectedType == TransactionType.EXPENSE) excludeFromBudgets else false,
-                        assignedBudgetIds = if (selectedType == TransactionType.EXPENSE && !excludeFromBudgets) assignedBudgetIds else emptySet()
+                        assignedBudgetIds = if (selectedType == TransactionType.EXPENSE && !excludeFromBudgets) assignedBudgetIds else emptySet(),
+                        spendingNature = when (selectedType) {
+                            TransactionType.EXPENSE -> selectedSpendingNature
+                            TransactionType.TRANSFER -> selectedTransferNature
+                            else -> null
+                        },
+                        explicitInternalTransfer = selectedType == TransactionType.TRANSFER && selectedTransferNature == null
                     )
+                    // Record optional transfer fee as a separate Expense from source wallet when creating a Transfer
+                    if (selectedType == TransactionType.TRANSFER && txToEdit == null && finalTransferFeeToSave > 0.0) {
+                        val feeCategoryName = effectiveCategories.firstOrNull {
+                            it.id == "cat_transfer_fee" ||
+                                it.name.contains("transfer fee", ignoreCase = true) ||
+                                it.name.contains("fee", ignoreCase = true)
+                        }?.name ?: "Bank & Transfer Fees"
+                        val feeTitle = if (isBn) "$cleanTitle (ট্রান্সফার ফি)" else "$cleanTitle (Transfer Fee)"
+                        viewModel.saveTransaction(
+                            id = null,
+                            type = TransactionType.EXPENSE,
+                            amount = finalTransferFeeToSave,
+                            title = feeTitle,
+                            category = feeCategoryName,
+                            subcategory = "",
+                            accountId = selectedAccountId,
+                            toAccountId = null,
+                            timestamp = selectedDateTimestamp,
+                            notes = if (isBn) "ট্রান্সফার ফি" else "Transfer fee",
+                            debtId = null,
+                            excludeFromBudgets = false,
+                            assignedBudgetIds = emptySet()
+                        )
+                    }
                     viewModel.clearTransactionDraft()
                     onBack()
                 },
@@ -1618,18 +2131,18 @@ fun AddTransactionScreen(
                     disabledElevation = 0.dp
                 ),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = activeSaveColor,
-                    contentColor = Color.White,
-                    disabledContainerColor = disabledSaveContainerColor,
-                    disabledContentColor = disabledSaveContentColor
+                    containerColor = animatedSaveContainerColor,
+                    contentColor = animatedSaveContentColor,
+                    disabledContainerColor = animatedSaveContainerColor,
+                    disabledContentColor = animatedSaveContentColor
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(3f)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = sidePadding, vertical = adaptiveMetrics.saveButtonVerticalPadding)
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(adaptiveMetrics.saveButtonHeight)
                     .testTag("save_transaction_button")
             ) {
                 val saveButtonText = if (txToEdit != null) {
@@ -1647,7 +2160,7 @@ fun AddTransactionScreen(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = bilingualFontFamily(saveButtonText, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
-                        color = if (saveButtonEnabled) Color.White else disabledSaveContentColor,
+                        color = animatedSaveContentColor,
                         fontSize = 16.sp
                     )
                 )
@@ -1670,7 +2183,7 @@ fun AddTransactionScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -1844,10 +2357,20 @@ fun AddTransactionScreen(
                     .zIndex(10f)
             ) {
                 CalculatorKeypad(
-                    expression = expression,
-                    onExpressionChange = { expression = it },
+                    expression = if (activeCalculatorTarget == AddTxCalculatorTarget.TRANSFER_FEE) transferFeeExpression else expression,
+                    onExpressionChange = { nextExpr ->
+                        if (activeCalculatorTarget == AddTxCalculatorTarget.TRANSFER_FEE) {
+                            transferFeeExpression = nextExpr
+                        } else {
+                            expression = nextExpr
+                        }
+                    },
                     onDone = { evaluated ->
-                        expression = formatEvaluatedNumber(evaluated)
+                        if (activeCalculatorTarget == AddTxCalculatorTarget.TRANSFER_FEE) {
+                            transferFeeExpression = if (evaluated > 0.0) formatEvaluatedNumber(evaluated) else ""
+                        } else {
+                            expression = formatEvaluatedNumber(evaluated)
+                        }
                         isCalculatorVisible = false
                     },
                     onDismiss = commitAndCloseCalculator,
@@ -1871,11 +2394,18 @@ fun AddTransactionScreen(
             onTypeChanged = { nextType ->
                 if (selectedType != TransactionType.LEND && selectedType != TransactionType.BORROW) {
                     selectedType = nextType
+                    if (nextType == TransactionType.INCOME) {
+                        lastAutoNatureCategory = ""
+                        userManuallyChangedSpendingNature = false
+                    }
                 }
             },
             onCategorySelected = { catName, subName ->
                 selectedCategoryName = catName
                 selectedSubcategoryName = if (extendedSettings.enableSubcategories) subName else ""
+                if (selectedType == TransactionType.EXPENSE) {
+                    applyAutoSpendingNature(catName)
+                }
                 showCategorySheet = false
             },
             onAddNewCategory = {
@@ -1900,9 +2430,12 @@ fun AddTransactionScreen(
             onSelectAccount = {
                 userManuallyChangedWallet = true
                 selectedAccountId = it.id
-                if (selectedType == TransactionType.TRANSFER && selectedToAccountId == it.id) {
-                    val other = effectiveAccounts.firstOrNull { acc -> !acc.isHidden && acc.id != it.id }
-                    if (other != null) selectedToAccountId = other.id
+                if (selectedType == TransactionType.TRANSFER) {
+                    if (selectedToAccountId == it.id) {
+                        val other = effectiveAccounts.firstOrNull { acc -> !acc.isHidden && acc.id != it.id }
+                        selectedToAccountId = other?.id ?: ""
+                    }
+                    applyAutoTransferNature(it.id, selectedToAccountId)
                 }
             },
             onDismiss = { showSourceWalletSheet = false },
@@ -1927,8 +2460,12 @@ fun AddTransactionScreen(
             currencySymbol = currencySymbol,
             excludedAccountId = selectedAccountId,
             onSelectAccount = {
+                if (it.id == selectedAccountId) return@WalletSelectionBottomSheet
                 userManuallyChangedWallet = true
                 selectedToAccountId = it.id
+                if (selectedType == TransactionType.TRANSFER) {
+                    applyAutoTransferNature(selectedAccountId, it.id)
+                }
             },
             onDismiss = { showDestinationWalletSheet = false },
             onAddAccount = {
@@ -2113,6 +2650,7 @@ fun AddTransactionScreen(
                     notes = confirmedDraft.notes
                 }
                 selectedType = TransactionType.EXPENSE
+                applyAutoSpendingNature(selectedCategoryName)
                 isReceiptNotice = true
                 receiptScanError = null
                 voiceOrReceiptNotice = if (isBn) {
@@ -2138,7 +2676,8 @@ fun AddTransactionScreen(
                     notes = confirmedDraft.notes,
                     debtId = linkedDebtId,
                     excludeFromBudgets = excludeFromBudgets,
-                    assignedBudgetIds = if (!excludeFromBudgets) assignedBudgetIds else emptySet()
+                    assignedBudgetIds = if (!excludeFromBudgets) assignedBudgetIds else emptySet(),
+                    spendingNature = resolveAutoSpendingNature(confirmedDraft.categoryName)
                 )
                 viewModel.userNotificationMessage.value = if (isBn) {
                     "রসিদ থেকে খরচ সংরক্ষিত হয়েছে"
@@ -2180,7 +2719,8 @@ fun AddTransactionScreen(
                 }
             },
             onDismiss = { showAssignedBudgetsSheet = false },
-            categories = effectiveCategories
+            categories = effectiveCategories,
+            billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay
         )
     }
 
@@ -2228,6 +2768,11 @@ fun AddTransactionScreen(
                 if (parsed.type != selectedType) {
                     selectedType = parsed.type
                 }
+                if (parsed.type == TransactionType.EXPENSE) {
+                    applyAutoSpendingNature(selectedCategoryName)
+                } else if (parsed.type == TransactionType.TRANSFER) {
+                    applyAutoTransferNature(selectedAccountId, selectedToAccountId)
+                }
                 if (notes.isBlank() && parsed.rawText.isNotBlank()) {
                     notes = "Voice: \"${parsed.rawText}\""
                 }
@@ -2259,3 +2804,397 @@ fun AddTransactionScreen(
         )
     }
 }
+
+@Composable
+private fun SpendingNatureSelector(
+    selectedNature: SpendingNature,
+    isManualOverride: Boolean,
+    language: AppLanguage,
+    adaptiveMetrics: AddTransactionAdaptiveMetrics,
+    onSelectNature: (SpendingNature) -> Unit
+) {
+    val isBn = language == AppLanguage.BANGLA
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    val needsColor = MaterialTheme.colorScheme.primary
+    val wantsColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+    val savingsColor = semanticIncomeColor(isDark)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("spending_nature_selector")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val sectionTitle = if (isBn) "ব্যয়ের ধরন" else "Spending Nature"
+            Text(
+                text = sectionTitle,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = bilingualFontFamily(sectionTitle, OutfitFontFamily),
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+            )
+
+            val modeLabel = if (isManualOverride) {
+                if (isBn) "ম্যানুয়াল" else "Manual"
+            } else {
+                if (isBn) "ক্যাটাগরি অনুযায়ী অটো" else "Auto by category"
+            }
+            val modeTint = if (isManualOverride) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (isManualOverride) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.42f else 0.55f)
+                }
+            ) {
+                Text(
+                    text = modeLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(modeLabel, OutfitFontFamily),
+                        fontWeight = if (isManualOverride) FontWeight.SemiBold else FontWeight.Medium,
+                        color = modeTint,
+                        fontSize = 10.sp
+                    ),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(adaptiveMetrics.natureHeaderGap))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val options = listOf(
+                Triple(
+                    SpendingNature.NEEDS,
+                    if (isBn) "প্রয়োজন" else "Needs",
+                    Triple(Icons.Default.Home, needsColor, if (isBn) 0.94f else 0.78f)
+                ),
+                Triple(
+                    SpendingNature.WANTS,
+                    if (isBn) "চাহিদা" else "Wants",
+                    Triple(Icons.Default.ShoppingBag, wantsColor, if (isBn) 0.80f else 0.78f)
+                ),
+                Triple(
+                    SpendingNature.SAVINGS_DEBT,
+                    if (isBn) "সঞ্চয় ও ঋণ" else "Savings & Debt",
+                    Triple(Icons.Default.Savings, savingsColor, if (isBn) 1.26f else 1.44f)
+                )
+            )
+
+            val cardShape = RoundedCornerShape(12.dp)
+            val baseOptionSurface = if (isDark) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                Color.White.copy(alpha = 0.94f)
+            }
+            options.forEach { (nature, label, styleAndWeight) ->
+                val (icon, accent, itemWeight) = styleAndWeight
+                val isSelected = selectedNature == nature
+                val containerColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        androidx.compose.ui.graphics.lerp(
+                            baseOptionSurface,
+                            accent,
+                            if (isDark) 0.24f else 0.13f
+                        )
+                    } else {
+                        baseOptionSurface
+                    },
+                    animationSpec = tween(durationMillis = 160),
+                    label = "spending_nature_bg_${nature.tagValue}"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(durationMillis = 160),
+                    label = "spending_nature_icon_${nature.tagValue}"
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = if (isSelected) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+                    animationSpec = tween(durationMillis = 160),
+                    label = "spending_nature_text_${nature.tagValue}"
+                )
+                Surface(
+                    shape = cardShape,
+                    color = containerColor,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .weight(itemWeight)
+                        .testTag("spending_nature_option_${nature.tagValue.lowercase(Locale.US)}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = adaptiveMetrics.natureChipMinHeight)
+                            .clip(cardShape)
+                            .clickable(role = Role.RadioButton) { onSelectNature(nature) }
+                            .semantics { selected = isSelected }
+                            .padding(
+                                horizontal = adaptiveMetrics.spendingNatureChipHorizontalPadding,
+                                vertical = adaptiveMetrics.natureChipVerticalPadding
+                            ),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val badgeSize = (adaptiveMetrics.spendingNatureIconSize + 7.dp).coerceIn(19.dp, 23.dp)
+                        val innerIconSize = (adaptiveMetrics.spendingNatureIconSize - 1.5.dp).coerceIn(11.dp, 14.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(badgeSize)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) {
+                                        accent.copy(alpha = if (isDark) 0.28f else 0.18f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDark) 0.14f else 0.09f)
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(innerIconSize)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = adaptiveMetrics.spendingNatureFontSize,
+                                lineHeight = 14.sp,
+                                color = labelColor
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransferNatureSelector(
+    selectedNature: SpendingNature?,
+    isManualOverride: Boolean,
+    language: AppLanguage,
+    adaptiveMetrics: AddTransactionAdaptiveMetrics,
+    onSelectNature: (SpendingNature?) -> Unit
+) {
+    val isBn = language == AppLanguage.BANGLA
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    val internalColor = semanticTransferColor(isDark)
+    val savingsColor = semanticIncomeColor(isDark)
+    val needsColor = MaterialTheme.colorScheme.primary
+    val wantsColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("transfer_nature_selector")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val sectionTitle = if (isBn) "ট্রান্সফারের ধরন" else "Transfer Nature"
+            Text(
+                text = sectionTitle,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = bilingualFontFamily(sectionTitle, OutfitFontFamily),
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+            )
+
+            val modeLabel = when {
+                isManualOverride -> if (isBn) "ম্যানুয়াল" else "Manual"
+                selectedNature == SpendingNature.SAVINGS_DEBT -> if (isBn) "অটো (সঞ্চয়)" else "Auto (Savings)"
+                else -> if (isBn) "অটো" else "Auto"
+            }
+            val modeTint = if (isManualOverride) {
+                MaterialTheme.colorScheme.primary
+            } else if (selectedNature == SpendingNature.SAVINGS_DEBT) {
+                savingsColor
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = when {
+                    isManualOverride -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    selectedNature == SpendingNature.SAVINGS_DEBT -> savingsColor.copy(alpha = if (isDark) 0.18f else 0.12f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.42f else 0.55f)
+                }
+            ) {
+                Text(
+                    text = modeLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(modeLabel, OutfitFontFamily),
+                        fontWeight = if (isManualOverride || selectedNature == SpendingNature.SAVINGS_DEBT) {
+                            FontWeight.SemiBold
+                        } else {
+                            FontWeight.Medium
+                        },
+                        color = modeTint,
+                        fontSize = 10.sp
+                    ),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(adaptiveMetrics.natureHeaderGap))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            val options = listOf(
+                Triple(
+                    null,
+                    if (isBn) "সাধারণ" else "Internal",
+                    Triple(Icons.Default.SwapHoriz, internalColor, if (isBn) 1.00f else 1.12f)
+                ),
+                Triple(
+                    SpendingNature.SAVINGS_DEBT,
+                    if (isBn) "সঞ্চয়" else "Savings",
+                    Triple(Icons.Default.Savings, savingsColor, if (isBn) 0.94f else 1.04f)
+                ),
+                Triple(
+                    SpendingNature.NEEDS,
+                    if (isBn) "প্রয়োজন" else "Needs",
+                    Triple(Icons.Default.Home, needsColor, if (isBn) 1.14f else 0.92f)
+                ),
+                Triple(
+                    SpendingNature.WANTS,
+                    if (isBn) "চাহিদা" else "Wants",
+                    Triple(Icons.Default.ShoppingBag, wantsColor, 0.92f)
+                )
+            )
+
+            val cardShape = RoundedCornerShape(12.dp)
+            val baseOptionSurface = if (isDark) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                Color.White.copy(alpha = 0.94f)
+            }
+            options.forEach { (nature, label, styleAndWeight) ->
+                val (icon, accent, itemWeight) = styleAndWeight
+                val isSelected = selectedNature == nature
+                val tagSuffix = nature?.tagValue?.lowercase(Locale.US) ?: "internal"
+                val containerColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        androidx.compose.ui.graphics.lerp(
+                            baseOptionSurface,
+                            accent,
+                            if (isDark) 0.24f else 0.13f
+                        )
+                    } else {
+                        baseOptionSurface
+                    },
+                    animationSpec = tween(durationMillis = 160),
+                    label = "transfer_nature_bg_$tagSuffix"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(durationMillis = 160),
+                    label = "transfer_nature_icon_$tagSuffix"
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = if (isSelected) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+                    animationSpec = tween(durationMillis = 160),
+                    label = "transfer_nature_text_$tagSuffix"
+                )
+                Surface(
+                    shape = cardShape,
+                    color = containerColor,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .weight(itemWeight)
+                        .testTag("transfer_nature_option_$tagSuffix")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = adaptiveMetrics.natureChipMinHeight)
+                            .clip(cardShape)
+                            .clickable(role = Role.RadioButton) { onSelectNature(nature) }
+                            .semantics { selected = isSelected }
+                            .padding(
+                                horizontal = adaptiveMetrics.transferNatureChipHorizontalPadding,
+                                vertical = adaptiveMetrics.natureChipVerticalPadding
+                            ),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val badgeSize = (adaptiveMetrics.transferNatureIconSize + 6.dp).coerceIn(17.dp, 21.dp)
+                        val innerIconSize = (adaptiveMetrics.transferNatureIconSize - 1.5.dp).coerceIn(10.dp, 13.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(badgeSize)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) {
+                                        accent.copy(alpha = if (isDark) 0.28f else 0.18f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDark) 0.14f else 0.09f)
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(innerIconSize)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = adaptiveMetrics.transferNatureFontSize,
+                                lineHeight = 13.sp,
+                                color = labelColor
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

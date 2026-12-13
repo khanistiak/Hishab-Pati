@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -90,9 +91,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -221,11 +226,6 @@ fun NewSavingsGoalScreen(
     initialCustomPickerDateMillis: Long? = null
 ) {
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
-    BackHandler(
-        enabled = currentSubScreen == SubScreen.NEW_SAVINGS_GOAL,
-        onBack = onBack
-    )
-
     val settings by viewModel.settings.collectAsState()
     val goalToEdit by viewModel.savingsGoalToEdit.collectAsState()
     val currencySymbol = settings?.currencySymbol ?: "৳"
@@ -250,7 +250,8 @@ fun NewSavingsGoalScreen(
         initialCustomPickerDateMillis = initialCustomPickerDateMillis,
         scrollState = scrollState,
         initialGoal = goalToEdit,
-        language = language
+        language = language,
+        handleBack = currentSubScreen == SubScreen.NEW_SAVINGS_GOAL
     )
 }
 
@@ -264,7 +265,8 @@ fun NewSavingsGoalContent(
     initialCustomPickerDateMillis: Long? = null,
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     initialGoal: SavingsGoalEntity? = null,
-    language: AppLanguage = AppLanguage.ENGLISH
+    language: AppLanguage = AppLanguage.ENGLISH,
+    handleBack: Boolean = false
 ) {
     val rememberedInitialGoal = remember { initialGoal }
     val isEditMode = remember { initialGoal != null }
@@ -312,6 +314,31 @@ fun NewSavingsGoalContent(
     }
     var deadlineError by remember { mutableStateOf<String?>(null) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
+
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    var hasFocusedInput by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    var wasImeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isImeVisible) {
+        if (wasImeVisible && !isImeVisible && hasFocusedInput) {
+            focusManager.clearFocus(force = true)
+        }
+        wasImeVisible = isImeVisible
+    }
+
+    BackHandler(
+        enabled = handleBack && !showDatePickerDialog && !showAllColorsSheet && !showAllIconsSheet
+    ) {
+        if (isImeVisible || hasFocusedInput) {
+            keyboardController?.hide()
+            focusManager.clearFocus(force = true)
+        } else {
+            onBack()
+        }
+    }
 
     val deadlineFormatter = remember { SimpleDateFormat("MMMM d, yyyy", Locale.US) }
     val deadlineDisplay = selectedDeadlineMillis?.let {
@@ -697,6 +724,7 @@ fun NewSavingsGoalContent(
         Column(
             modifier = modifier
                 .fillMaxSize()
+                .onFocusChanged { hasFocusedInput = it.hasFocus }
                 .padding(contentPadding)
                 .verticalScroll(scrollState)
                 .padding(horizontal = 18.dp, vertical = 4.dp)

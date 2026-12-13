@@ -9,18 +9,20 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,15 +82,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.backup.BackupDiagnosticError
-import com.example.data.backup.BackupFormatType
 import com.example.data.backup.BackupPreview
 import com.example.data.backup.RestoreMode
 import com.example.data.backup.RestoreProgress
 import com.example.data.backup.RestoreResultSummary
-import com.example.data.backup.RestoreStage
 import com.example.data.backup.RestoreUiState
-import com.example.ui.theme.ExpenseRed
-import com.example.ui.theme.IncomeGreen
+import com.example.data.model.AppLanguage
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.CurrencyFormatter
 import java.util.Locale
 
@@ -110,7 +113,8 @@ fun BackupRestoreModal(
 
     val isRestoring = state is RestoreUiState.Step3Restoring
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val cardBg = if (isDark) Color(0xFF1A1E2E) else Color.White
+    val language = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH
+    val cardBg = MaterialTheme.colorScheme.surface
 
     Dialog(
         onDismissRequest = {
@@ -125,11 +129,12 @@ fun BackupRestoreModal(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 16.dp, vertical = 20.dp)
                 .testTag("backup_restore_modal"),
             shape = RoundedCornerShape(28.dp),
             color = cardBg,
-            tonalElevation = 8.dp,
+            tonalElevation = 6.dp,
             shadowElevation = 16.dp
         ) {
             when (state) {
@@ -138,6 +143,7 @@ fun BackupRestoreModal(
                         preview = state.preview,
                         selectedMode = state.selectedMode,
                         isBangla = isBangla,
+                        language = language,
                         isDark = isDark,
                         onSelectMode = onSelectMode,
                         onProceedToConfirm = onProceedToConfirm,
@@ -150,18 +156,18 @@ fun BackupRestoreModal(
                         preview = state.preview,
                         mode = state.mode,
                         isBangla = isBangla,
+                        language = language,
                         isDark = isDark,
                         onBack = onBackToPreview,
                         onExportFreshBackup = onExportFreshBackup,
-                        onConfirmRestore = { onExecuteRestore(state.mode) },
-                        onCancel = onDismiss
+                        onConfirmRestore = { onExecuteRestore(state.mode) }
                     )
                 }
                 is RestoreUiState.Step3Restoring -> {
                     Step3RestoringProgressContent(
                         progress = state.progress,
-                        mode = state.mode,
                         isBangla = isBangla,
+                        language = language,
                         isDark = isDark
                     )
                 }
@@ -169,6 +175,7 @@ fun BackupRestoreModal(
                     Step4RestoreSuccessContent(
                         summary = state.summary,
                         isBangla = isBangla,
+                        language = language,
                         currencySymbol = currencySymbol,
                         isDark = isDark,
                         onGoToDashboard = onGoToDashboard
@@ -195,17 +202,22 @@ private fun Step1BackupPreviewContent(
     preview: BackupPreview,
     selectedMode: RestoreMode,
     isBangla: Boolean,
+    language: AppLanguage,
     isDark: Boolean,
     onSelectMode: (RestoreMode) -> Unit,
     onProceedToConfirm: () -> Unit,
     onPickAnotherFile: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val incomeColor = semanticIncomeColor(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
+    val tileBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.42f else 0.55f)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(22.dp)
+            .padding(20.dp)
     ) {
         // Header
         Row(
@@ -213,35 +225,46 @@ private fun Step1BackupPreviewContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Restore,
-                            contentDescription = "Restore Backup",
+                            contentDescription = if (isBangla) "ব্যাকআপ রিস্টোর" else "Restore Backup",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
+                    val titleText = if (isBangla) "ব্যাকআপ সারাংশ" else "Backup Summary"
+                    val subText = if (isBangla) "ফাইল যাচাইকৃত" else "File verified"
                     Text(
-                        text = if (isBangla) "ব্যাকআপ সারাংশ ও যাচাই" else "Backup Summary",
-                        style = MaterialTheme.typography.titleLarge.copy(
+                        text = titleText,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = bilingualFontFamily(titleText, OutfitFontFamily),
                             fontWeight = FontWeight.Bold,
-                            fontSize = 19.sp
+                            fontSize = 18.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isBangla) "ধাপ ১/৩ • ফাইল যাচাই সম্পন্ন" else "Step 1 of 3 • File verified",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = IncomeGreen
+                        text = subText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(subText, OutfitFontFamily),
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = incomeColor
                     )
                 }
             }
@@ -251,22 +274,25 @@ private fun Step1BackupPreviewContent(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Close",
+                    contentDescription = if (isBangla) "বন্ধ করুন" else "Close",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // File Metadata Card
+        // Compact File Metadata Card
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = if (isDark) Color(0xFF252A3D) else Color(0xFFF8FAFC),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            shape = RoundedCornerShape(14.dp),
+            color = tileBg,
+            border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -280,150 +306,98 @@ private fun Step1BackupPreviewContent(
                             imageVector = Icons.Default.Description,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = preview.fileName,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = bilingualFontFamily(preview.fileName, OutfitFontFamily),
+                                fontWeight = FontWeight.SemiBold
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = formatFileSize(preview.fileSizeBytes),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
+                    val sizeText = formatFileSize(preview.fileSizeBytes)
+                    Text(
+                        text = sizeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(sizeText, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text(
-                            text = if (isBangla) "ফরম্যাট" else "Format",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${if (isBangla) preview.formatType.displayNameBn else preview.formatType.displayName} (v${preview.schemaVersion})",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = if (isBangla) "তারিখ" else "Date",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = preview.backupDate.take(19).replace("T", " "),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                val oldestDate = preview.oldestTransactionDate?.trim()?.takeIf { it.isNotEmpty() }
-                val latestDate = preview.latestTransactionDate?.trim()?.takeIf { it.isNotEmpty() }
-                if (oldestDate != null || latestDate != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val oldestShort = oldestDate?.take(10)
-                    val latestShort = latestDate?.take(10)
-                    val isRange = oldestShort != null && latestShort != null && oldestShort != latestShort
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isRange) {
-                                if (isBangla) "লেনদেনের সময়কাল" else "Transaction Range"
-                            } else {
-                                if (isBangla) "সর্বশেষ লেনদেন" else "Latest Transaction"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (isRange) {
-                                "$oldestShort → $latestShort"
-                            } else {
-                                latestShort ?: oldestShort.orEmpty()
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
+                val dateShort = preview.backupDate.take(10)
+                val formatLabel = if (isBangla) preview.formatType.displayNameBn else preview.formatType.displayName
+                val metaLine = "$formatLabel • $dateShort"
+                Text(
+                    text = metaLine,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(metaLine, OutfitFontFamily),
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
-        // Migration / Deduplication Notice if applicable
+        // Concise Migration / Deduplication Notice if applicable
         if (preview.requiresMigration || preview.detectedDuplicatesCount > 0) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF3B82F6).copy(alpha = 0.1f),
-                border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.3f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.VerifiedUser,
-                        contentDescription = null,
-                        tint = Color(0xFF3B82F6),
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = buildString {
-                            if (preview.requiresMigration) {
-                                append(
-                                    if (isBangla) "লিগ্যাসি ফরম্যাট কনভার্ট করা হয়েছে। "
-                                    else "Legacy format converted. "
-                                )
-                            }
-                            if (preview.detectedDuplicatesCount > 0) {
-                                append(
-                                    if (isBangla) "${preview.detectedDuplicatesCount}টি ডুপ্লিকেট বাদ দেওয়া হয়েছে।"
-                                    else "${preview.detectedDuplicatesCount} duplicates skipped."
-                                )
-                            }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
+            Spacer(modifier = Modifier.height(8.dp))
+            val dupCountStr = CurrencyFormatter.formatNumber(preview.detectedDuplicatesCount, language)
+            val noticeText = buildString {
+                if (preview.requiresMigration) {
+                    append(if (isBangla) "লিগ্যাসি ফরম্যাট কনভার্ট" else "Legacy format converted")
+                }
+                if (preview.detectedDuplicatesCount > 0) {
+                    if (isNotEmpty()) append(" • ")
+                    append(
+                        if (isBangla) "${dupCountStr}টি ডুপ্লিকেট বাদ"
+                        else "$dupCountStr duplicates skipped"
                     )
                 }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.VerifiedUser,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = noticeText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(noticeText, OutfitFontFamily)
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Records Summary Grid
+        // Key Record Counts Grid
+        val recordsHeading = if (isBangla) "রেকর্ডসমূহ" else "Records"
         Text(
-            text = if (isBangla) "শনাক্তকৃত রেকর্ডসমূহ" else "Records in Backup",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            text = recordsHeading,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = bilingualFontFamily(recordsHeading, OutfitFontFamily),
+                fontWeight = FontWeight.Bold
+            ),
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(8.dp))
@@ -438,7 +412,8 @@ private fun Step1BackupPreviewContent(
                     icon = Icons.Default.AccountBalance,
                     label = if (isBangla) "অ্যাকাউন্ট" else "Accounts",
                     count = preview.accountsCount,
-                    accent = Color(0xFF2563EB),
+                    accent = MaterialTheme.colorScheme.primary,
+                    language = language,
                     isDark = isDark
                 )
                 BackupMetricChip(
@@ -446,7 +421,8 @@ private fun Step1BackupPreviewContent(
                     icon = Icons.Default.ReceiptLong,
                     label = if (isBangla) "লেনদেন" else "Transactions",
                     count = preview.transactionsCount,
-                    accent = Color(0xFF10B981),
+                    accent = incomeColor,
+                    language = language,
                     isDark = isDark
                 )
             }
@@ -460,97 +436,77 @@ private fun Step1BackupPreviewContent(
                     label = if (isBangla) "ক্যাটাগরি" else "Categories",
                     count = preview.categoriesCount,
                     accent = Color(0xFF8B5CF6),
+                    language = language,
                     isDark = isDark
                 )
-                BackupMetricChip(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.Category,
-                    label = if (isBangla) "সাবক্যাটাগরি" else "Subcategories",
-                    count = preview.subcategoriesCount,
-                    accent = Color(0xFFEC4899),
-                    isDark = isDark
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 BackupMetricChip(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Default.PieChart,
                     label = if (isBangla) "বাজেট" else "Budgets",
                     count = preview.budgetsCount,
                     accent = Color(0xFFF59E0B),
-                    isDark = isDark
-                )
-                BackupMetricChip(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.SwapHoriz,
-                    label = if (isBangla) "ঋণ ও ধার" else "Debts & Loans",
-                    count = preview.debtsCount,
-                    accent = Color(0xFFEF4444),
+                    language = language,
                     isDark = isDark
                 )
             }
-            if (preview.savingsGoalsCount > 0 || preview.hasSettings) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isDark) Color(0xFF252A3D) else Color(0xFFF1F5F9),
-                    modifier = Modifier.fillMaxWidth()
+            if (preview.debtsCount > 0 || preview.subcategoriesCount > 0 || preview.savingsGoalsCount > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Savings,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isBangla) "অন্যান্য রেকর্ড" else "Other Records",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
-                            )
-                        }
-                        Text(
-                            text = buildString {
-                                if (preview.hasSettings) append(if (isBangla) "সেটিংস" else "App Settings")
-                                if (preview.savingsGoalsCount > 0) {
-                                    if (isNotEmpty()) append(" • ")
-                                    append("${preview.savingsGoalsCount} Goals")
-                                }
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                    BackupMetricChip(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.SwapHoriz,
+                        label = if (isBangla) "ঋণ ও ধার" else "Debts & Loans",
+                        count = preview.debtsCount,
+                        accent = expenseColor,
+                        language = language,
+                        isDark = isDark
+                    )
+                    if (preview.savingsGoalsCount > 0) {
+                        BackupMetricChip(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Default.Savings,
+                            label = if (isBangla) "সঞ্চয় লক্ষ্য" else "Goals",
+                            count = preview.savingsGoalsCount,
+                            accent = incomeColor,
+                            language = language,
+                            isDark = isDark
+                        )
+                    } else {
+                        BackupMetricChip(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Default.Category,
+                            label = if (isBangla) "সাবক্যাটাগরি" else "Subcategories",
+                            count = preview.subcategoriesCount,
+                            accent = Color(0xFFEC4899),
+                            language = language,
+                            isDark = isDark
                         )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // Restoration Mode Selection
+        // Restore Mode Selection (Clean & Concise, no secondary badge clutter)
+        val modeHeading = if (isBangla) "রিস্টোর মোড" else "Restore Mode"
         Text(
-            text = if (isBangla) "রিস্টোর মোড" else "Restoration Mode",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            text = modeHeading,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = bilingualFontFamily(modeHeading, OutfitFontFamily),
+                fontWeight = FontWeight.Bold
+            ),
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(8.dp))
 
         RestoreModeOptionCard(
             selected = selectedMode == RestoreMode.REPLACE_ALL,
-            title = if (isBangla) "সব প্রতিস্থাপন (Replace All)" else "Replace All",
-            description = if (isBangla)
-                "বর্তমান সব ডাটা মুছে ব্যাকআপ দিয়ে প্রতিস্থাপন করবে।"
-            else
-                "Overwrites existing data with this backup.",
-            badgeText = if (isBangla) "সব মুছবে" else "Destructive",
-            badgeColor = ExpenseRed,
+            title = if (isBangla) "সব প্রতিস্থাপন" else "Replace All",
+            description = if (isBangla) "বর্তমান ডাটা মুছে ব্যাকআপ বসবে" else "Overwrites existing data",
+            accentColor = expenseColor,
             isDark = isDark,
             testTag = "mode_replace_all_card",
             onClick = { onSelectMode(RestoreMode.REPLACE_ALL) }
@@ -560,59 +516,72 @@ private fun Step1BackupPreviewContent(
 
         RestoreModeOptionCard(
             selected = selectedMode == RestoreMode.MERGE,
-            title = if (isBangla) "ডাটা মার্জ (Merge)" else "Merge Data",
-            description = if (isBangla)
-                "বর্তমান ডাটা রেখে নতুন রেকর্ড যোগ করবে।"
-            else
-                "Keeps current data and adds new records.",
-            badgeText = if (isBangla) "নিরাপদ" else "Safe",
-            badgeColor = IncomeGreen,
+            title = if (isBangla) "ডাটা মার্জ" else "Merge Data",
+            description = if (isBangla) "বর্তমান ডাটা রেখে নতুন রেকর্ড যোগ হবে" else "Keeps current data, adds new",
+            accentColor = MaterialTheme.colorScheme.primary,
             isDark = isDark,
             testTag = "mode_merge_card",
             onClick = { onSelectMode(RestoreMode.MERGE) }
         )
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        // Action Buttons
+        // Action Buttons (Generous contentPadding + dynamic heightIn to prevent any cropping)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            val changeFileLabel = if (isBangla) "অন্য ফাইল" else "Change File"
             OutlinedButton(
                 onClick = onPickAnotherFile,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
+                    .weight(1.1f)
+                    .heightIn(min = 48.dp)
                     .testTag("pick_another_file_btn")
             ) {
                 Icon(
                     imageVector = Icons.Default.FolderOpen,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (isBangla) "অন্য ফাইল" else "Change File",
-                    fontWeight = FontWeight.SemiBold
+                    text = changeFileLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(changeFileLabel, OutfitFontFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp
+                    ),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center
                 )
             }
 
+            val continueLabel = if (isBangla) "পরবর্তী" else "Continue"
             Button(
                 onClick = onProceedToConfirm,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 ),
                 modifier = Modifier
-                    .weight(1.2f)
-                    .height(48.dp)
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
                     .testTag("proceed_to_confirm_btn")
             ) {
                 Text(
-                    text = if (isBangla) "পরবর্তী ধাপ" else "Continue",
-                    fontWeight = FontWeight.Bold
+                    text = continueLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(continueLabel, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    ),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -624,211 +593,203 @@ private fun Step2ConfirmationContent(
     preview: BackupPreview,
     mode: RestoreMode,
     isBangla: Boolean,
+    language: AppLanguage,
     isDark: Boolean,
     onBack: () -> Unit,
     onExportFreshBackup: () -> Unit,
-    onConfirmRestore: () -> Unit,
-    onCancel: () -> Unit
+    onConfirmRestore: () -> Unit
 ) {
     val isReplaceAll = mode == RestoreMode.REPLACE_ALL
+    val expenseColor = semanticExpenseColor(isDark)
+    val accentColor = if (isReplaceAll) expenseColor else MaterialTheme.colorScheme.primary
+    val countStr = CurrencyFormatter.formatNumber(preview.totalRecordsCount, language)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(22.dp)
+            .padding(20.dp)
     ) {
-        // Caution Icon Header
+        // Header
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
                 shape = CircleShape,
-                color = (if (isReplaceAll) ExpenseRed else MaterialTheme.colorScheme.primary).copy(alpha = 0.14f),
-                modifier = Modifier.size(64.dp)
+                color = accentColor.copy(alpha = 0.14f),
+                modifier = Modifier.size(54.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isReplaceAll) Icons.Default.WarningAmber else Icons.Default.MergeType,
-                        contentDescription = "Confirmation Warning",
-                        tint = if (isReplaceAll) ExpenseRed else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(34.dp)
+                        contentDescription = if (isBangla) "নিশ্চিতকরণ" else "Confirmation",
+                        tint = accentColor,
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
+            val confirmTitle = if (isReplaceAll) {
+                if (isBangla) "বর্তমান ডাটা প্রতিস্থাপন করবেন?" else "Replace Existing Data?"
+            } else {
+                if (isBangla) "ডাটা মার্জ নিশ্চিত করুন" else "Confirm Data Merge"
+            }
             Text(
-                text = if (isReplaceAll) {
-                    if (isBangla) "বর্তমান ডাটা প্রতিস্থাপন করবেন?" else "Replace Existing Data?"
-                } else {
-                    if (isBangla) "ডাটা মার্জ নিশ্চিত করুন" else "Confirm Data Merge"
-                },
+                text = confirmTitle,
                 style = MaterialTheme.typography.titleLarge.copy(
+                    fontFamily = bilingualFontFamily(confirmTitle, OutfitFontFamily),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp
+                    fontSize = 19.sp
                 ),
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(4.dp))
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Concise Impact Summary Box
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = accentColor.copy(alpha = if (isDark) 0.14f else 0.08f),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.32f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val summaryText = if (isReplaceAll) {
+                if (isBangla)
+                    "বর্তমান ডাটা মুছে ব্যাকআপের ${countStr}টি রেকর্ড দিয়ে প্রতিস্থাপিত হবে।"
+                else
+                    "Current data will be replaced with $countStr backup records."
+            } else {
+                if (isBangla)
+                    "বর্তমান ডাটার সাথে ${countStr}টি নতুন রেকর্ড যোগ হবে।"
+                else
+                    "$countStr records will be merged. Duplicates are skipped."
+            }
             Text(
-                text = if (isBangla) "ধাপ ২/৩ • চূড়ান্ত নিশ্চিতকরণ" else "Step 2 of 3 • Final Confirmation",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = summaryText,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = bilingualFontFamily(summaryText, OutfitFontFamily),
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(14.dp)
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Warning / Explanation Box
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = if (isReplaceAll) {
-                ExpenseRed.copy(alpha = 0.08f)
-            } else {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-            },
-            border = BorderStroke(
-                1.dp,
-                if (isReplaceAll) ExpenseRed.copy(alpha = 0.35f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = if (isReplaceAll) {
-                        if (isBangla)
-                            "⚠️ বর্তমান সকল অ্যাকাউন্ট, লেনদেন ও বাজেট মুছে এই ব্যাকআপের ${preview.totalRecordsCount}টি রেকর্ড দিয়ে প্রতিস্থাপিত হবে।"
-                        else
-                            "⚠️ All current accounts, transactions, and budgets will be replaced with ${preview.totalRecordsCount} records from this backup."
-                    } else {
-                        if (isBangla)
-                            "বর্তমান ডাটার সাথে ${preview.totalRecordsCount}টি নতুন রেকর্ড যোগ করা হবে। ডুপ্লিকেট বাদ দেওয়া হবে।"
-                        else
-                            "${preview.totalRecordsCount} records will be merged with your existing data. Duplicates are skipped."
-                    },
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Security,
-                        contentDescription = null,
-                        tint = IncomeGreen,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isBangla)
-                            "ব্যর্থ হলে পূর্বের ডাটা অক্ষত থাকবে।"
-                        else
-                            "Safe rollback: current data is kept if restore fails.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Recommendation to create a fresh backup first
+        // Compact Optional Safety Backup Row
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = if (isDark) Color(0xFF252A3D) else Color(0xFFF8FAFC),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.42f else 0.55f),
+            border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isBangla) "আগে ব্যাকআপ রাখবেন?" else "Backup current wallet?",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (isBangla)
-                            "প্রতিস্থাপনের আগে একটি কপি সংরক্ষণ করুন।"
-                        else
-                            "Save a quick copy before overwriting.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
+                val backupPrompt = if (isBangla) "আগে বর্তমান ব্যাকআপ রাখবেন?" else "Backup current wallet first?"
+                Text(
+                    text = backupPrompt,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(backupPrompt, OutfitFontFamily),
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                val backupBtnLabel = if (isBangla) "ব্যাকআপ" else "Backup"
                 OutlinedButton(
                     onClick = onExportFreshBackup,
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.testTag("export_fresh_backup_btn")
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .testTag("export_fresh_backup_btn")
                 ) {
                     Icon(
                         imageVector = Icons.Default.FileDownload,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = if (isBangla) "ব্যাকআপ" else "Backup",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = backupBtnLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = bilingualFontFamily(backupBtnLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
-        // Action Buttons
+        // Action Buttons (Zero horizontal/vertical cropping on Replace & Restore / Back)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            val backLabel = if (isBangla) "পেছনে" else "Back"
             OutlinedButton(
                 onClick = onBack,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
+                    .weight(0.75f)
+                    .heightIn(min = 48.dp)
                     .testTag("confirm_back_btn")
             ) {
                 Text(
-                    text = if (isBangla) "পেছনে" else "Back",
-                    fontWeight = FontWeight.SemiBold
+                    text = backLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(backLabel, OutfitFontFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    ),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center
                 )
             }
 
+            val confirmBtnLabel = if (isReplaceAll) {
+                if (isBangla) "প্রতিস্থাপন করুন" else "Replace & Restore"
+            } else {
+                if (isBangla) "মার্জ করুন" else "Merge Data"
+            }
             Button(
                 onClick = onConfirmRestore,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isReplaceAll) ExpenseRed else MaterialTheme.colorScheme.primary
+                    containerColor = accentColor
                 ),
                 modifier = Modifier
-                    .weight(1.3f)
-                    .height(48.dp)
+                    .weight(1.45f)
+                    .heightIn(min = 48.dp)
                     .testTag("confirm_start_restore_btn")
             ) {
                 Text(
-                    text = if (isReplaceAll) {
-                        if (isBangla) "প্রতিস্থাপন করুন" else "Replace & Restore"
-                    } else {
-                        if (isBangla) "মার্জ করুন" else "Merge Data"
-                    },
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    text = confirmBtnLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(confirmBtnLabel, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    ),
+                    color = Color.White,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -838,8 +799,8 @@ private fun Step2ConfirmationContent(
 @Composable
 private fun Step3RestoringProgressContent(
     progress: RestoreProgress,
-    mode: RestoreMode,
     isBangla: Boolean,
+    language: AppLanguage,
     isDark: Boolean
 ) {
     val animatedProgress by animateFloatAsState(
@@ -850,7 +811,7 @@ private fun Step3RestoringProgressContent(
 
     val pulseTransition = rememberInfiniteTransition(label = "pulse")
     val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.4f,
+        initialValue = 0.45f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(800),
@@ -862,37 +823,42 @@ private fun Step3RestoringProgressContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(24.dp),
+            .padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(84.dp)
+            modifier = Modifier.size(76.dp)
         ) {
             CircularProgressIndicator(
-                modifier = Modifier.size(84.dp),
+                modifier = Modifier.size(76.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                 strokeWidth = 6.dp,
                 strokeCap = StrokeCap.Round
             )
+            val pctText = CurrencyFormatter.formatPercent(progress.percentage, language)
             Text(
-                text = "${progress.percentage}%",
+                text = pctText,
                 style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = bilingualFontFamily(pctText, OutfitFontFamily),
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 18.sp
+                    fontSize = 17.sp,
+                    fontFeatureSettings = "tnum"
                 ),
                 color = MaterialTheme.colorScheme.primary
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
+        val titleText = if (isBangla) "ওয়ালেট পুনরুদ্ধার হচ্ছে" else "Restoring Wallet"
         Text(
-            text = if (isBangla) "আপনার ওয়ালেট পুনরুদ্ধার করা হচ্ছে" else "Restoring Your Wallet",
+            text = titleText,
             style = MaterialTheme.typography.titleLarge.copy(
+                fontFamily = bilingualFontFamily(titleText, OutfitFontFamily),
                 fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+                fontSize = 19.sp
             ),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurface
@@ -900,24 +866,25 @@ private fun Step3RestoringProgressContent(
 
         Spacer(modifier = Modifier.height(4.dp))
 
+        val stageText = if (isBangla) progress.stage.titleBn else progress.stage.titleEn
         Text(
-            text = if (isBangla)
-                "ধাপ ${progress.stage.stepNumber}/${progress.stage.totalSteps} • ${progress.stage.titleBn}"
-            else
-                "Stage ${progress.stage.stepNumber} of ${progress.stage.totalSteps} • ${progress.stage.titleEn}",
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            text = stageText,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = bilingualFontFamily(stageText, OutfitFontFamily),
+                fontWeight = FontWeight.SemiBold
+            ),
             color = MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha),
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (progress.isIndeterminate) {
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp)),
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
             )
@@ -926,57 +893,32 @@ private fun Step3RestoringProgressContent(
                 progress = { animatedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp)),
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (isDark) Color(0xFF252A3D) else Color(0xFFF8FAFC),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                if (progress.totalRecords > 0) {
-                    Text(
-                        text = if (isBangla)
-                            "${progress.processedRecords} / ${progress.totalRecords} রেকর্ড প্রসেস করা হয়েছে"
-                        else
-                            "${progress.processedRecords} of ${progress.totalRecords} records processed",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                }
-                Text(
-                    text = progress.statusDetail.ifBlank {
-                        if (isBangla) progress.stage.titleBn else progress.stage.titleEn
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
+        if (progress.totalRecords > 0) {
+            Spacer(modifier = Modifier.height(10.dp))
+            val processedStr = CurrencyFormatter.formatNumber(progress.processedRecords, language)
+            val totalStr = CurrencyFormatter.formatNumber(progress.totalRecords, language)
+            val progressCountText = if (isBangla) {
+                "$processedStr / $totalStr রেকর্ড"
+            } else {
+                "$processedStr / $totalStr records"
             }
+            Text(
+                text = progressCountText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = bilingualFontFamily(progressCountText, OutfitFontFamily),
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = if (isBangla)
-                "রিস্টোর হচ্ছে, অনুগ্রহ করে অপেক্ষা করুন..."
-            else
-                "Restoring data, please wait...",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
@@ -984,39 +926,45 @@ private fun Step3RestoringProgressContent(
 private fun Step4RestoreSuccessContent(
     summary: RestoreResultSummary,
     isBangla: Boolean,
+    language: AppLanguage,
     currencySymbol: String,
     isDark: Boolean,
     onGoToDashboard: () -> Unit
 ) {
+    val incomeColor = semanticIncomeColor(isDark)
+    val totalRestoredStr = CurrencyFormatter.formatNumber(summary.totalRestoredRecords, language)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(22.dp),
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
             shape = CircleShape,
-            color = IncomeGreen.copy(alpha = 0.15f),
-            modifier = Modifier.size(68.dp)
+            color = incomeColor.copy(alpha = 0.15f),
+            modifier = Modifier.size(58.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Success",
-                    tint = IncomeGreen,
-                    modifier = Modifier.size(40.dp)
+                    contentDescription = if (isBangla) "সফল" else "Success",
+                    tint = incomeColor,
+                    modifier = Modifier.size(34.dp)
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        val successTitle = if (isBangla) "ওয়ালেট পুনরুদ্ধার সম্পন্ন!" else "Wallet Restored Successfully!"
         Text(
-            text = if (isBangla) "ওয়ালেট সফলভাবে পুনরুদ্ধার হয়েছে!" else "Wallet Restored Successfully!",
+            text = successTitle,
             style = MaterialTheme.typography.titleLarge.copy(
+                fontFamily = bilingualFontFamily(successTitle, OutfitFontFamily),
                 fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+                fontSize = 19.sp
             ),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurface
@@ -1024,112 +972,135 @@ private fun Step4RestoreSuccessContent(
 
         Spacer(modifier = Modifier.height(4.dp))
 
+        val restoredSub = if (isBangla) {
+            "${totalRestoredStr}টি রেকর্ড পুনরুদ্ধার ও যাচাইকৃত"
+        } else {
+            "$totalRestoredStr records restored & verified"
+        }
         Text(
-            text = if (isBangla)
-                "মোট ${summary.totalRestoredRecords}টি রেকর্ড যাচাই ও সংরক্ষণ করা হয়েছে"
-            else
-                "${summary.totalRestoredRecords} total records imported and verified",
-            style = MaterialTheme.typography.bodyMedium,
-            color = IncomeGreen,
-            fontWeight = FontWeight.SemiBold
+            text = restoredSub,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = bilingualFontFamily(restoredSub, OutfitFontFamily),
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = incomeColor,
+            textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // Detailed Breakdown Card
+        // Compact Breakdown Card
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = if (isDark) Color(0xFF252A3D) else Color(0xFFF8FAFC),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.42f else 0.55f),
+            border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SummaryStatRow(
-                    label = if (isBangla) "পুনরুদ্ধার মোড" else "Restore Mode",
+                    label = if (isBangla) "মোড" else "Mode",
                     value = if (isBangla) summary.mode.titleBn else summary.mode.titleEn
                 )
                 SummaryStatRow(
-                    label = if (isBangla) "ইমপোর্টকৃত লেনদেন" else "Imported Transactions",
-                    value = "${summary.transactionsRestored}"
+                    label = if (isBangla) "লেনদেন" else "Transactions",
+                    value = CurrencyFormatter.formatNumber(summary.transactionsRestored, language)
                 )
                 SummaryStatRow(
-                    label = if (isBangla) "পুনরুদ্ধারকৃত অ্যাকাউন্ট" else "Accounts Restored",
-                    value = "${summary.accountsRestored}"
+                    label = if (isBangla) "অ্যাকাউন্ট" else "Accounts",
+                    value = CurrencyFormatter.formatNumber(summary.accountsRestored, language)
                 )
+                val catStr = CurrencyFormatter.formatNumber(summary.categoriesRestored, language)
+                val subStr = CurrencyFormatter.formatNumber(summary.subcategoriesRestored, language)
                 SummaryStatRow(
-                    label = if (isBangla) "ক্যাটাগরি ও সাবক্যাটাগরি" else "Categories & Subcategories",
-                    value = "${summary.categoriesRestored} / ${summary.subcategoriesRestored}"
+                    label = if (isBangla) "ক্যাটাগরি" else "Categories",
+                    value = if (summary.subcategoriesRestored > 0) "$catStr / $subStr" else catStr
                 )
-                SummaryStatRow(
-                    label = if (isBangla) "বাজেট ও ঋণ" else "Budgets & Debts",
-                    value = "${summary.budgetsRestored} budgets • ${summary.debtsRestored} debts"
-                )
+                if (summary.budgetsRestored > 0 || summary.debtsRestored > 0) {
+                    val bStr = CurrencyFormatter.formatNumber(summary.budgetsRestored, language)
+                    val dStr = CurrencyFormatter.formatNumber(summary.debtsRestored, language)
+                    SummaryStatRow(
+                        label = if (isBangla) "বাজেট ও ঋণ" else "Budgets & Debts",
+                        value = "$bStr / $dStr"
+                    )
+                }
                 if (summary.skippedDuplicatesCount > 0) {
                     SummaryStatRow(
-                        label = if (isBangla) "বাদ দেওয়া ডুপ্লিকেট রেকর্ড" else "Skipped Duplicates",
-                        value = "${summary.skippedDuplicatesCount}",
+                        label = if (isBangla) "ডুপ্লিকেট বাদ" else "Duplicates Skipped",
+                        value = CurrencyFormatter.formatNumber(summary.skippedDuplicatesCount, language),
                         valueColor = Color(0xFFF59E0B)
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                SummaryStatRow(
-                    label = if (isBangla) "যাচাইকৃত নিট সম্পদ" else "Verified Net Worth",
-                    value = CurrencyFormatter.format(summary.verifiedNetWorth, currencySymbol),
-                    valueColor = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VerifiedUser,
+                            contentDescription = null,
+                            tint = incomeColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        val netWorthLabel = if (isBangla) "যাচাইকৃত নিট সম্পদ" else "Verified Net Worth"
+                        Text(
+                            text = netWorthLabel,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = bilingualFontFamily(netWorthLabel, OutfitFontFamily),
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    val netWorthValue = CurrencyFormatter.format(
+                        summary.verifiedNetWorth,
+                        currencySymbol,
+                        language = language
+                    )
+                    Text(
+                        text = netWorthValue,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = bilingualFontFamily(netWorthValue, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
-        // Integrity Verified Banner
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = IncomeGreen.copy(alpha = 0.1f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.VerifiedUser,
-                    contentDescription = null,
-                    tint = IncomeGreen,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isBangla)
-                        "ড্যাশবোর্ড ব্যালেন্স, বাজেট এবং ক্যাটাগরি হিসাব যাচাই করা হয়েছে।"
-                    else
-                        "Dashboard balances, budgets, and category analytics have been refreshed and verified.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
+        val dashLabel = if (isBangla) "ড্যাশবোর্ডে যান" else "Go to Dashboard"
         Button(
             onClick = onGoToDashboard,
             shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
                 .testTag("go_to_dashboard_btn")
         ) {
             Text(
-                text = if (isBangla) "ড্যাশবোর্ডে যান" else "Go to Dashboard",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
+                text = dashLabel,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = bilingualFontFamily(dashLabel, OutfitFontFamily),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                ),
+                color = Color.White,
+                maxLines = 1
             )
         }
     }
@@ -1145,90 +1116,101 @@ private fun Step4RestoreErrorContent(
     onDismiss: () -> Unit
 ) {
     var showTechDetails by remember { mutableStateOf(false) }
+    val expenseColor = semanticExpenseColor(isDark)
+    val incomeColor = semanticIncomeColor(isDark)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(22.dp),
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
             shape = CircleShape,
-            color = ExpenseRed.copy(alpha = 0.14f),
-            modifier = Modifier.size(64.dp)
+            color = expenseColor.copy(alpha = 0.14f),
+            modifier = Modifier.size(56.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Default.ErrorOutline,
-                    contentDescription = "Restore Error",
-                    tint = ExpenseRed,
-                    modifier = Modifier.size(34.dp)
+                    contentDescription = if (isBangla) "রিস্টোর ত্রুটি" else "Restore Error",
+                    tint = expenseColor,
+                    modifier = Modifier.size(30.dp)
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        val errTitle = if (isBangla) error.userTitleBn else error.userTitleEn
         Text(
-            text = if (isBangla) error.userTitleBn else error.userTitleEn,
+            text = errTitle,
             style = MaterialTheme.typography.titleLarge.copy(
+                fontFamily = bilingualFontFamily(errTitle, OutfitFontFamily),
                 fontWeight = FontWeight.Bold,
-                fontSize = 20.sp
+                fontSize = 19.sp
             ),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
+        val errMsg = if (isBangla) error.userMessageBn else error.userMessageEn
         Text(
-            text = if (isBangla) error.userMessageBn else error.userMessageEn,
-            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+            text = errMsg,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = bilingualFontFamily(errMsg, OutfitFontFamily),
+                lineHeight = 20.sp
+            ),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Safety Preservation Reassurance
         if (error.existingDataPreserved) {
+            Spacer(modifier = Modifier.height(12.dp))
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = IncomeGreen.copy(alpha = 0.1f),
-                border = BorderStroke(1.dp, IncomeGreen.copy(alpha = 0.3f)),
+                color = incomeColor.copy(alpha = 0.1f),
+                border = BorderStroke(1.dp, incomeColor.copy(alpha = 0.3f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Security,
                         contentDescription = null,
-                        tint = IncomeGreen,
-                        modifier = Modifier.size(18.dp)
+                        tint = incomeColor,
+                        modifier = Modifier.size(17.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
+                    val safeMsg = if (isBangla) {
+                        "বর্তমান ডাটা অপরিবর্তিত রয়েছে।"
+                    } else {
+                        "Your existing data was not changed."
+                    }
                     Text(
-                        text = if (isBangla)
-                            "আপনার বর্তমান ওয়ালেট ডাটা সম্পূর্ণ অক্ষুণ্ণ ও নিরাপদ রয়েছে।"
-                        else
-                            "Your existing wallet data has been preserved and was not changed.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        text = safeMsg,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = bilingualFontFamily(safeMsg, OutfitFontFamily),
+                            fontWeight = FontWeight.Medium
+                        ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Expandable Technical Diagnostics
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = if (isDark) Color(0xFF252A3D) else Color(0xFFF8FAFC),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.42f else 0.55f),
+            border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { showTechDetails = !showTechDetails }
@@ -1240,9 +1222,13 @@ private fun Step4RestoreErrorContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val techLabel = if (isBangla) "টেকনিক্যাল বিবরণ" else "Technical Details"
                     Text(
-                        text = if (isBangla) "টেকনিক্যাল বিবরণ (ডিবাগিং)" else "Technical Details",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        text = techLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = bilingualFontFamily(techLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Icon(
@@ -1268,7 +1254,7 @@ private fun Step4RestoreErrorContent(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp
                             ),
-                            color = ExpenseRed
+                            color = expenseColor
                         )
                         Text(
                             text = "Stage: ${error.failedStage.stepNumber}/${error.failedStage.totalSteps} (${error.failedStage.titleEn})",
@@ -1301,43 +1287,60 @@ private fun Step4RestoreErrorContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            val closeLabel = if (isBangla) "বন্ধ" else "Close"
             OutlinedButton(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
+                    .weight(0.85f)
+                    .heightIn(min = 48.dp)
                     .testTag("error_close_btn")
             ) {
                 Text(
-                    text = if (isBangla) "বন্ধ করুন" else "Close",
-                    fontWeight = FontWeight.SemiBold
+                    text = closeLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(closeLabel, OutfitFontFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    ),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center
                 )
             }
 
+            val anotherFileLabel = if (isBangla) "অন্য ফাইল" else "Change File"
             Button(
                 onClick = onPickAnotherFile,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier
-                    .weight(1.3f)
-                    .height(48.dp)
+                    .weight(1.35f)
+                    .heightIn(min = 48.dp)
                     .testTag("error_try_another_btn")
             ) {
                 Icon(
                     imageVector = Icons.Default.FolderOpen,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (isBangla) "অন্য ফাইল বাছুন" else "Select Another File",
-                    fontWeight = FontWeight.Bold
+                    text = anotherFileLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(anotherFileLabel, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    ),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -1351,45 +1354,51 @@ private fun BackupMetricChip(
     label: String,
     count: Int,
     accent: Color,
+    language: AppLanguage,
     isDark: Boolean
 ) {
+    val countText = CurrencyFormatter.formatNumber(count, language)
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = if (isDark) Color(0xFF252A3D) else Color(0xFFF8FAFC),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.2f))
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.42f else 0.55f),
+        border = BorderStroke(0.9.dp, accent.copy(alpha = 0.22f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(9.dp),
                 color = accent.copy(alpha = 0.14f),
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(30.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Text(
-                    text = "$count",
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    text = countText,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = bilingualFontFamily(countText, OutfitFontFamily),
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp
+                        fontSize = 15.sp,
+                        fontFeatureSettings = "tnum"
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(label, OutfitFontFamily)
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1404,76 +1413,63 @@ private fun RestoreModeOptionCard(
     selected: Boolean,
     title: String,
     description: String,
-    badgeText: String,
-    badgeColor: Color,
+    accentColor: Color,
     isDark: Boolean,
     testTag: String,
     onClick: () -> Unit
 ) {
     val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary
+        accentColor
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
     }
     val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.08f)
+        accentColor.copy(alpha = if (isDark) 0.16f else 0.08f)
     } else {
-        if (isDark) Color(0xFF252A3D) else Color(0xFFF8FAFC)
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.42f else 0.55f)
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = containerColor,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
+        border = BorderStroke(if (selected) 1.6.dp else 0.9.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.Top
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             RadioButton(
                 selected = selected,
                 onClick = onClick,
                 colors = RadioButtonDefaults.colors(
-                    selectedColor = MaterialTheme.colorScheme.primary
+                    selectedColor = accentColor
                 ),
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = badgeColor.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            ),
-                            color = badgeColor,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = bilingualFontFamily(title, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = if (selected) accentColor else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(description, OutfitFontFamily)
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1493,12 +1489,18 @@ private fun SummaryStatRow(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = bilingualFontFamily(label, OutfitFontFamily)
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = bilingualFontFamily(value, OutfitFontFamily),
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            ),
             color = valueColor
         )
     }

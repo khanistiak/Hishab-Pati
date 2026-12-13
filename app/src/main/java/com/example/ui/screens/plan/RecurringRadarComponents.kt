@@ -1,6 +1,8 @@
 package com.example.ui.screens.plan
 
-import androidx.activity.compose.BackHandler
+import android.view.View
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -10,21 +12,23 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,10 +43,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +64,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,43 +77,60 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.backup.FinancialIntegrityValidator
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.SavingsAccountKind
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.isSavingsAccount
+import com.example.data.local.entity.savingsInstallmentAmount
+import com.example.data.local.entity.savingsKind
 import com.example.data.model.AppLanguage
+import com.example.data.model.SavingsInstrument
+import com.example.data.model.SavingsInstrumentType
 import com.example.data.model.TransactionType
 import com.example.ui.components.CalculatorEvaluator
 import com.example.ui.components.CalculatorKeypad
@@ -114,6 +138,7 @@ import com.example.ui.components.CategoryIcon
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.formatCalculatorDisplayExpression
 import com.example.ui.components.formatEvaluatedNumber
+import com.example.ui.components.getIconForName
 import com.example.ui.components.rememberReducedMotionEnabled
 import com.example.ui.screens.transaction.CategorySelectionSheetStyle
 import com.example.ui.theme.ExpenseRed
@@ -121,6 +146,7 @@ import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.semanticExpenseColor
+import kotlinx.coroutines.launch
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
@@ -137,7 +163,9 @@ data class RecurringCommitmentRule(
     val subcategory: String = "",
     val accountId: String = "",
     val dayOfMonth: Int = 1,
-    val notes: String = ""
+    val notes: String = "",
+    val linkedDpsAccountId: String = "",
+    val linkedDpsInstrumentId: String = ""
 )
 
 enum class RecurringDueStatus {
@@ -166,7 +194,9 @@ data class RecurringRadarItem(
     val isCustomRule: Boolean,
     val lastLoggedTimestamp: Long? = null,
     val lastLoggedAmount: Double? = null,
-    val lastLoggedTransactionId: String? = null
+    val lastLoggedTransactionId: String? = null,
+    val linkedDpsAccountId: String = "",
+    val linkedDpsInstrumentId: String = ""
 )
 
 data class PendingRecurringLogState(
@@ -230,7 +260,11 @@ object RecurringRadarCalculator {
         val categoriesByLower = categories.associateBy { it.name.trim().lowercase(Locale.US) }
 
         val eligibleTxsDesc = transactions
-            .filter { tx -> tx.type == TransactionType.EXPENSE || tx.type == TransactionType.INCOME }
+            .filter { tx ->
+                tx.type == TransactionType.EXPENSE ||
+                    tx.type == TransactionType.INCOME ||
+                    (tx.type == TransactionType.TRANSFER && extractRuleId(tx.notes) != null)
+            }
             .sortedByDescending { it.timestamp }
 
         val latestTxByRuleId = HashMap<String, TransactionEntity>()
@@ -282,8 +316,13 @@ object RecurringRadarCalculator {
             val key = normalizedKey(cleanTitle, rule.type)
             val isLogged = rule.id in loggedRuleIdsThisMonth || key in loggedKeysThisMonth
             val (status, delta) = resolveStatusAndDelta(rule.dayOfMonth, isLogged)
-            val resolvedAccount = accountsById[rule.accountId] ?: defaultAccount
-            val (iconName, colorHex) = resolveCategoryVisual(rule.category, rule.type)
+            val isDpsLinked = rule.linkedDpsAccountId.isNotBlank() || rule.linkedDpsInstrumentId.isNotBlank()
+            val resolvedAccount = accountsById[rule.accountId] ?: if (isDpsLinked) null else defaultAccount
+            val (iconName, colorHex) = if (isDpsLinked) {
+                "savings" to "#059669"
+            } else {
+                resolveCategoryVisual(rule.category, rule.type)
+            }
             val latestTx = latestTxByRuleId[rule.id] ?: latestTxByKey[key]
 
             itemsByKey[key] = RecurringRadarItem(
@@ -305,7 +344,9 @@ object RecurringRadarCalculator {
                 isCustomRule = true,
                 lastLoggedTimestamp = latestTx?.timestamp,
                 lastLoggedAmount = latestTx?.amount,
-                lastLoggedTransactionId = latestTx?.id
+                lastLoggedTransactionId = latestTx?.id,
+                linkedDpsAccountId = rule.linkedDpsAccountId,
+                linkedDpsInstrumentId = rule.linkedDpsInstrumentId
             )
         }
 
@@ -756,16 +797,39 @@ private fun RecurringRadarItemRow(
         Spacer(modifier = Modifier.width(10.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.5.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (item.linkedDpsAccountId.isNotBlank() || item.linkedDpsInstrumentId.isNotBlank()) {
+                    val dpsBadgeColor = semanticIncomeColor(isDark)
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = dpsBadgeColor.copy(alpha = if (isDark) 0.20f else 0.12f)
+                    ) {
+                        Text(
+                            text = AppStrings.t("dps_recurring_badge", language),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = dpsBadgeColor
+                            ),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(2.dp))
 
@@ -1031,13 +1095,32 @@ fun AddRecurringCommitmentSheet(
     onDismiss: () -> Unit,
     onSave: (RecurringCommitmentRule) -> Unit,
     editingRule: RecurringCommitmentRule? = null,
-    subcategories: List<SubcategoryEntity> = emptyList()
+    subcategories: List<SubcategoryEntity> = emptyList(),
+    savingsInstruments: List<SavingsInstrument> = emptyList()
 ) {
     val isBn = language == AppLanguage.BANGLA
-    val isEditing = editingRule != null
+    val isEditing = editingRule != null && editingRule.id.isNotBlank()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var isCalculatorVisible by remember { mutableStateOf(false) }
+    val latestCalcVisibleForSheet by rememberUpdatedState(isCalculatorVisible)
+    val sheetCoroutineScope = rememberCoroutineScope()
+    var isDismissing by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { targetValue ->
+            !(targetValue == SheetValue.Hidden && latestCalcVisibleForSheet)
+        }
+    )
     val visibleAccounts = remember(accounts) { accounts.filter { !it.isHidden }.ifEmpty { accounts } }
+    val spendingAccounts = remember(visibleAccounts) {
+        visibleAccounts.filter { !it.isSavingsAccount() }.ifEmpty { visibleAccounts }
+    }
+    val dpsAccounts = remember(visibleAccounts) {
+        visibleAccounts.filter { it.savingsKind() == SavingsAccountKind.DPS }
+    }
+    val dpsInstruments = remember(savingsInstruments) {
+        savingsInstruments.filter { it.instrumentType == SavingsInstrumentType.DPS }
+    }
 
     val initialAmountStr = remember(editingRule) {
         val amt = editingRule?.amount ?: 0.0
@@ -1065,7 +1148,6 @@ fun AddRecurringCommitmentSheet(
                 ?: Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
         )
     }
-    var isCalculatorVisible by remember { mutableStateOf(false) }
 
     val availableCategories = remember(categories, selectedType) {
         categories.filter { cat ->
@@ -1127,10 +1209,21 @@ fun AddRecurringCommitmentSheet(
         }
     }
 
-    var selectedAccountId by remember(editingRule?.id, visibleAccounts) {
+    var linkedDpsAccountId by remember(editingRule?.id) {
+        mutableStateOf(editingRule?.linkedDpsAccountId ?: "")
+    }
+    var linkedDpsInstrumentId by remember(editingRule?.id) {
+        mutableStateOf(editingRule?.linkedDpsInstrumentId ?: "")
+    }
+    val isDpsLinked = linkedDpsAccountId.isNotBlank() || linkedDpsInstrumentId.isNotBlank()
+    val selectableWallets = remember(isDpsLinked, spendingAccounts, visibleAccounts) {
+        if (isDpsLinked) spendingAccounts else visibleAccounts
+    }
+
+    var selectedAccountId by remember(editingRule?.id, selectableWallets) {
         mutableStateOf(
-            editingRule?.accountId?.takeIf { id -> visibleAccounts.any { it.id == id } }
-                ?: visibleAccounts.firstOrNull()?.id
+            editingRule?.accountId?.takeIf { id -> selectableWallets.any { it.id == id } }
+                ?: selectableWallets.firstOrNull()?.id
                 ?: ""
         )
     }
@@ -1138,7 +1231,7 @@ fun AddRecurringCommitmentSheet(
     val evaluatedAmount = remember(amountExpression) {
         CalculatorEvaluator.evaluate(amountExpression).takeIf { !it.isNaN() && !it.isInfinite() } ?: 0.0
     }
-    val canSave = title.trim().isNotEmpty() && evaluatedAmount > 0.0 && selectedAccountId.isNotBlank()
+    val canSave = title.trim().isNotEmpty() && evaluatedAmount > 0.0 && (selectedAccountId.isNotBlank() || isDpsLinked)
 
     val commitAndCloseCalculator: () -> Unit = {
         val evaluated = CalculatorEvaluator.evaluate(amountExpression)
@@ -1149,13 +1242,12 @@ fun AddRecurringCommitmentSheet(
     }
 
     // Track input focus, soft keyboard, and calculator visibility so Back dismisses
-    // the active calculator or keyboard/focus first instead of closing the whole sheet.
+    // the active calculator first, then keyboard/focus, and only then closes the sheet.
     val hostDensity = LocalDensity.current
     val isHostImeVisible = WindowInsets.ime.getBottom(hostDensity) > 0
     var isDialogImeVisible by remember { mutableStateOf(false) }
     var isTitleFocused by remember { mutableStateOf(false) }
     val isAnyImeVisible = isHostImeVisible || isDialogImeVisible
-    val isBackIntercepted = isCalculatorVisible || isTitleFocused || isAnyImeVisible
 
     val expenseAccent = semanticExpenseColor(isDark)
     val incomeAccent = semanticIncomeColor(isDark)
@@ -1170,13 +1262,24 @@ fun AddRecurringCommitmentSheet(
     )
     val selectedThemePillBg = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.11f)
     val selectedThemePillBorder = BorderStroke(1.35.dp, MaterialTheme.colorScheme.primary)
+    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (isCalculatorVisible) {
+                commitAndCloseCalculator()
+            } else {
+                onDismiss()
+            }
+        },
         sheetState = sheetState,
+        shape = sheetShape,
         containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        modifier = Modifier.statusBarsPadding(),
         properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = !isBackIntercepted
+            shouldDismissOnBackPress = false
         )
     ) {
         val dialogDensity = LocalDensity.current
@@ -1198,33 +1301,61 @@ fun AddRecurringCommitmentSheet(
             wasImeVisible = isAnyImeVisible
         }
 
-        // Smart Back handling: dismiss Calculator first, or dismiss keyboard / Name focus before closing sheet
-        BackHandler(enabled = isBackIntercepted) {
-            if (isCalculatorVisible) {
-                commitAndCloseCalculator()
-            } else {
-                keyboardController?.hide()
-                focusManager.clearFocus(force = true)
+        // Intercept Back gestures directly on the Dialog's own OnBackPressedDispatcher:
+        // 1) Close in-app Calculator first, 2) Dismiss keyboard/focus next, 3) Only then close sheet.
+        ModalBottomSheetBackHandler {
+            when {
+                isCalculatorVisible -> commitAndCloseCalculator()
+                isAnyImeVisible || isTitleFocused -> {
+                    keyboardController?.hide()
+                    focusManager.clearFocus(force = true)
+                }
+                else -> {
+                    if (!isDismissing) {
+                        isDismissing = true
+                        sheetCoroutineScope.launch {
+                            try {
+                                sheetState.hide()
+                            } finally {
+                                onDismiss()
+                            }
+                        }
+                    }
+                }
             }
         }
+
+        val formScrollState = rememberScrollState()
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(sheetShape)
                 .heightIn(min = if (isCalculatorVisible) 440.dp else 0.dp)
                 .animateContentSize(animationSpec = tween(durationMillis = 200))
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 6.dp)
-                    .testTag("add_recurring_commitment_sheet"),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .testTag("add_recurring_commitment_sheet")
             ) {
-                // Header
+                // Sleek compact drag handle inside Box (no excess 48dp white bar, dims with calculator scrim)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f))
+                    )
+                }
+
+                // Pinned Sheet Header (never scrolls into status bar)
                 val headerTitle = if (isEditing) {
                     AppStrings.t("edit_recurring_item", language)
                 } else {
@@ -1236,6 +1367,9 @@ fun AddRecurringCommitmentSheet(
                     "Track monthly bills & subscriptions with 1-tap logging"
                 }
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -1276,6 +1410,24 @@ fun AddRecurringCommitmentSheet(
                     }
                 }
 
+                if (formScrollState.value > 0) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.50f)
+                    )
+                }
+
+                // Clipped scrollable form body cleanly below the pinned header
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .clipToBounds()
+                        .verticalScroll(formScrollState)
+                        .then(if (!isAnyImeVisible) Modifier.navigationBarsPadding() else Modifier)
+                        .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+
                 // Semantic Type Toggle: Expenses (Red) / Income (Green)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1302,6 +1454,10 @@ fun AddRecurringCommitmentSheet(
                         Surface(
                             onClick = {
                                 selectedType = type
+                                if (type == TransactionType.INCOME) {
+                                    linkedDpsAccountId = ""
+                                    linkedDpsInstrumentId = ""
+                                }
                                 focusManager.clearFocus(force = true)
                                 keyboardController?.hide()
                             },
@@ -1339,6 +1495,137 @@ fun AddRecurringCommitmentSheet(
                                         color = textColor
                                     )
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Optional DPS Link Selector (when DPS accounts or instruments exist)
+                if (selectedType == TransactionType.EXPENSE && (dpsAccounts.isNotEmpty() || dpsInstruments.isNotEmpty())) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val linkedDpsLabel = AppStrings.t("linked_dps_label", language)
+                        Text(
+                            text = linkedDpsLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = bilingualFontFamily(linkedDpsLabel, OutfitFontFamily),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        )
+                        val dpsAccent = incomeAccent
+                        val noneLabel = if (isBn) "সাধারণ বিল" else "Standard bill"
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(end = 4.dp)
+                        ) {
+                            item(key = "dps_none") {
+                                val isNone = !isDpsLinked
+                                Surface(
+                                    onClick = {
+                                        linkedDpsAccountId = ""
+                                        linkedDpsInstrumentId = ""
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isNone) selectedThemePillBg else unselectedPillBg,
+                                    border = if (isNone) selectedThemePillBorder else unselectedPillBorder
+                                ) {
+                                    Text(
+                                        text = noneLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = bilingualFontFamily(noneLabel, OutfitFontFamily),
+                                            fontWeight = if (isNone) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isNone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                            items(dpsAccounts, key = { "dps_acc_${it.id}" }) { dpsAcc ->
+                                val isPicked = linkedDpsAccountId == dpsAcc.id
+                                val instAmt = dpsAcc.savingsInstallmentAmount()
+                                Surface(
+                                    onClick = {
+                                        linkedDpsAccountId = dpsAcc.id
+                                        linkedDpsInstrumentId = ""
+                                        if (title.isBlank()) title = dpsAcc.name
+                                        if (amountExpression.isBlank() && instAmt > 0.0) {
+                                            amountExpression = formatEvaluatedNumber(instAmt)
+                                        }
+                                        if (selectedAccountId == dpsAcc.id) {
+                                            selectedAccountId = spendingAccounts.firstOrNull { it.id != dpsAcc.id }?.id ?: ""
+                                        }
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isPicked) dpsAccent.copy(alpha = if (isDark) 0.22f else 0.12f) else unselectedPillBg,
+                                    border = if (isPicked) BorderStroke(1.4.dp, dpsAccent) else unselectedPillBorder,
+                                    modifier = Modifier.testTag("recurring_dps_acc_${dpsAcc.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Savings,
+                                            contentDescription = null,
+                                            tint = dpsAccent,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = dpsAcc.name,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = bilingualFontFamily(dpsAcc.name, OutfitFontFamily),
+                                                fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isPicked) dpsAccent else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            items(dpsInstruments, key = { "dps_inst_${it.id}" }) { dpsInst ->
+                                val isPicked = linkedDpsInstrumentId == dpsInst.id
+                                val dpsName = dpsInst.title.ifBlank { dpsInst.providerName.ifBlank { "DPS" } }
+                                Surface(
+                                    onClick = {
+                                        linkedDpsInstrumentId = dpsInst.id
+                                        linkedDpsAccountId = ""
+                                        if (title.isBlank()) title = dpsName
+                                        if (amountExpression.isBlank() && dpsInst.installmentAmount > 0.0) {
+                                            amountExpression = formatEvaluatedNumber(dpsInst.installmentAmount)
+                                        }
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isPicked) dpsAccent.copy(alpha = if (isDark) 0.22f else 0.12f) else unselectedPillBg,
+                                    border = if (isPicked) BorderStroke(1.4.dp, dpsAccent) else unselectedPillBorder,
+                                    modifier = Modifier.testTag("recurring_dps_inst_${dpsInst.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Savings,
+                                            contentDescription = null,
+                                            tint = dpsAccent,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = dpsName,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = bilingualFontFamily(dpsName, OutfitFontFamily),
+                                                fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isPicked) dpsAccent else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1597,9 +1884,29 @@ fun AddRecurringCommitmentSheet(
                     }
                 }
 
-                // Category picker with inline Subcategory pills directly below the tapped Category
+                // Horizontal scrolling Categories with inline Subcategory pills anchored directly below the tapped Category
                 if (availableCategories.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val subcategoriesByCategory = remember(subcategories) {
+                        subcategories.groupBy { it.categoryId }.mapValues { (_, list) ->
+                            list.sortedBy { it.sortOrder }
+                        }
+                    }
+                    val categoryListState = rememberLazyListState()
+                    val categoryCoroutineScope = rememberCoroutineScope()
+                    val pillBaseStyle = MaterialTheme.typography.labelMedium
+                    var categoryContainerRootX by remember { mutableFloatStateOf(0f) }
+                    var categoryContainerWidthPx by remember { mutableFloatStateOf(0f) }
+                    val pillCenterXById = remember { mutableStateMapOf<String, Float>() }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                categoryContainerRootX = coords.positionInRoot().x
+                                categoryContainerWidthPx = coords.size.width.toFloat()
+                            },
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         val categorySectionLabel = if (isBn) "ক্যাটাগরি" else "Category"
                         Text(
                             text = categorySectionLabel,
@@ -1609,239 +1916,264 @@ fun AddRecurringCommitmentSheet(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         )
-                        val textMeasurer = rememberTextMeasurer()
-                        val pillBaseStyle = MaterialTheme.typography.labelMedium
-                        val density = LocalDensity.current
-                        val subcategoriesByCategory = remember(subcategories) {
-                            subcategories.groupBy { it.categoryId }.mapValues { (_, list) ->
-                                list.sortedBy { it.sortOrder }
+
+                        LazyRow(
+                            state = categoryListState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("recurring_categories_row"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(end = 4.dp)
+                        ) {
+                            itemsIndexed(availableCategories, key = { _, cat -> cat.id }) { index, cat ->
+                                val isPicked = selectedCategory.equals(cat.name, ignoreCase = true)
+                                val catSubs = subcategoriesByCategory[cat.id].orEmpty()
+                                val hasSubs = catSubs.isNotEmpty()
+                                val isExpanded = hasSubs && expandedCategoryId == cat.id
+                                val displayName = cat.getDisplayName(language)
+                                val chevronRotation by animateFloatAsState(
+                                    targetValue = if (isExpanded) 180f else 0f,
+                                    animationSpec = tween(durationMillis = 180),
+                                    label = "recurring_cat_chevron_${cat.id}"
+                                )
+
+                                Surface(
+                                    onClick = {
+                                        selectedCategory = cat.name
+                                        if (catSubs.none { it.name.equals(selectedSubcategory, ignoreCase = true) }) {
+                                            selectedSubcategory = ""
+                                        }
+                                        val nextExpandedId = if (hasSubs) {
+                                            if (isExpanded && isPicked) null else cat.id
+                                        } else {
+                                            null
+                                        }
+                                        expandedCategoryId = nextExpandedId
+                                        if (nextExpandedId != null) {
+                                            categoryCoroutineScope.launch {
+                                                categoryListState.animateScrollToItem(index, scrollOffset = -24)
+                                            }
+                                        }
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isPicked) selectedThemePillBg else unselectedPillBg,
+                                    border = if (isPicked) selectedThemePillBorder else unselectedPillBorder,
+                                    modifier = Modifier
+                                        .onGloballyPositioned { coords ->
+                                            val centerX = (coords.positionInRoot().x - categoryContainerRootX) +
+                                                (coords.size.width / 2f)
+                                            pillCenterXById[cat.id] = centerX
+                                        }
+                                        .testTag("recurring_category_pill_${cat.name}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        CategoryIcon(
+                                            iconName = cat.iconName,
+                                            colorHex = cat.colorHex,
+                                            size = 22.dp
+                                        )
+                                        Text(
+                                            text = displayName,
+                                            style = pillBaseStyle.copy(
+                                                fontFamily = bilingualFontFamily(displayName, OutfitFontFamily),
+                                                fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isPicked) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
+                                            ),
+                                            maxLines = 1
+                                        )
+                                        if (hasSubs) {
+                                            Icon(
+                                                imageVector = Icons.Default.KeyboardArrowDown,
+                                                contentDescription = null,
+                                                tint = if (isPicked) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier
+                                                    .size(14.dp)
+                                                    .graphicsLayer { rotationZ = chevronRotation }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val maxRowWidthPx = with(density) { maxWidth.toPx() }
-                            val spacingPx = with(density) { 8.dp.toPx() }
-                            val baseChromePx = with(density) { (11.dp * 2 + 22.dp + 6.dp + 4.dp).toPx() }
-                            val chevronChromePx = with(density) { (4.dp + 14.dp).toPx() }
+                        // Subcategory pills anchored directly underneath the tapped category pill
+                        val expandedCat = remember(availableCategories, expandedCategoryId) {
+                            availableCategories.firstOrNull { it.id == expandedCategoryId }
+                        }
+                        val expandedSubs = expandedCat?.let { subcategoriesByCategory[it.id] }.orEmpty()
 
-                            val categoryRows = remember(availableCategories, subcategoriesByCategory, maxRowWidthPx, language) {
-                                val rows = mutableListOf<List<CategoryEntity>>()
-                                var currentRow = mutableListOf<CategoryEntity>()
-                                var currentWidthPx = 0f
+                        AnimatedVisibility(
+                            visible = expandedCat != null && expandedSubs.isNotEmpty(),
+                            enter = expandVertically(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                fadeIn(animationSpec = tween(160)),
+                            exit = shrinkVertically(animationSpec = tween(160, easing = FastOutSlowInEasing)) +
+                                fadeOut(animationSpec = tween(120))
+                        ) {
+                            val activeCat = expandedCat
+                            val isNoneSelected = selectedSubcategory.isBlank()
+                            val noneLabel = if (isBn) "কোনোটি না" else "None"
+                            val rawCenterX = activeCat?.let { pillCenterXById[it.id] }
+                            val trayBg = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.10f else 0.055f)
+                            val trayBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
 
-                                availableCategories.forEach { cat ->
-                                    val displayName = cat.getDisplayName(language)
-                                    val hasSubs = subcategoriesByCategory[cat.id]?.isNotEmpty() == true
-                                    val measuredTextPx = textMeasurer.measure(
-                                        text = displayName,
-                                        style = pillBaseStyle.copy(
-                                            fontFamily = bilingualFontFamily(displayName, OutfitFontFamily),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    ).size.width.toFloat()
-                                    val pillWidthPx = baseChromePx + measuredTextPx + (if (hasSubs) chevronChromePx else 0f)
-
-                                    val neededWidth = if (currentRow.isEmpty()) pillWidthPx else currentWidthPx + spacingPx + pillWidthPx
-                                    if (currentRow.isNotEmpty() && neededWidth > maxRowWidthPx) {
-                                        rows.add(currentRow)
-                                        currentRow = mutableListOf(cat)
-                                        currentWidthPx = pillWidthPx
-                                    } else {
-                                        currentRow.add(cat)
-                                        currentWidthPx = neededWidth
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                // Subtle pointer notch aligned right below the tapped category pill
+                                if (rawCenterX != null && categoryContainerWidthPx > 0f) {
+                                    val minMarginPx = with(dialogDensity) { 22.dp.toPx() }
+                                    val maxCenterPx = (categoryContainerWidthPx - minMarginPx).coerceAtLeast(minMarginPx)
+                                    val targetPointerX = rawCenterX.coerceIn(minMarginPx, maxCenterPx)
+                                    val animatedPointerX by animateFloatAsState(
+                                        targetValue = targetPointerX,
+                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                        label = "recurring_sub_pointer_x"
+                                    )
+                                    val isPointerVisible = rawCenterX in -12f..(categoryContainerWidthPx + 12f)
+                                    if (isPointerVisible) {
+                                        Canvas(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(7.dp)
+                                        ) {
+                                            val halfBase = 6.dp.toPx()
+                                            val cx = animatedPointerX.coerceIn(halfBase + 8.dp.toPx(), size.width - halfBase - 8.dp.toPx())
+                                            val triangle = Path().apply {
+                                                moveTo(cx - halfBase, size.height)
+                                                lineTo(cx, 0f)
+                                                lineTo(cx + halfBase, size.height)
+                                                close()
+                                            }
+                                            drawPath(path = triangle, color = trayBg)
+                                            val outline = Path().apply {
+                                                moveTo(cx - halfBase, size.height)
+                                                lineTo(cx, 0f)
+                                                lineTo(cx + halfBase, size.height)
+                                            }
+                                            drawPath(
+                                                path = outline,
+                                                color = trayBorderColor,
+                                                style = Stroke(width = 1.dp.toPx())
+                                            )
+                                        }
                                     }
                                 }
-                                if (currentRow.isNotEmpty()) {
-                                    rows.add(currentRow)
-                                }
-                                rows
-                            }
 
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                categoryRows.forEach { rowCats ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = trayBg,
+                                    border = BorderStroke(1.dp, trayBorderColor),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("recurring_subcategory_row")
                                     ) {
-                                        rowCats.forEach { cat ->
-                                            val isPicked = selectedCategory.equals(cat.name, ignoreCase = true)
-                                            val catSubs = subcategoriesByCategory[cat.id].orEmpty()
-                                            val hasSubs = catSubs.isNotEmpty()
-                                            val isExpanded = hasSubs && expandedCategoryId == cat.id
-                                            val displayName = cat.getDisplayName(language)
-                                            val chevronRotation by animateFloatAsState(
-                                                targetValue = if (isExpanded) 180f else 0f,
-                                                animationSpec = tween(durationMillis = 180),
-                                                label = "recurring_cat_chevron_${cat.id}"
-                                            )
-
+                                        item(key = "none") {
                                             Surface(
                                                 onClick = {
-                                                    selectedCategory = cat.name
-                                                    if (catSubs.none { it.name.equals(selectedSubcategory, ignoreCase = true) }) {
-                                                        selectedSubcategory = ""
+                                                    if (activeCat != null) {
+                                                        selectedCategory = activeCat.name
                                                     }
-                                                    expandedCategoryId = if (hasSubs) {
-                                                        if (isExpanded && isPicked) null else cat.id
-                                                    } else {
-                                                        null
-                                                    }
+                                                    selectedSubcategory = ""
                                                     focusManager.clearFocus(force = true)
                                                     keyboardController?.hide()
                                                 },
-                                                shape = RoundedCornerShape(14.dp),
-                                                color = if (isPicked) selectedThemePillBg else unselectedPillBg,
-                                                border = if (isPicked) selectedThemePillBorder else unselectedPillBorder,
-                                                modifier = Modifier.testTag("recurring_category_pill_${cat.name}")
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isNoneSelected) selectedThemePillBg else MaterialTheme.colorScheme.surface,
+                                                border = if (isNoneSelected) selectedThemePillBorder else unselectedPillBorder
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                                 ) {
-                                                    CategoryIcon(
-                                                        iconName = cat.iconName,
-                                                        colorHex = cat.colorHex,
-                                                        size = 22.dp
-                                                    )
+                                                    if (isNoneSelected) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                    }
                                                     Text(
-                                                        text = displayName,
-                                                        style = pillBaseStyle.copy(
-                                                            fontFamily = bilingualFontFamily(displayName, OutfitFontFamily),
-                                                            fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                                            color = if (isPicked) {
+                                                        text = noneLabel,
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontFamily = bilingualFontFamily(noneLabel, OutfitFontFamily),
+                                                            fontWeight = if (isNoneSelected) FontWeight.Bold else FontWeight.Medium,
+                                                            color = if (isNoneSelected) {
                                                                 MaterialTheme.colorScheme.primary
                                                             } else {
                                                                 MaterialTheme.colorScheme.onSurface
                                                             }
-                                                        ),
-                                                        maxLines = 1
-                                                    )
-                                                    if (hasSubs) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.KeyboardArrowDown,
-                                                            contentDescription = null,
-                                                            tint = if (isPicked) {
-                                                                MaterialTheme.colorScheme.primary
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                                            },
-                                                            modifier = Modifier
-                                                                .size(14.dp)
-                                                                .graphicsLayer { rotationZ = chevronRotation }
                                                         )
-                                                    }
+                                                    )
                                                 }
                                             }
                                         }
-                                    }
 
-                                    // Inline subcategory pills directly underneath the tapped category's row (no standalone Subcategory header)
-                                    val expandedCatInRow = rowCats.firstOrNull { it.id == expandedCategoryId }
-                                    val rowSubs = expandedCatInRow?.let { subcategoriesByCategory[it.id] }.orEmpty()
-                                    AnimatedVisibility(visible = expandedCatInRow != null && rowSubs.isNotEmpty()) {
-                                        val activeCat = expandedCatInRow
-                                        val isNoneSelected = selectedSubcategory.isBlank()
-                                        val noneLabel = if (isBn) "কোনোটি না" else "None"
-
-                                        LazyRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            contentPadding = PaddingValues(top = 2.dp, bottom = 2.dp, end = 4.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("recurring_subcategory_row")
-                                        ) {
-                                            item(key = "none") {
-                                                Surface(
-                                                    onClick = {
-                                                        if (activeCat != null) {
-                                                            selectedCategory = activeCat.name
-                                                        }
-                                                        selectedSubcategory = ""
-                                                        focusManager.clearFocus(force = true)
-                                                        keyboardController?.hide()
-                                                    },
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = if (isNoneSelected) selectedThemePillBg else unselectedPillBg,
-                                                    border = if (isNoneSelected) selectedThemePillBorder else unselectedPillBorder
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                                    ) {
-                                                        if (isNoneSelected) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Check,
-                                                                contentDescription = null,
-                                                                tint = MaterialTheme.colorScheme.primary,
-                                                                modifier = Modifier.size(13.dp)
-                                                            )
-                                                        }
-                                                        Text(
-                                                            text = noneLabel,
-                                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                                fontFamily = bilingualFontFamily(noneLabel, OutfitFontFamily),
-                                                                fontWeight = if (isNoneSelected) FontWeight.Bold else FontWeight.Medium,
-                                                                color = if (isNoneSelected) {
-                                                                    MaterialTheme.colorScheme.primary
-                                                                } else {
-                                                                    MaterialTheme.colorScheme.onSurface
-                                                                }
-                                                            )
-                                                        )
+                                        itemsIndexed(expandedSubs, key = { _, sub -> sub.id }) { index, sub ->
+                                            val isSubPicked = selectedSubcategory.equals(sub.name, ignoreCase = true)
+                                            val subLabel = sub.getDisplayName(language)
+                                            val bulletColor = CategorySelectionSheetStyle.subcategoryBulletColor(index, isDark)
+                                            Surface(
+                                                onClick = {
+                                                    if (activeCat != null) {
+                                                        selectedCategory = activeCat.name
                                                     }
-                                                }
-                                            }
-
-                                            itemsIndexed(rowSubs, key = { _, sub -> sub.id }) { index, sub ->
-                                                val isSubPicked = selectedSubcategory.equals(sub.name, ignoreCase = true)
-                                                val subLabel = sub.getDisplayName(language)
-                                                val bulletColor = CategorySelectionSheetStyle.subcategoryBulletColor(index, isDark)
-                                                Surface(
-                                                    onClick = {
-                                                        if (activeCat != null) {
-                                                            selectedCategory = activeCat.name
-                                                        }
-                                                        selectedSubcategory = if (isSubPicked) "" else sub.name
-                                                        focusManager.clearFocus(force = true)
-                                                        keyboardController?.hide()
-                                                    },
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = if (isSubPicked) selectedThemePillBg else unselectedPillBg,
-                                                    border = if (isSubPicked) selectedThemePillBorder else unselectedPillBorder
+                                                    selectedSubcategory = if (isSubPicked) "" else sub.name
+                                                    focusManager.clearFocus(force = true)
+                                                    keyboardController?.hide()
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isSubPicked) selectedThemePillBg else MaterialTheme.colorScheme.surface,
+                                                border = if (isSubPicked) selectedThemePillBorder else unselectedPillBorder
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(6.dp)
-                                                                .clip(CircleShape)
-                                                                .background(bulletColor)
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(bulletColor)
+                                                    )
+                                                    Text(
+                                                        text = subLabel,
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontFamily = bilingualFontFamily(subLabel, OutfitFontFamily),
+                                                            fontWeight = if (isSubPicked) FontWeight.Bold else FontWeight.Medium,
+                                                            color = if (isSubPicked) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurface
+                                                            }
                                                         )
-                                                        Text(
-                                                            text = subLabel,
-                                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                                fontFamily = bilingualFontFamily(subLabel, OutfitFontFamily),
-                                                                fontWeight = if (isSubPicked) FontWeight.Bold else FontWeight.Medium,
-                                                                color = if (isSubPicked) {
-                                                                    MaterialTheme.colorScheme.primary
-                                                                } else {
-                                                                    MaterialTheme.colorScheme.onSurface
-                                                                }
-                                                            )
+                                                    )
+                                                    if (isSubPicked) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(13.dp)
                                                         )
-                                                        if (isSubPicked) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Check,
-                                                                contentDescription = null,
-                                                                tint = MaterialTheme.colorScheme.primary,
-                                                                modifier = Modifier.size(13.dp)
-                                                            )
-                                                        }
                                                     }
                                                 }
                                             }
@@ -1853,10 +2185,16 @@ fun AddRecurringCommitmentSheet(
                     }
                 }
 
-                // Wallet picker styled with each account/wallet's own original color
-                if (visibleAccounts.isNotEmpty()) {
+                // Wallet cards styled like WalletCardItem (soft icon badge, name, balance, selected border/tint & checkmark)
+                if (selectableWallets.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val walletSectionLabel = if (isBn) "ওয়ালেট" else "Wallet"
+                        val walletSectionLabel = if (isDpsLinked) {
+                            AppStrings.t("pay_from_wallet_label", language)
+                        } else if (isBn) {
+                            "ওয়ালেট"
+                        } else {
+                            "Wallet"
+                        }
                         Text(
                             text = walletSectionLabel,
                             style = MaterialTheme.typography.labelMedium.copy(
@@ -1867,10 +2205,10 @@ fun AddRecurringCommitmentSheet(
                         )
                         val fallbackPrimary = MaterialTheme.colorScheme.primary
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(end = 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
                         ) {
-                            items(visibleAccounts, key = { it.id }) { acc ->
+                            items(selectableWallets, key = { it.id }) { acc ->
                                 val isPicked = selectedAccountId == acc.id
                                 val rawWalletColor = remember(acc.colorHex, fallbackPrimary) {
                                     try {
@@ -1894,65 +2232,110 @@ fun AddRecurringCommitmentSheet(
                                         }
                                     }
                                 }
-                                val walletPillBg = if (isPicked) {
-                                    rawWalletColor.copy(alpha = if (isDark) 0.24f else 0.14f)
-                                } else {
-                                    rawWalletColor.copy(alpha = if (isDark) 0.10f else 0.06f)
-                                }
-                                val walletPillBorder = if (isPicked) {
-                                    BorderStroke(1.5.dp, walletAccent)
-                                } else {
-                                    BorderStroke(1.dp, walletAccent.copy(alpha = if (isDark) 0.36f else 0.28f))
-                                }
+                                val balanceStr = CurrencyFormatter.format(acc.balance, currencySymbol, language = language)
+                                val balanceColor = if (acc.balance >= 0.0) incomeAccent else expenseAccent
+
                                 Surface(
                                     onClick = {
                                         selectedAccountId = acc.id
                                         focusManager.clearFocus(force = true)
                                         keyboardController?.hide()
                                     },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = walletPillBg,
-                                    border = walletPillBorder,
-                                    modifier = Modifier.testTag("recurring_wallet_pill_${acc.id}")
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        width = if (isPicked) 1.8.dp else 1.dp,
+                                        color = if (isPicked) {
+                                            walletAccent
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.72f)
+                                        }
+                                    ),
+                                    shadowElevation = if (isPicked) 3.dp else 1.dp,
+                                    modifier = Modifier
+                                        .width(148.dp)
+                                        .testTag("recurring_wallet_pill_${acc.id}")
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                    ) {
-                                        CategoryIcon(
-                                            iconName = acc.iconName,
-                                            colorHex = acc.colorHex,
-                                            size = 20.dp
-                                        )
-                                        Text(
-                                            text = acc.name,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFamily = bilingualFontFamily(acc.name, OutfitFontFamily),
-                                                fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isPicked) {
-                                                    walletAccent
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (isPicked) {
+                                                    rawWalletColor.copy(alpha = if (isDark) 0.16f else 0.11f)
+                                                } else if (isDark) {
+                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.20f)
                                                 } else {
-                                                    MaterialTheme.colorScheme.onSurface
+                                                    Color.Transparent
                                                 }
                                             )
-                                        )
-                                        if (isPicked) {
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(16.dp)
-                                                    .clip(CircleShape)
-                                                    .background(walletAccent),
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(walletAccent.copy(alpha = if (isDark) 0.22f else 0.14f)),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = if (walletAccent.luminance() > 0.65f) Color(0xFF0F172A) else Color.White,
-                                                    modifier = Modifier.size(10.dp)
+                                                    imageVector = getIconForName(acc.iconName),
+                                                    contentDescription = acc.name,
+                                                    tint = walletAccent,
+                                                    modifier = Modifier.size(18.dp)
                                                 )
                                             }
+
+                                            if (isPicked) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(20.dp)
+                                                        .clip(CircleShape)
+                                                        .background(walletAccent),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = AppStrings.t("selected", language),
+                                                        tint = if (walletAccent.luminance() > 0.65f) Color(0xFF0F172A) else Color.White,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                }
+                                            }
                                         }
+
+                                        Spacer(modifier = Modifier.height(8.dp))
+
+                                        Text(
+                                            text = acc.name,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = bilingualFontFamily(acc.name, OutfitFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+
+                                        Spacer(modifier = Modifier.height(2.dp))
+
+                                        Text(
+                                            text = balanceStr,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = bilingualFontFamily(balanceStr, OutfitFontFamily),
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 12.sp,
+                                                color = balanceColor,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -2008,7 +2391,9 @@ fun AddRecurringCommitmentSheet(
                                         subcategory = selectedSubcategory,
                                         accountId = selectedAccountId,
                                         dayOfMonth = dayOfMonth,
-                                        notes = editingRule?.notes ?: ""
+                                        notes = editingRule?.notes ?: "",
+                                        linkedDpsAccountId = linkedDpsAccountId,
+                                        linkedDpsInstrumentId = linkedDpsInstrumentId
                                     )
                                 )
                             }
@@ -2032,7 +2417,8 @@ fun AddRecurringCommitmentSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
             }
 
             // Soft dim scrim + In-App Calculator Keypad sliding up from bottom on Amount tap
@@ -2073,6 +2459,7 @@ fun AddRecurringCommitmentSheet(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .navigationBarsPadding()
             ) {
                 CalculatorKeypad(
                     expression = amountExpression,
@@ -2086,6 +2473,59 @@ fun AddRecurringCommitmentSheet(
                     currencySymbol = currencySymbol
                 )
             }
+        }
+    }
+}
+
+/**
+ * Registers a Back callback directly on the ModalBottomSheet's own ComponentDialog
+ * OnBackPressedDispatcher (handling both legacy KEYCODE_BACK and API 33+ predictive Back
+ * when paired with `ModalBottomSheetProperties(shouldDismissOnBackPress = false)`).
+ * Safely waits for window attachment so the Dialog's ViewTreeOnBackPressedDispatcherOwner
+ * is always found.
+ */
+@Composable
+internal fun ModalBottomSheetBackHandler(
+    onBack: () -> Unit
+) {
+    val dialogView = LocalView.current
+    val currentOnBack by rememberUpdatedState(onBack)
+
+    DisposableEffect(dialogView) {
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                currentOnBack()
+            }
+        }
+        var registered = false
+
+        fun tryRegister(view: View) {
+            if (registered) return
+            val owner = view.findViewTreeOnBackPressedDispatcherOwner()
+                ?: view.rootView?.findViewTreeOnBackPressedDispatcherOwner()
+            if (owner != null) {
+                owner.onBackPressedDispatcher.addCallback(callback)
+                registered = true
+            }
+        }
+
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                tryRegister(v)
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        }
+
+        tryRegister(dialogView)
+        if (!registered) {
+            dialogView.addOnAttachStateChangeListener(attachListener)
+            dialogView.post { tryRegister(dialogView) }
+        }
+
+        onDispose {
+            dialogView.removeOnAttachStateChangeListener(attachListener)
+            callback.remove()
         }
     }
 }

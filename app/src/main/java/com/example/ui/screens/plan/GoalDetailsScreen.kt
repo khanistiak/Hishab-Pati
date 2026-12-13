@@ -1,11 +1,20 @@
 package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +26,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -26,15 +38,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -55,31 +71,41 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,17 +116,25 @@ import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
-import com.example.ui.components.TranslucentCard
-import com.example.ui.theme.CardBackgroundDark
-import com.example.ui.theme.ExpenseRed
-import com.example.ui.theme.IncomeGreen
-import com.example.ui.util.AppStrings
-import com.example.ui.util.CurrencyFormatter
-import com.example.ui.util.DateFormatter
+import com.example.ui.components.CalculatorEvaluator
+import com.example.ui.components.CalculatorKeypad
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.TranslucentCard
+import com.example.ui.components.formatCalculatorDisplayExpression
+import com.example.ui.components.formatEvaluatedNumber
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.navigation.rememberScreenLazyListState
+import com.example.ui.theme.CardBackgroundDark
+import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.util.AppStrings
+import com.example.ui.util.CurrencyFormatter
+import com.example.ui.util.DateFormatter
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -159,11 +193,6 @@ fun GoalDetailsScreen(
     modifier: Modifier = Modifier
 ) {
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
-    BackHandler(
-        enabled = currentSubScreen == SubScreen.GOAL_DETAILS,
-        onBack = onBack
-    )
-
     val savingsGoals by viewModel.savingsGoals.collectAsState()
     val selectedGoalState by viewModel.selectedSavingsGoal.collectAsState()
     val allContributions by viewModel.savingsGoalContributions.collectAsState()
@@ -193,6 +222,11 @@ fun GoalDetailsScreen(
 
     var activeSheetMode by remember { mutableStateOf<GoalFundSheetMode?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    BackHandler(
+        enabled = currentSubScreen == SubScreen.GOAL_DETAILS && activeSheetMode == null && !showDeleteConfirm,
+        onBack = onBack
+    )
 
     val activeAccounts = remember(accounts) {
         accounts.filter { !it.isHidden }
@@ -252,6 +286,8 @@ fun GoalDetailsScreen(
 
     val themePrimary = MaterialTheme.colorScheme.primary
     val themeSecondary = MaterialTheme.colorScheme.secondary
+    val incomeColor = semanticIncomeColor(isDark)
+    val expenseColor = semanticExpenseColor(isDark)
     val indigoVioletGradient = remember(themePrimary, themeSecondary) {
         Brush.horizontalGradient(listOf(themePrimary, themeSecondary))
     }
@@ -372,89 +408,81 @@ fun GoalDetailsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-            // 1. Hero Progress Bento Card
+            // 1. Clean Hero Progress Card (Target / Saved / Progress + Flat Metadata)
             item(key = "hero_progress_card") {
                 TranslucentCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("goal_hero_bento_card"),
-                    cornerRadius = 24.dp
+                    cornerRadius = 22.dp,
+                    isDarkTheme = isDark
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(18.dp)
                     ) {
+                        val accentColor = if (isCompleted) incomeColor else goalColor
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Squircle Goal Icon
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = goalColor.copy(alpha = if (isDark) 0.22f else 0.16f),
-                                border = BorderStroke(1.5.dp, goalColor.copy(alpha = 0.45f)),
-                                modifier = Modifier.size(56.dp)
+                                shape = RoundedCornerShape(15.dp),
+                                color = accentColor.copy(alpha = if (isDark) 0.20f else 0.14f),
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = resolveGoalIcon(goal.iconName),
                                         contentDescription = goal.name,
-                                        tint = goalColor,
-                                        modifier = Modifier.size(28.dp)
+                                        tint = accentColor,
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
+                                val savedFormatted = CurrencyFormatter.format(savedAmount, currencySymbol, language = language)
+                                val targetFormatted = "/ ${CurrencyFormatter.format(targetAmount, currencySymbol, language = language)}"
                                 Text(
-                                    text = AppStrings.t("savings_progress", language),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = CurrencyFormatter.format(savedAmount, currencySymbol, language = language),
+                                    text = savedFormatted,
                                     style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontFamily = bilingualFontFamily(savedFormatted, OutfitFontFamily),
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 24.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontFeatureSettings = "tnum"
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.testTag("goal_saved_amount_text")
                                 )
                                 Text(
-                                    text = "/ ${CurrencyFormatter.format(targetAmount, currencySymbol, language = language)}",
+                                    text = targetFormatted,
                                     style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(targetFormatted, OutfitFontFamily),
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        fontFeatureSettings = "tnum"
                                     ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.testTag("goal_target_amount_text")
                                 )
                             }
 
                             // Completion Percentage Badge
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isCompleted) {
-                                    IncomeGreen.copy(alpha = if (isDark) 0.22f else 0.14f)
-                                } else {
-                                    goalColor.copy(alpha = if (isDark) 0.22f else 0.14f)
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    (if (isCompleted) IncomeGreen else goalColor).copy(alpha = 0.35f)
-                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                color = accentColor.copy(alpha = if (isDark) 0.20f else 0.13f),
                                 modifier = Modifier.testTag("goal_completion_badge")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -462,7 +490,7 @@ fun GoalDetailsScreen(
                                         Icon(
                                             imageVector = Icons.Default.CheckCircle,
                                             contentDescription = null,
-                                            tint = IncomeGreen,
+                                            tint = incomeColor,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -470,260 +498,130 @@ fun GoalDetailsScreen(
                                     Text(
                                         text = pctLabel,
                                         style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 14.sp,
-                                            color = if (isCompleted) IncomeGreen else goalColor
+                                            fontFamily = bilingualFontFamily(pctLabel, OutfitFontFamily),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            color = accentColor,
+                                            fontFeatureSettings = "tnum"
                                         )
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                        // Smooth Progress Bar
                         LinearProgressIndicator(
                             progress = { animatedProgress },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp))
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
                                 .testTag("goal_progress_bar"),
-                            color = if (isCompleted) IncomeGreen else goalColor,
+                            color = accentColor,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(
-                                alpha = if (isDark) 0.5f else 0.85f
+                                alpha = if (isDark) 0.5f else 0.8f
                             ),
                             strokeCap = StrokeCap.Round
                         )
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Remaining amount + Status row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val remainingLabel = if (isCompleted) {
-                                AppStrings.t("goal_completed", language)
-                            } else {
-                                "${CurrencyFormatter.format(remainingAmount, currencySymbol, language = language)} ${AppStrings.t("left_suffix", language)}"
-                            }
-                            Text(
-                                text = remainingLabel,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isCompleted) IncomeGreen else MaterialTheme.colorScheme.onSurface
-                                ),
-                                modifier = Modifier.testTag("goal_remaining_text")
-                            )
-
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isCompleted) {
-                                    IncomeGreen.copy(alpha = 0.14f)
-                                } else {
-                                    themePrimary.copy(alpha = if (isDark) 0.22f else 0.10f)
-                                }
-                            ) {
-                                Text(
-                                    text = if (isCompleted) {
-                                        AppStrings.t("goal_completed", language)
-                                    } else {
-                                        AppStrings.t("goal_in_progress", language)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isCompleted) {
-                                            IncomeGreen
-                                        } else {
-                                            themePrimary
-                                        }
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
+                        val remainingLabel = if (isCompleted) {
+                            AppStrings.t("goal_completed", language)
+                        } else {
+                            "${CurrencyFormatter.format(remainingAmount, currencySymbol, language = language)} ${AppStrings.t("left_suffix", language)}"
                         }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        Text(
+                            text = remainingLabel,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = bilingualFontFamily(remainingLabel, OutfitFontFamily),
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isCompleted) incomeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                                fontFeatureSettings = "tnum"
+                            ),
+                            modifier = Modifier.testTag("goal_remaining_text")
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
 
-                        // Deadline + Suggested Pace Bento sub-tiles
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // Target Deadline Tile
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isDark) {
-                                    Color.White.copy(alpha = 0.05f)
-                                } else {
-                                    themePrimary.copy(alpha = 0.05f)
-                                },
-                                border = BorderStroke(1.dp, cardBorderColor)
+                        if (deadlineDisplayStr.isNotBlank() || (monthlyPace != null && !isCompleted)) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CalendarMonth,
-                                            contentDescription = null,
-                                            tint = GoalAmber,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                if (deadlineDisplayStr.isNotBlank()) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        val dueDisplay = if (isBn) "মেয়াদ: $deadlineDisplayStr" else "Due: $deadlineDisplayStr"
                                         Text(
-                                            text = AppStrings.t("target_deadline", language),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                                            text = dueDisplay,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = bilingualFontFamily(dueDisplay, OutfitFontFamily),
                                                 fontWeight = FontWeight.SemiBold,
-                                                fontSize = 11.sp
+                                                color = MaterialTheme.colorScheme.onSurface
                                             ),
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("goal_deadline_text")
                                         )
+                                        if (daysRemaining != null) {
+                                            val daysChipText = when {
+                                                daysRemaining > 1 -> "${CurrencyFormatter.formatNumber(daysRemaining, language)} ${AppStrings.t("days_left", language)}"
+                                                daysRemaining == 1 -> "${CurrencyFormatter.formatNumber(1, language)} ${AppStrings.t("day_left", language)}"
+                                                daysRemaining == 0 -> AppStrings.t("due_today", language)
+                                                else -> "${AppStrings.t("overdue_by", language)} ${CurrencyFormatter.formatNumber(abs(daysRemaining), language)} ${AppStrings.t("days_label", language)}"
+                                            }
+                                            val daysChipColor = when {
+                                                daysRemaining < 0 && !isCompleted -> expenseColor
+                                                daysRemaining <= 14 && !isCompleted -> GoalAmber
+                                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f)
+                                            }
+                                            Text(
+                                                text = daysChipText,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = bilingualFontFamily(daysChipText, OutfitFontFamily),
+                                                    color = daysChipColor,
+                                                    fontWeight = FontWeight.Medium
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.testTag("goal_days_remaining_text")
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    val dueDisplay = if (deadlineDisplayStr.isNotBlank()) {
-                                        if (isBn) "মেয়াদ: $deadlineDisplayStr" else "Due: $deadlineDisplayStr"
-                                    } else {
-                                        AppStrings.t("no_deadline_set", language)
-                                    }
-                                    Text(
-                                        text = dueDisplay,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("goal_deadline_text")
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    val daysChipText = when {
-                                        daysRemaining == null -> if (isBn) "ঐচ্ছিক" else "Optional"
-                                        daysRemaining > 1 -> "${CurrencyFormatter.formatNumber(daysRemaining, language)} ${AppStrings.t("days_left", language)}"
-                                        daysRemaining == 1 -> "${CurrencyFormatter.formatNumber(1, language)} ${AppStrings.t("day_left", language)}"
-                                        daysRemaining == 0 -> AppStrings.t("due_today", language)
-                                        else -> "${AppStrings.t("overdue_by", language)} ${CurrencyFormatter.formatNumber(abs(daysRemaining), language)} ${AppStrings.t("days_label", language)}"
-                                    }
-                                    val daysChipColor = when {
-                                        daysRemaining == null -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                        daysRemaining < 0 && !isCompleted -> GoalCoralRose
-                                        daysRemaining <= 14 && !isCompleted -> GoalAmber
-                                        else -> themePrimary
-                                    }
-                                    Text(
-                                        text = daysChipText,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = daysChipColor,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 11.sp
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("goal_days_remaining_text")
-                                    )
                                 }
-                            }
 
-                            // Suggested Saving Pace Tile
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isDark) {
-                                    Color.White.copy(alpha = 0.05f)
-                                } else {
-                                    themeSecondary.copy(alpha = 0.05f)
-                                },
-                                border = BorderStroke(1.dp, cardBorderColor)
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Speed,
-                                            contentDescription = null,
-                                            tint = themeSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                if (!isCompleted && monthlyPace != null) {
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        val paceCaption = AppStrings.t("suggested_pace", language)
+                                        val paceValue = "${CurrencyFormatter.format(monthlyPace, currencySymbol, language = language)} ${AppStrings.t("per_month_short", language)}"
                                         Text(
-                                            text = AppStrings.t("suggested_pace", language),
+                                            text = paceCaption,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = bilingualFontFamily(paceCaption, OutfitFontFamily),
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
                                                 fontSize = 11.sp
                                             ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    when {
-                                        isCompleted -> {
-                                            Text(
-                                                text = AppStrings.t("goal_completed", language),
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 13.sp,
-                                                    color = IncomeGreen
-                                                )
-                                            )
-                                            Spacer(modifier = Modifier.height(3.dp))
-                                            Text(
-                                                text = CurrencyFormatter.format(0.0, currencySymbol, language = language) + " " + AppStrings.t("left_suffix", language),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                                                    fontSize = 11.sp
-                                                )
-                                            )
-                                        }
-                                        monthlyPace != null && weeklyPace != null -> {
-                                            Text(
-                                                text = "${CurrencyFormatter.format(monthlyPace, currencySymbol, language = language)} ${AppStrings.t("per_month_short", language)}",
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 13.sp,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.testTag("goal_monthly_pace_text")
-                                            )
-                                            Spacer(modifier = Modifier.height(3.dp))
-                                            Text(
-                                                text = "${CurrencyFormatter.format(weeklyPace, currencySymbol, language = language)} ${AppStrings.t("per_week_short", language)}",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = themeSecondary,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 11.sp
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.testTag("goal_weekly_pace_text")
-                                            )
-                                        }
-                                        else -> {
-                                            Text(
-                                                text = AppStrings.t("set_deadline_for_pace", language),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                                    fontSize = 11.5.sp,
-                                                    lineHeight = 15.sp
-                                                ),
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                        Text(
+                                            text = paceValue,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = bilingualFontFamily(paceValue, OutfitFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                color = themePrimary,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("goal_monthly_pace_text")
+                                        )
                                     }
                                 }
                             }
@@ -732,13 +630,13 @@ fun GoalDetailsScreen(
                 }
             }
 
-            // 2. Add / Withdraw Funds Bento Action Row
+            // 2. Add / Withdraw Funds Action Row
             item(key = "fund_actions_row") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // + Add Savings (Royal Indigo-to-Electric Violet Gradient)
+                    // + Add Savings (Dynamic Theme Gradient)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -760,9 +658,11 @@ fun GoalDetailsScreen(
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
+                            val addLabel = AppStrings.t("add_savings", language)
                             Text(
-                                text = AppStrings.t("add_savings", language),
+                                text = addLabel,
                                 style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = bilingualFontFamily(addLabel, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
                                     color = Color.White
@@ -773,7 +673,7 @@ fun GoalDetailsScreen(
                         }
                     }
 
-                    // - Withdraw Bento Action
+                    // - Withdraw Action
                     val canWithdraw = savedAmount > 0.0
                     Surface(
                         modifier = Modifier
@@ -790,7 +690,7 @@ fun GoalDetailsScreen(
                         border = BorderStroke(
                             1.dp,
                             if (canWithdraw) {
-                                GoalCoralRose.copy(alpha = if (isDark) 0.45f else 0.35f)
+                                expenseColor.copy(alpha = if (isDark) 0.45f else 0.35f)
                             } else {
                                 MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                             }
@@ -811,16 +711,18 @@ fun GoalDetailsScreen(
                             Icon(
                                 imageVector = Icons.Default.Remove,
                                 contentDescription = null,
-                                tint = GoalCoralRose,
+                                tint = expenseColor,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
+                            val withdrawLabel = AppStrings.t("withdraw_funds", language)
                             Text(
-                                text = AppStrings.t("withdraw_funds", language),
+                                text = withdrawLabel,
                                 style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = bilingualFontFamily(withdrawLabel, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
-                                    color = GoalCoralRose
+                                    color = expenseColor
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1212,13 +1114,41 @@ private fun GoalFundAdjustmentSheet(
     onDismiss: () -> Unit,
     onConfirm: (amount: Double, note: String, account: AccountEntity?) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var isCalculatorVisible by remember { mutableStateOf(false) }
+    val latestCalcVisibleForSheet by rememberUpdatedState(isCalculatorVisible)
+    val sheetCoroutineScope = rememberCoroutineScope()
+    var isDismissing by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { targetValue ->
+            !(targetValue == SheetValue.Hidden && latestCalcVisibleForSheet)
+        }
+    )
     val isWithdraw = mode == GoalFundSheetMode.WITHDRAW
+    val isBn = language == AppLanguage.BANGLA
 
-    var amountInput by remember { mutableStateOf("") }
+    var amountExpression by remember { mutableStateOf("") }
     var noteInput by remember { mutableStateOf("") }
     var selectedAccount by remember(goal.id, mode, defaultAccount?.id) { mutableStateOf(defaultAccount) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val evaluatedAmount = remember(amountExpression) {
+        CalculatorEvaluator.evaluate(amountExpression).takeIf { !it.isNaN() && !it.isInfinite() } ?: 0.0
+    }
+    val commitAndCloseCalculator: () -> Unit = {
+        val evaluated = CalculatorEvaluator.evaluate(amountExpression)
+        if (!evaluated.isNaN() && !evaluated.isInfinite()) {
+            amountExpression = if (evaluated > 0.0) formatEvaluatedNumber(evaluated) else ""
+        }
+        isCalculatorVisible = false
+    }
+
+    // Track calculator, soft keyboard, and note focus so Back dismisses them before closing the sheet
+    val hostDensity = LocalDensity.current
+    val isHostImeVisible = WindowInsets.ime.getBottom(hostDensity) > 0
+    var isDialogImeVisible by remember { mutableStateOf(false) }
+    var isNoteFocused by remember { mutableStateOf(false) }
+    val isAnyImeVisible = isHostImeVisible || isDialogImeVisible
 
     val quickAmounts = remember(isWithdraw) {
         if (isWithdraw) listOf(500.0, 1000.0, 5000.0)
@@ -1226,126 +1156,573 @@ private fun GoalFundAdjustmentSheet(
     }
 
     val primaryActionColor = if (isWithdraw) GoalCoralRose else MaterialTheme.colorScheme.primary
+    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (isCalculatorVisible) {
+                commitAndCloseCalculator()
+            } else {
+                onDismiss()
+            }
+        },
         sheetState = sheetState,
         containerColor = if (isDark) CardBackgroundDark else Color(0xFFFDFDFF),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = sheetShape,
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        modifier = Modifier.statusBarsPadding(),
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = false
+        )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 4.dp)
-                .padding(bottom = 20.dp)
-                .testTag(if (isWithdraw) "withdraw_funds_sheet" else "add_savings_sheet"),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // 1. Compact Header with Saved Progress Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isWithdraw) {
-                            AppStrings.t("withdraw_funds_title", language)
-                        } else {
-                            AppStrings.t("add_savings", language)
-                        },
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = goal.name,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+        val dialogDensity = LocalDensity.current
+        val currentDialogImeVisible = WindowInsets.ime.getBottom(dialogDensity) > 0
+        SideEffect {
+            if (isDialogImeVisible != currentDialogImeVisible) {
+                isDialogImeVisible = currentDialogImeVisible
+            }
+        }
+
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+
+        var wasImeVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(isAnyImeVisible) {
+            if (wasImeVisible && !isAnyImeVisible && isNoteFocused) {
+                focusManager.clearFocus(force = true)
+            }
+            wasImeVisible = isAnyImeVisible
+        }
+
+        // Smart Back handling on Dialog's own OnBackPressedDispatcher:
+        // 1) Close in-app Calculator first, 2) Dismiss keyboard/focus next, 3) Only then close sheet.
+        ModalBottomSheetBackHandler {
+            when {
+                isCalculatorVisible -> commitAndCloseCalculator()
+                isAnyImeVisible || isNoteFocused -> {
+                    keyboardController?.hide()
+                    focusManager.clearFocus(force = true)
                 }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = primaryActionColor.copy(alpha = if (isDark) 0.2f else 0.12f),
-                    border = BorderStroke(1.dp, primaryActionColor.copy(alpha = 0.35f))
-                ) {
-                    Text(
-                        text = "${AppStrings.t("saved", language)}: ${CurrencyFormatter.format(goal.savedAmount, currencySymbol, language = language)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = primaryActionColor
-                        ),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("goal_fund_sheet_close_button"),
-                    onClick = onDismiss
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = AppStrings.t("close", language),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
+                else -> {
+                    if (!isDismissing) {
+                        isDismissing = true
+                        sheetCoroutineScope.launch {
+                            try {
+                                sheetState.hide()
+                            } finally {
+                                onDismiss()
+                            }
+                        }
                     }
                 }
             }
+        }
 
-            // 2. Centered Tabular-Numeral Amount Card with Quick-Add Glass Chips
-            TranslucentCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 20.dp
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(sheetShape)
+                .heightIn(min = if (isCalculatorVisible) 440.dp else 0.dp)
+                .animateContentSize(animationSpec = tween(durationMillis = 200))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .then(if (!isAnyImeVisible) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp)
+                    .testTag(if (isWithdraw) "withdraw_funds_sheet" else "add_savings_sheet"),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(
+                // Sleek compact drag handle inside Box (dims cleanly with calculator scrim)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(top = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    OutlinedTextField(
-                        value = amountInput,
-                        onValueChange = {
-                            amountInput = it
-                            errorMessage = null
-                        },
-                        label = { Text(AppStrings.t("amount", language)) },
-                        prefix = {
-                            Text(
-                                text = "$currencySymbol ",
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f))
+                    )
+                }
+
+                // 1. Compact Header with Saved Progress Pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        val headerText = if (isWithdraw) {
+                            AppStrings.t("withdraw_funds_title", language)
+                        } else {
+                            AppStrings.t("add_savings", language)
+                        }
+                        Text(
+                            text = headerText,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = bilingualFontFamily(headerText, OutfitFontFamily),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = goal.name,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = bilingualFontFamily(goal.name, OutfitFontFamily),
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    val savedPillText = "${AppStrings.t("saved", language)}: ${CurrencyFormatter.format(goal.savedAmount, currencySymbol, language = language)}"
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = primaryActionColor.copy(alpha = if (isDark) 0.2f else 0.12f),
+                        border = BorderStroke(1.dp, primaryActionColor.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = savedPillText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = bilingualFontFamily(savedPillText, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
                                 color = primaryActionColor
+                            ),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("goal_fund_sheet_close_button"),
+                        onClick = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus(force = true)
+                            isCalculatorVisible = false
+                            onDismiss()
+                        }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = AppStrings.t("close", language),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // 2. Tappable Amount Card (Opens In-App CalculatorKeypad) + Quick-Add Chips
+                TranslucentCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 20.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val amountLabel = AppStrings.t("amount", language)
+                        val formattedAmountDisplay = remember(amountExpression, language) {
+                            if (amountExpression.isBlank()) ""
+                            else formatCalculatorDisplayExpression(amountExpression, language)
+                        }
+                        val hasExprOp = amountExpression.any { it in "+-×÷%" }
+                        val amountPlaceholder = if (isBn) "ট্যাপ করে পরিমাণ লিখুন" else "Tap to calculate amount"
+
+                        Surface(
+                            onClick = {
+                                keyboardController?.hide()
+                                focusManager.clearFocus(force = true)
+                                errorMessage = null
+                                isCalculatorVisible = true
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isCalculatorVisible) {
+                                primaryActionColor.copy(alpha = if (isDark) 0.14f else 0.06f)
+                            } else if (isDark) {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                width = if (isCalculatorVisible) 1.6.dp else 1.dp,
+                                color = when {
+                                    errorMessage != null -> ExpenseRed
+                                    isCalculatorVisible -> primaryActionColor
+                                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.65f else 0.95f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("goal_fund_amount_input")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = amountLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(amountLabel, OutfitFontFamily),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isCalculatorVisible) primaryActionColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = currencySymbol,
+                                            style = MaterialTheme.typography.headlineSmall.copy(
+                                                fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 20.sp,
+                                                color = if (formattedAmountDisplay.isEmpty()) {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                                } else {
+                                                    primaryActionColor
+                                                }
+                                            )
+                                        )
+                                        Text(
+                                            text = if (formattedAmountDisplay.isEmpty()) amountPlaceholder else formattedAmountDisplay,
+                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                fontFamily = if (formattedAmountDisplay.isEmpty()) {
+                                                    bilingualFontFamily(amountPlaceholder, OutfitFontFamily)
+                                                } else {
+                                                    bilingualFontFamily(formattedAmountDisplay, OutfitFontFamily)
+                                                },
+                                                fontWeight = if (formattedAmountDisplay.isEmpty()) FontWeight.Normal else FontWeight.ExtraBold,
+                                                fontSize = if (formattedAmountDisplay.isEmpty()) 14.sp else 23.sp,
+                                                color = if (formattedAmountDisplay.isEmpty()) {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (hasExprOp && evaluatedAmount > 0.0) {
+                                            val eqLabel = "= ${CurrencyFormatter.format(evaluatedAmount, currencySymbol, language = language)}"
+                                            Text(
+                                                text = eqLabel,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = bilingualFontFamily(eqLabel, OutfitFontFamily),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = primaryActionColor,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = primaryActionColor.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Calculate,
+                                            contentDescription = amountLabel,
+                                            tint = primaryActionColor,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        errorMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(msg, OutfitFontFamily),
+                                    color = ExpenseRed
+                                )
+                            )
+                        }
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(quickAmounts) { preset ->
+                                val label = if (isWithdraw) {
+                                    CurrencyFormatter.format(preset, currencySymbol, language = language)
+                                } else {
+                                    "+${CurrencyFormatter.format(preset, currencySymbol, language = language)}"
+                                }
+                                FilterChip(
+                                    selected = abs(evaluatedAmount - preset) < 0.005,
+                                    onClick = {
+                                        amountExpression = preset.toLong().toString()
+                                        errorMessage = null
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus(force = true)
+                                    },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = primaryActionColor.copy(alpha = 0.2f),
+                                        selectedLabelColor = primaryActionColor
+                                    )
+                                )
+                            }
+                            if (isWithdraw && goal.savedAmount > 0.0) {
+                                item(key = "withdraw_all_chip") {
+                                    val maxLabel = AppStrings.t("max_label", language)
+                                    FilterChip(
+                                        selected = abs(evaluatedAmount - goal.savedAmount) < 0.005,
+                                        onClick = {
+                                            amountExpression = formatEvaluatedNumber(goal.savedAmount)
+                                            errorMessage = null
+                                            keyboardController?.hide()
+                                            focusManager.clearFocus(force = true)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = maxLabel,
+                                                fontFamily = bilingualFontFamily(maxLabel, OutfitFontFamily),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = GoalCoralRose.copy(alpha = 0.2f),
+                                            selectedLabelColor = GoalCoralRose
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Bento Wallet Selector with Live Balances
+                if (accounts.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val walletHeader = AppStrings.t("select_wallet_optional", language)
+                        Text(
+                            text = walletHeader,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = bilingualFontFamily(walletHeader, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                            )
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item(key = "wallet_none") {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selectedAccount == null) {
+                                        primaryActionColor.copy(alpha = if (isDark) 0.25f else 0.15f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.4f else 0.6f)
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selectedAccount == null) primaryActionColor.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                    ),
+                                    modifier = Modifier.clickable {
+                                        selectedAccount = null
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus(force = true)
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Savings,
+                                            contentDescription = null,
+                                            tint = if (selectedAccount == null) primaryActionColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Column {
+                                            val directTitle = AppStrings.t("no_wallet_direct", language)
+                                            val directSub = AppStrings.t("direct_unbound", language)
+                                            Text(
+                                                text = directTitle,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = bilingualFontFamily(directTitle, OutfitFontFamily),
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    color = if (selectedAccount == null) primaryActionColor else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            )
+                                            Text(
+                                                text = directSub,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = bilingualFontFamily(directSub, OutfitFontFamily),
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            items(accounts, key = { it.id }) { acc ->
+                                val isSelected = selectedAccount?.id == acc.id
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isSelected) {
+                                        primaryActionColor.copy(alpha = if (isDark) 0.25f else 0.15f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.4f else 0.6f)
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) primaryActionColor.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                    ),
+                                    modifier = Modifier.clickable {
+                                        selectedAccount = acc
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus(force = true)
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AccountBalanceWallet,
+                                            contentDescription = null,
+                                            tint = if (isSelected) primaryActionColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Column {
+                                            val balText = CurrencyFormatter.format(acc.balance, currencySymbol, language = language)
+                                            Text(
+                                                text = acc.name,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = bilingualFontFamily(acc.name, OutfitFontFamily),
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    color = if (isSelected) primaryActionColor else MaterialTheme.colorScheme.onSurface
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = balText,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = bilingualFontFamily(balText, OutfitFontFamily),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        selectedAccount?.let { acc ->
+                            val impactText = if (isWithdraw) {
+                                if (isBn) {
+                                    "${acc.name} ওয়ালেটে অর্থ যোগ হবে এবং লেনদেনে রেকর্ড হবে"
+                                } else {
+                                    "Will credit ${acc.name} and record in activity"
+                                }
+                            } else {
+                                if (isBn) {
+                                    "${acc.name} ওয়ালেট থেকে কাটা হবে এবং লেনদেনে রেকর্ড হবে"
+                                } else {
+                                    "Will deduct from ${acc.name} and record in activity"
+                                }
+                            }
+                            Text(
+                                text = impactText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(impactText, OutfitFontFamily),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = primaryActionColor.copy(alpha = 0.85f)
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // 4. Glass Note Card
+                TranslucentCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 20.dp
+                ) {
+                    val noteLabel = AppStrings.t("note_optional", language)
+                    val notePlaceholder = AppStrings.t("contribution_note_placeholder", language)
+                    OutlinedTextField(
+                        value = noteInput,
+                        onValueChange = { noteInput = it },
+                        label = {
+                            Text(
+                                text = noteLabel,
+                                fontFamily = bilingualFontFamily(noteLabel, OutfitFontFamily)
                             )
                         },
-                        placeholder = { Text("0") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        isError = errorMessage != null,
-                        supportingText = errorMessage?.let { msg ->
-                            { Text(text = msg, color = ExpenseRed) }
+                        placeholder = {
+                            Text(
+                                text = notePlaceholder,
+                                fontFamily = bilingualFontFamily(notePlaceholder, OutfitFontFamily)
+                            )
                         },
-                        textStyle = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 24.sp,
-                            textAlign = TextAlign.Start
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = bilingualFontFamily(noteInput, OutfitFontFamily)
+                        ),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                keyboardController?.hide()
+                                focusManager.clearFocus(force = true)
+                            }
                         ),
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -1354,292 +1731,156 @@ private fun GoalFundAdjustmentSheet(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("goal_fund_amount_input")
+                            .padding(12.dp)
+                            .onFocusChanged { focusState ->
+                                isNoteFocused = focusState.isFocused
+                                if (focusState.isFocused && isCalculatorVisible) {
+                                    commitAndCloseCalculator()
+                                }
+                            }
+                            .testTag("goal_fund_note_input")
                     )
+                }
 
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(quickAmounts) { preset ->
-                            val label = if (isWithdraw) {
-                                CurrencyFormatter.format(preset, currencySymbol, language = language)
-                            } else {
-                                "+${CurrencyFormatter.format(preset, currencySymbol, language = language)}"
-                            }
-                            FilterChip(
-                                selected = CurrencyFormatter.parseLocalizedDouble(amountInput) == preset,
-                                onClick = {
-                                    amountInput = preset.toLong().toString()
-                                    errorMessage = null
-                                },
-                                label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = primaryActionColor.copy(alpha = 0.2f),
-                                    selectedLabelColor = primaryActionColor
-                                )
-                            )
+                // 5. Full-Width Gradient CTA Button
+                val submitAction = {
+                    if (isCalculatorVisible) {
+                        commitAndCloseCalculator()
+                    }
+                    val parsed = CalculatorEvaluator.evaluate(amountExpression)
+                        .takeIf { !it.isNaN() && !it.isInfinite() }
+                    when {
+                        parsed == null || parsed <= 0.0 -> {
+                            errorMessage = AppStrings.t("invalid_amount_error", language)
                         }
-                        if (isWithdraw && goal.savedAmount > 0.0) {
-                            item(key = "withdraw_all_chip") {
-                                FilterChip(
-                                    selected = CurrencyFormatter.parseLocalizedDouble(amountInput) == goal.savedAmount,
-                                    onClick = {
-                                        val maxStr = if (goal.savedAmount % 1.0 == 0.0) {
-                                            goal.savedAmount.toLong().toString()
-                                        } else {
-                                            String.format(Locale.US, "%.2f", goal.savedAmount)
-                                        }
-                                        amountInput = maxStr
-                                        errorMessage = null
-                                    },
-                                    label = {
-                                        Text(
-                                            text = AppStrings.t("max_label", language),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = GoalCoralRose.copy(alpha = 0.2f),
-                                        selectedLabelColor = GoalCoralRose
-                                    )
-                                )
-                            }
+                        isWithdraw && parsed > goal.savedAmount + 0.0001 -> {
+                            errorMessage = AppStrings.t("withdraw_exceeds_saved_error", language)
+                        }
+                        else -> {
+                            keyboardController?.hide()
+                            focusManager.clearFocus(force = true)
+                            onConfirm(parsed, noteInput.trim(), selectedAccount)
                         }
                     }
                 }
-            }
 
-            // 3. Bento Wallet Selector with Live Balances
-            if (accounts.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = AppStrings.t("select_wallet_optional", language),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                if (isWithdraw) {
+                    val withdrawLabel = AppStrings.t("withdraw_funds_title", language)
+                    Button(
+                        onClick = submitAction,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("goal_fund_confirm_button"),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoalCoralRose,
+                            contentColor = Color.White
                         )
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        item(key = "wallet_none") {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selectedAccount == null) {
-                                    primaryActionColor.copy(alpha = if (isDark) 0.25f else 0.15f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.4f else 0.6f)
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selectedAccount == null) primaryActionColor.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                                ),
-                                modifier = Modifier.clickable { selectedAccount = null }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Savings,
-                                        contentDescription = null,
-                                        tint = if (selectedAccount == null) primaryActionColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Column {
-                                        Text(
-                                            text = AppStrings.t("no_wallet_direct", language),
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                color = if (selectedAccount == null) primaryActionColor else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        )
-                                        Text(
-                                            text = AppStrings.t("direct_unbound", language),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
-                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        items(accounts, key = { it.id }) { acc ->
-                            val isSelected = selectedAccount?.id == acc.id
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) {
-                                    primaryActionColor.copy(alpha = if (isDark) 0.25f else 0.15f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.4f else 0.6f)
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) primaryActionColor.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                                ),
-                                modifier = Modifier.clickable { selectedAccount = acc }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AccountBalanceWallet,
-                                        contentDescription = null,
-                                        tint = if (isSelected) primaryActionColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Column {
-                                        Text(
-                                            text = acc.name,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                color = if (isSelected) primaryActionColor else MaterialTheme.colorScheme.onSurface
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = CurrencyFormatter.format(acc.balance, currencySymbol, language = language),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    selectedAccount?.let { acc ->
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isWithdraw) {
-                                if (language == AppLanguage.BANGLA) {
-                                    "${acc.name} ওয়ালেটে অর্থ যোগ হবে এবং লেনদেনে রেকর্ড হবে"
-                                } else {
-                                    "Will credit ${acc.name} and record in activity"
-                                }
-                            } else {
-                                if (language == AppLanguage.BANGLA) {
-                                    "${acc.name} ওয়ালেট থেকে কাটা হবে এবং লেনদেনে রেকর্ড হবে"
-                                } else {
-                                    "Will deduct from ${acc.name} and record in activity"
-                                }
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = primaryActionColor.copy(alpha = 0.85f)
-                            )
+                            text = withdrawLabel,
+                            fontFamily = bilingualFontFamily(withdrawLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
                         )
+                    }
+                } else {
+                    val addSavingsLabel = AppStrings.t("add_savings", language)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(indigoVioletGradient)
+                            .clickable(onClick = submitAction)
+                            .testTag("goal_fund_confirm_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = addSavingsLabel,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = bilingualFontFamily(addSavingsLabel, OutfitFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = Color.White
+                                )
+                            )
+                        }
                     }
                 }
             }
 
-            // 4. Glass Note Card
-            TranslucentCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 20.dp
-            ) {
-                OutlinedTextField(
-                    value = noteInput,
-                    onValueChange = { noteInput = it },
-                    label = { Text(AppStrings.t("note_optional", language)) },
-                    placeholder = { Text(AppStrings.t("contribution_note_placeholder", language)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = primaryActionColor,
-                        focusedLabelColor = primaryActionColor
-                    ),
+            // Soft dim scrim + In-App Calculator Keypad sliding up on Amount tap
+            val scrimTargetColor = when {
+                !isCalculatorVisible -> Color.Transparent
+                isDark -> Color.Black.copy(alpha = 0.56f)
+                else -> Color.Black.copy(alpha = 0.34f)
+            }
+            val animatedScrimColor by animateColorAsState(
+                targetValue = scrimTargetColor,
+                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                label = "goal_fund_calc_scrim"
+            )
+            if (isCalculatorVisible || animatedScrimColor.alpha > 0.005f) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                        .testTag("goal_fund_note_input")
+                        .matchParentSize()
+                        .background(animatedScrimColor)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            commitAndCloseCalculator()
+                        }
                 )
             }
 
-            // 5. Full-Width Gradient CTA Button
-            val submitAction = {
-                val parsed = CurrencyFormatter.parseLocalizedDouble(amountInput)
-                when {
-                    parsed == null || parsed <= 0.0 -> {
-                        errorMessage = AppStrings.t("invalid_amount_error", language)
-                    }
-                    isWithdraw && parsed > goal.savedAmount + 0.0001 -> {
-                        errorMessage = AppStrings.t("withdraw_exceeds_saved_error", language)
-                    }
-                    else -> {
-                        onConfirm(parsed, noteInput.trim(), selectedAccount)
-                    }
-                }
-            }
-
-            if (isWithdraw) {
-                Button(
-                    onClick = submitAction,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("goal_fund_confirm_button"),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = GoalCoralRose,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Remove,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = AppStrings.t("withdraw_funds_title", language),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(indigoVioletGradient)
-                        .clickable(onClick = submitAction)
-                        .testTag("goal_fund_confirm_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = AppStrings.t("add_savings", language),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = Color.White
-                            )
-                        )
-                    }
-                }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isCalculatorVisible,
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(durationMillis = 140)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                CalculatorKeypad(
+                    expression = amountExpression,
+                    onExpressionChange = {
+                        amountExpression = it
+                        errorMessage = null
+                    },
+                    onDone = { evaluated ->
+                        amountExpression = if (evaluated > 0.0) formatEvaluatedNumber(evaluated) else ""
+                        isCalculatorVisible = false
+                    },
+                    onDismiss = commitAndCloseCalculator,
+                    language = language,
+                    currencySymbol = currencySymbol
+                )
             }
         }
     }

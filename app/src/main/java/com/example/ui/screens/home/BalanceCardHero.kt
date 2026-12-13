@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
 import com.example.ui.HomeCardStyle
+import com.example.ui.components.bentoCardDepth
 import com.example.ui.screens.accounts.AnimatedGuillocheRosetteCanvas
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.AppStrings
@@ -173,6 +174,7 @@ internal fun BalanceCardHero(
 
     val themeOption = LocalThemeColorOption.current
     val isRoyalIndigo = themeOption.isRoyalIndigoSignature()
+    val isDarkTheme = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
 
     // Keep Royal Indigo's exact signature 3-stop gradient; adapt smoothly to active theme for other palettes
     val heroGradientColors = remember(themeOption, isRoyalIndigo) {
@@ -228,13 +230,14 @@ internal fun BalanceCardHero(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp)
             .height(186.dp)
-            .shadow(
-                elevation = 10.dp,
+            .bentoCardDepth(
                 shape = cardShape,
-                ambientColor = heroShadowColor.copy(alpha = 0.22f),
-                spotColor = heroShadowColor.copy(alpha = 0.34f)
+                isDarkTheme = isDarkTheme,
+                elevation = 4.8.dp,
+                accentColor = heroShadowColor,
+                isRoyalIndigo = isRoyalIndigo
             )
             .clip(cardShape)
             .background(

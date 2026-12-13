@@ -39,6 +39,8 @@ data class SavingsInstrument(
     val depositedAmount: Double = 0.0,
     val totalAmount: Double = 0.0,
     val tenureMonths: Int = 0,
+    val paidInstallments: Int = 0,
+    val nextDueDateMillis: Long? = null,
     val interestRate: Double = 0.0,
     val maturityDateMillis: Long? = null,
     val maturityDateStr: String = "",
@@ -61,11 +63,43 @@ data class SavingsInstrument(
 
     fun progressFraction(): Float {
         val total = effectiveTotalAmount()
-        return if (total > 0.0) (depositedAmount.coerceAtLeast(0.0) / total).toFloat().coerceIn(0f, 1f) else 0f
+        if (total > 0.0) {
+            return (depositedAmount.coerceAtLeast(0.0) / total).toFloat().coerceIn(0f, 1f)
+        }
+        val totalInst = effectiveTotalInstallments()
+        if (totalInst > 0) {
+            return (effectivePaidInstallments().toFloat() / totalInst.toFloat()).coerceIn(0f, 1f)
+        }
+        return 0f
+    }
+
+    fun effectiveTotalInstallments(): Int {
+        if (instrumentType != SavingsInstrumentType.DPS) return 0
+        if (tenureMonths > 0) return tenureMonths
+        if (installmentAmount > 0.0 && totalAmount > 0.0) {
+            return ceil(totalAmount / installmentAmount).toInt().coerceAtLeast(1)
+        }
+        return 0
+    }
+
+    fun effectivePaidInstallments(): Int {
+        if (instrumentType != SavingsInstrumentType.DPS) return 0
+        val total = effectiveTotalInstallments()
+        val raw = when {
+            paidInstallments > 0 -> paidInstallments
+            installmentAmount > 0.0 && depositedAmount > 0.0 -> (depositedAmount / installmentAmount).toInt()
+            else -> 0
+        }.coerceAtLeast(0)
+        return if (total > 0) raw.coerceAtMost(total) else raw
     }
 
     fun remainingInstallments(): Int? {
-        if (instrumentType != SavingsInstrumentType.DPS || installmentAmount <= 0.0) return null
+        if (instrumentType != SavingsInstrumentType.DPS) return null
+        val total = effectiveTotalInstallments()
+        if (total > 0) {
+            return (total - effectivePaidInstallments()).coerceAtLeast(0)
+        }
+        if (installmentAmount <= 0.0) return null
         val rem = remainingAmount()
         if (rem <= 0.001) return 0
         return ceil(rem / installmentAmount).toInt().coerceAtLeast(1)

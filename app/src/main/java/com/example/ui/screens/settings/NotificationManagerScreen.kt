@@ -10,11 +10,14 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,9 +63,12 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import com.example.ui.components.CompactSwitch
+import com.example.ui.components.CompactSwitchAnimationDefaults
 import com.example.ui.components.bentoCardDepth
+import com.example.ui.components.rememberReducedMotionEnabled
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -191,8 +197,7 @@ fun NotificationManagerScreen(
     val isBangla = language == AppLanguage.BANGLA
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val hapticsEnabled = extendedSettings.hapticFeedbackEnabled
-    val appNotificationsEnabled = extendedSettings.notificationsEnabled &&
-        (settings?.notificationsEnabled ?: extendedSettings.notificationsEnabled)
+    val appNotificationsEnabled = extendedSettings.notificationsEnabled
 
     var systemPermissionGranted by remember {
         mutableStateOf(permissionStateOverride ?: hasSystemNotificationPermission(context))
@@ -838,6 +843,7 @@ private fun MasterNotificationBentoCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            val masterInteractionSource = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -846,6 +852,8 @@ private fun MasterNotificationBentoCard(
                         value = areNotificationsActive,
                         enabled = true,
                         role = Role.Switch,
+                        interactionSource = masterInteractionSource,
+                        indication = ripple(),
                         onValueChange = onMasterToggleChanged
                     )
                     .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -853,7 +861,7 @@ private fun MasterNotificationBentoCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(13.dp),
+                    shape = CircleShape,
                     color = badgeColor.copy(alpha = if (isDark) 0.20f else 0.12f),
                     modifier = Modifier.size(42.dp)
                 ) {
@@ -931,6 +939,7 @@ private fun MasterNotificationBentoCard(
                 CompactSwitch(
                     checked = areNotificationsActive,
                     onCheckedChange = null,
+                    interactionSource = masterInteractionSource,
                     checkedTrackColor = primaryColor
                 )
             }
@@ -995,6 +1004,12 @@ private fun UnifiedNotificationBentoCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    val animatedAlpha by animateFloatAsState(
+        targetValue = if (areNotificationsActive) 1f else 0.56f,
+        animationSpec = CompactSwitchAnimationDefaults.alphaSpec(reducedMotion),
+        label = "notification_group_alpha"
+    )
     val cardShape = RoundedCornerShape(BentoCardDefaults.CompactCornerRadius)
     Card(
         modifier = modifier
@@ -1004,7 +1019,7 @@ private fun UnifiedNotificationBentoCard(
                 isDarkTheme = isDark,
                 elevation = if (areNotificationsActive) BentoCardDefaults.DefaultElevation else 1.5.dp
             )
-            .alpha(if (areNotificationsActive) 1f else 0.56f),
+            .alpha(animatedAlpha),
         shape = cardShape,
         colors = CardDefaults.cardColors(
             containerColor = BentoCardDefaults.containerColor(isDark)
@@ -1031,11 +1046,17 @@ private fun NotificationCategoryRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val effectiveTint = if (checked && enabled) {
-        iconTint
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-    }
+    val reducedMotion = rememberReducedMotionEnabled()
+    val effectiveTint by animateColorAsState(
+        targetValue = if (checked && enabled) {
+            iconTint
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+        },
+        animationSpec = CompactSwitchAnimationDefaults.colorSpec(reducedMotion),
+        label = "notification_row_tint"
+    )
+    val rowInteractionSource = remember { MutableInteractionSource() }
 
     Row(
         modifier = Modifier
@@ -1045,6 +1066,8 @@ private fun NotificationCategoryRow(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
+                interactionSource = rowInteractionSource,
+                indication = ripple(),
                 onValueChange = onCheckedChange
             )
             .padding(horizontal = 14.dp, vertical = 11.dp)
@@ -1052,7 +1075,7 @@ private fun NotificationCategoryRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             color = effectiveTint.copy(alpha = if (isDark) 0.18f else 0.11f),
             modifier = Modifier.size(38.dp)
         ) {
@@ -1098,6 +1121,7 @@ private fun NotificationCategoryRow(
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
+            interactionSource = rowInteractionSource,
             checkedTrackColor = primaryColor
         )
     }
@@ -1244,7 +1268,7 @@ fun SelectTimeWheelDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = primaryColor.copy(alpha = if (isDark) 0.20f else 0.12f),
                         modifier = Modifier.size(40.dp)
                     ) {

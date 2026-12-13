@@ -99,6 +99,8 @@ object AppStrings {
             "spending_comparison" -> if (isBn) "ব্যয় তুলনা" else "Spending comparison"
             "income_tracker" -> if (isBn) "আয় ট্র্যাকার" else "Income tracker"
             "calendar" -> if (isBn) "ক্যালেন্ডার" else "Calendar"
+            "emi_calculator" -> if (isBn) "ইএমআই ক্যালকুলেটর" else "EMI calculator"
+            "rule_503020_planner" -> if (isBn) "রুল প্ল্যানার" else "Rule planner"
 
             // Debt details
             "debt_details" -> if (isBn) "ঋণের বিস্তারিত" else "Debt Details"
@@ -688,9 +690,9 @@ object AppStrings {
             "account_label" -> if (isBn) "অ্যাকাউন্ট" else "Account"
             "sanchoypotro_label" -> if (isBn) "সঞ্চয়পত্র" else "Sanchoypotro"
             "total_savings_title" -> if (isBn) "মোট সঞ্চয়" else "Total Savings"
-            "total_savings_subtitle" -> if (isBn) "সঞ্চয়পত্র, এফডিআর, ডিপিএস এবং সঞ্চয় লক্ষ্য" else "Sanchoypotro, FDR, DPS & savings goals"
+            "total_savings_subtitle" -> if (isBn) "ডিপিএস, এফডিআর ও সঞ্চয়পত্র" else "DPS, FDR & Sanchoypotro"
             "savings_details_title" -> if (isBn) "সঞ্চয়ের বিস্তারিত" else "Savings Details"
-            "savings_details_subtitle" -> if (isBn) "সঞ্চয়পত্র, এফডিআর, ডিপিএস ও লক্ষ্য" else "Sanchoypotro, FDR, DPS & goals"
+            "savings_details_subtitle" -> if (isBn) "ডিপিএস, এফডিআর ও সঞ্চয়পত্র" else "DPS, FDR & Sanchoypotro"
             "savings_category_header" -> if (isBn) "সঞ্চয় (ডিপিএস ও এফডিআর)" else "SAVINGS (DPS & FDR)"
             "savings_category_title" -> if (isBn) "সঞ্চয়" else "Savings"
             "dps_amount_label" -> if (isBn) "ডিপিএস কিস্তি" else "DPS Amount"
@@ -712,6 +714,14 @@ object AppStrings {
             "no_savings_instruments_desc" -> if (isBn) "ব্যাংক বা এমএফএস (যেমন bKash, Nagad) ভিত্তিক ডিপিএস ও এফডিআর ট্র্যাক করতে যোগ করুন।" else "Track your Bank or MFS (bKash, Nagad, etc.) DPS and FDR deposits in one clean view."
             "no_savings_details_title" -> if (isBn) "এখনো কোনো সঞ্চয় অ্যাকাউন্ট নেই" else "No savings accounts added yet"
             "no_savings_details_desc" -> if (isBn) "অ্যাকাউন্ট বা এমএফএস ট্যাবের অধীনে সঞ্চয়পত্র, ডিপিএস বা এফডিআর যোগ করে এখানে বিস্তারিত ট্র্যাক করুন।" else "Add a Sanchoypotro, DPS, or FDR under Account or MFS to track all details here."
+            "dps_recurring_label" -> if (isBn) "ডিপিএস নিয়মিত কিস্তি" else "Recurring DPS"
+            "add_dps_recurring" -> if (isBn) "নিয়মিত ডিপিএস সেট করুন" else "Set Recurring DPS"
+            "manage_dps_recurring" -> if (isBn) "নিয়মিত ডিপিএস সম্পাদনা" else "Manage Recurring DPS"
+            "dps_recurring_badge" -> if (isBn) "ডিপিএস" else "DPS"
+            "linked_dps_label" -> if (isBn) "লিঙ্কড ডিপিএস (ঐচ্ছিক)" else "Link to DPS (Optional)"
+            "pay_from_wallet_label" -> if (isBn) "যে ওয়ালেট থেকে পরিশোধ হবে" else "Pay from Wallet"
+            "show_amounts" -> if (isBn) "পরিমাণ দেখুন" else "Show amounts"
+            "hide_amounts" -> if (isBn) "পরিমাণ লুকান" else "Hide amounts"
 
             else -> key
         }

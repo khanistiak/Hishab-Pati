@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#40FFFFFF">
+    android:color="#36FFFFFF">
     <item android:id="@android:id/mask">
         <shape android:shape="oval">
             <solid android:color="#FFFFFF" />
@@ -8,57 +8,27 @@
     </item>
     <item>
         <layer-list>
-            <!-- Layer 1: Subtle diffused contrast glaze for crisp "+" legibility across all themes -->
+            <!-- Layer 1: Soft neutral contrast backing matching the THIS MONTH Soft Tint Strip -->
             <item>
                 <shape android:shape="oval">
                     <gradient
                         android:angle="270"
-                        android:centerColor="#120F172A"
-                        android:endColor="#1A0F172A"
-                        android:startColor="#0D0F172A"
+                        android:centerColor="#180B1026"
+                        android:endColor="#200B1026"
+                        android:startColor="#120B1026"
                         android:type="linear" />
                 </shape>
             </item>
 
-            <!-- Layer 2: Soft translucent frosted glass fill -->
+            <!-- Layer 2: Borderless translucent frosted glass tint wash -->
             <item>
                 <shape android:shape="oval">
                     <gradient
                         android:angle="270"
-                        android:centerColor="#22FFFFFF"
-                        android:endColor="#2CFFFFFF"
-                        android:startColor="#45FFFFFF"
+                        android:centerColor="#1CFFFFFF"
+                        android:endColor="#16FFFFFF"
+                        android:startColor="#2CFFFFFF"
                         android:type="linear" />
-                </shape>
-            </item>
-
-            <!-- Layer 3: Glossy upper-left specular highlight + delicate light rim -->
-            <item>
-                <shape android:shape="oval">
-                    <gradient
-                        android:centerX="0.32"
-                        android:centerY="0.24"
-                        android:endColor="#00FFFFFF"
-                        android:gradientRadius="18dp"
-                        android:startColor="#4DFFFFFF"
-                        android:type="radial" />
-                    <stroke
-                        android:width="1dp"
-                        android:color="#82FFFFFF" />
-                </shape>
-            </item>
-
-            <!-- Layer 4: Subtle inner bevel catchlight ring -->
-            <item
-                android:bottom="1dp"
-                android:left="1dp"
-                android:right="1dp"
-                android:top="1dp">
-                <shape android:shape="oval">
-                    <solid android:color="@android:color/transparent" />
-                    <stroke
-                        android:width="0.6dp"
-                        android:color="#3BFFFFFF" />
                 </shape>
             </item>
         </layer-list>

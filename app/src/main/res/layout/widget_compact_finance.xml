@@ -205,124 +205,140 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <!-- Income Pill -->
+            <!-- Unified Borderless Soft Tint Strip for Income & Expense -->
             <LinearLayout
-                android:id="@+id/widget_compact_income_row"
+                android:id="@+id/widget_compact_summary_strip"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
-                android:background="@drawable/bg_widget_hero_pill"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="9dp"
-                android:paddingTop="5dp"
-                android:paddingEnd="9dp"
-                android:paddingBottom="5dp">
+                android:background="@drawable/bg_widget_soft_tint_strip"
+                android:orientation="vertical">
 
+                <!-- Income Row -->
+                <LinearLayout
+                    android:id="@+id/widget_compact_income_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="9dp"
+                    android:paddingTop="5dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="5dp">
+
+                    <ImageView
+                        android:id="@+id/widget_compact_income_icon"
+                        android:layout_width="12dp"
+                        android:layout_height="12dp"
+                        android:layout_marginEnd="5dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_widget_arrow_in_light" />
+
+                    <TextView
+                        android:id="@+id/widget_compact_income_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="4dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:shadowColor="#330B1026"
+                        android:shadowDy="0.8"
+                        android:shadowRadius="1.5"
+                        android:text="@string/income"
+                        android:textColor="#F8FAFC"
+                        android:textSize="11.5sp" />
+
+                    <TextView
+                        android:id="@+id/widget_compact_income_value"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:autoSizeMaxTextSize="17dp"
+                        android:autoSizeMinTextSize="9dp"
+                        android:autoSizeStepGranularity="1dp"
+                        android:autoSizeTextType="uniform"
+                        android:ellipsize="end"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="end|center_vertical"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:shadowColor="#330B1026"
+                        android:shadowDy="0.8"
+                        android:shadowRadius="1.5"
+                        android:text="৳0"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13dp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Subtle horizontal hairline separator -->
                 <ImageView
-                    android:id="@+id/widget_compact_income_icon"
-                    android:layout_width="12dp"
-                    android:layout_height="12dp"
-                    android:layout_marginEnd="5dp"
+                    android:id="@+id/widget_compact_strip_divider"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="9dp"
+                    android:layout_marginEnd="9dp"
                     android:importantForAccessibility="no"
-                    android:src="@drawable/ic_widget_arrow_in_light" />
+                    android:src="@drawable/bg_widget_strip_divider_horizontal" />
 
-                <TextView
-                    android:id="@+id/widget_compact_income_label"
-                    android:layout_width="wrap_content"
+                <!-- Expense Row -->
+                <LinearLayout
+                    android:id="@+id/widget_compact_expense_row"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:shadowColor="#330B1026"
-                    android:shadowDy="0.8"
-                    android:shadowRadius="1.5"
-                    android:text="@string/income"
-                    android:textColor="#F8FAFC"
-                    android:textSize="11.5sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="9dp"
+                    android:paddingTop="5dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="5dp">
 
-                <TextView
-                    android:id="@+id/widget_compact_income_value"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:autoSizeMaxTextSize="17dp"
-                    android:autoSizeMinTextSize="9dp"
-                    android:autoSizeStepGranularity="1dp"
-                    android:autoSizeTextType="uniform"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="end|center_vertical"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:shadowColor="#330B1026"
-                    android:shadowDy="0.8"
-                    android:shadowRadius="1.5"
-                    android:text="৳0"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13dp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                    <ImageView
+                        android:id="@+id/widget_compact_expense_icon"
+                        android:layout_width="12dp"
+                        android:layout_height="12dp"
+                        android:layout_marginEnd="5dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_widget_arrow_out_light" />
 
-            <!-- Expense Pill -->
-            <LinearLayout
-                android:id="@+id/widget_compact_expense_row"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
-                android:background="@drawable/bg_widget_hero_pill"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="9dp"
-                android:paddingTop="5dp"
-                android:paddingEnd="9dp"
-                android:paddingBottom="5dp">
+                    <TextView
+                        android:id="@+id/widget_compact_expense_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="4dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:shadowColor="#330B1026"
+                        android:shadowDy="0.8"
+                        android:shadowRadius="1.5"
+                        android:text="@string/expense"
+                        android:textColor="#F8FAFC"
+                        android:textSize="11.5sp" />
 
-                <ImageView
-                    android:id="@+id/widget_compact_expense_icon"
-                    android:layout_width="12dp"
-                    android:layout_height="12dp"
-                    android:layout_marginEnd="5dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_widget_arrow_out_light" />
-
-                <TextView
-                    android:id="@+id/widget_compact_expense_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:shadowColor="#330B1026"
-                    android:shadowDy="0.8"
-                    android:shadowRadius="1.5"
-                    android:text="@string/expense"
-                    android:textColor="#F8FAFC"
-                    android:textSize="11.5sp" />
-
-                <TextView
-                    android:id="@+id/widget_compact_expense_value"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:autoSizeMaxTextSize="17dp"
-                    android:autoSizeMinTextSize="9dp"
-                    android:autoSizeStepGranularity="1dp"
-                    android:autoSizeTextType="uniform"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="end|center_vertical"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:shadowColor="#330B1026"
-                    android:shadowDy="0.8"
-                    android:shadowRadius="1.5"
-                    android:text="৳0"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13dp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/widget_compact_expense_value"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:autoSizeMaxTextSize="17dp"
+                        android:autoSizeMinTextSize="9dp"
+                        android:autoSizeStepGranularity="1dp"
+                        android:autoSizeTextType="uniform"
+                        android:ellipsize="end"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="end|center_vertical"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:shadowColor="#330B1026"
+                        android:shadowDy="0.8"
+                        android:shadowRadius="1.5"
+                        android:text="৳0"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13dp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

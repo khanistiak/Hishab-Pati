@@ -55,6 +55,10 @@ class WalletRepository(private val db: AppDatabase) {
     }
 
     // Account Operations
+    suspend fun getAccountById(id: String): AccountEntity? = withContext(Dispatchers.IO) {
+        db.accountDao().getAccountById(id)
+    }
+
     suspend fun insertAccount(account: AccountEntity) = withContext(Dispatchers.IO) {
         db.accountDao().insertAccount(account)
     }

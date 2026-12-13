@@ -452,6 +452,10 @@ fun TransactionDetailsSheetContent(
                 TransferWalletsCardContent(
                     sourceAccount = sourceAccount,
                     destinationAccount = destinationAccount,
+                    destinationFallbackName = transaction.payeeOrPayer.takeIf { it.isNotBlank() },
+                    destinationBadgeOverride = if (destinationAccount == null && transaction.id.startsWith("tx_sinst_")) {
+                        if (isBn) "ডিপিএস" else "DPS"
+                    } else null,
                     currencySymbol = currencySymbol,
                     language = language,
                     isDark = isDark,
@@ -570,7 +574,11 @@ fun TransactionDetailsSheetContent(
         }
 
         // 5. Smart Note Card — ONLY rendered when a note actually exists, with minHeight removed
-        val displayNotes = remember(transaction.notes) { stripInternalDebtTags(transaction.notes) }
+        val displayNotes = remember(transaction.notes) {
+            com.example.ui.screens.plan.RecurringRadarCalculator.stripInternalRecurringTag(
+                stripInternalDebtTags(transaction.notes)
+            )
+        }
         if (displayNotes.isNotBlank()) {
             TranslucentCard(
                 cornerRadius = BentoCardDefaults.CornerRadius,
@@ -808,6 +816,8 @@ private fun SingleWalletCardContent(
 private fun TransferWalletsCardContent(
     sourceAccount: AccountEntity?,
     destinationAccount: AccountEntity?,
+    destinationFallbackName: String? = null,
+    destinationBadgeOverride: String? = null,
     currencySymbol: String,
     language: AppLanguage,
     isDark: Boolean,
@@ -819,6 +829,7 @@ private fun TransferWalletsCardContent(
     val fromWalletName = sourceAccount?.name?.takeIf { it.isNotBlank() }
         ?: if (isBn) "উৎস ওয়ালেট" else "Source Wallet"
     val toWalletName = destinationAccount?.name?.takeIf { it.isNotBlank() }
+        ?: destinationFallbackName?.takeIf { it.isNotBlank() }
         ?: if (isBn) "গন্তব্য ওয়ালেট" else "Destination Wallet"
 
     Column(
@@ -898,7 +909,7 @@ private fun TransferWalletsCardContent(
         WalletEndpointRow(
             account = destinationAccount,
             fallbackName = toWalletName,
-            typeBadgeLabel = destinationAccount?.type?.getDisplayName(language),
+            typeBadgeLabel = destinationAccount?.type?.getDisplayName(language) ?: destinationBadgeOverride,
             currencySymbol = currencySymbol,
             language = language,
             isDark = isDark,

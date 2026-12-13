@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -469,6 +471,7 @@ fun WidgetSettingsScreen(
                         isDark = isDark,
                         modifier = Modifier.testTag("widget_privacy_card")
                     ) {
+                        val hideBalanceInteractionSource = remember { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -476,6 +479,8 @@ fun WidgetSettingsScreen(
                                 .toggleable(
                                     value = widgetSettings.hideBalance,
                                     role = Role.Switch,
+                                    interactionSource = hideBalanceInteractionSource,
+                                    indication = ripple(),
                                     onValueChange = { hidden ->
                                         AppHaptics.performToggle(view, hapticsEnabled)
                                         viewModel.setWidgetHideBalance(hidden)
@@ -535,6 +540,7 @@ fun WidgetSettingsScreen(
                             CompactSwitch(
                                 checked = widgetSettings.hideBalance,
                                 onCheckedChange = null,
+                                interactionSource = hideBalanceInteractionSource,
                                 checkedTrackColor = primaryColor
                             )
                         }

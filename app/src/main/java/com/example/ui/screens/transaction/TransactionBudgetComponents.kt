@@ -8,6 +8,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,8 +35,13 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CompactSwitch
+import com.example.ui.components.CompactSwitchAnimationDefaults
+import com.example.ui.components.bentoCardDepth
+import com.example.ui.components.rememberReducedMotionEnabled
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,11 +51,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.backup.FinancialIntegrityValidator
@@ -58,6 +67,10 @@ import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
+import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.isRoyalIndigoSignature
 import com.example.ui.util.CurrencyFormatter
 import java.util.Calendar
 import java.util.Locale
@@ -297,17 +310,26 @@ internal fun AssignedBudgetPreviewCard(
     currencySymbol: String,
     language: AppLanguage,
     assignedBudgetIds: Set<String> = emptySet(),
+    billingCycleStartDay: Int = 1,
     onClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    minHeight: Dp = 46.dp,
+    iconBadgeSize: Dp = 32.dp,
+    iconSize: Dp = 17.dp,
+    verticalPadding: Dp = 8.dp
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isBn = language == AppLanguage.BANGLA
 
-    val monthBudgets = remember(budgets, selectedDateTimestamp) {
-        val cal = Calendar.getInstance().apply { timeInMillis = selectedDateTimestamp }
-        val txYear = cal.get(Calendar.YEAR)
-        val txMonth = cal.get(Calendar.MONTH)
-        val monthKey = String.format(Locale.US, "%04d-%02d", txYear, txMonth + 1)
+    val (txCycleYear, txCycleMonth) = remember(selectedDateTimestamp, billingCycleStartDay) {
+        FinancialIntegrityValidator.resolveBillingCycleAnchorForTimestamp(
+            timestamp = selectedDateTimestamp,
+            billingCycleStartDay = billingCycleStartDay
+        )
+    }
+
+    val monthBudgets = remember(budgets, txCycleYear, txCycleMonth) {
+        val monthKey = FinancialIntegrityValidator.formatYearMonthKey(txCycleYear, txCycleMonth)
         FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
             .filter { it.monthlyLimit > 0.0 }
     }
@@ -358,12 +380,11 @@ internal fun AssignedBudgetPreviewCard(
         editingTransactionId,
         hasManualOverride,
         effectiveSelectedBudgetId,
+        txCycleYear,
+        txCycleMonth,
+        billingCycleStartDay,
         isBn
     ) {
-        val cal = Calendar.getInstance().apply { timeInMillis = selectedDateTimestamp }
-        val txYear = cal.get(Calendar.YEAR)
-        val txMonth = cal.get(Calendar.MONTH)
-
         val primary = if (effectiveSelectedBudgetId != null) {
             activeNonOverallBudgets.firstOrNull { it.id == effectiveSelectedBudgetId }
         } else if (!hasManualOverride) {
@@ -393,7 +414,12 @@ internal fun AssignedBudgetPreviewCard(
             val existingSpent = transactions
                 .filter { tx ->
                     tx.id != editingTransactionId &&
-                        FinancialIntegrityValidator.isInYearMonth(tx.timestamp, txYear, txMonth) &&
+                        FinancialIntegrityValidator.isInBillingCycle(
+                            timestamp = tx.timestamp,
+                            anchorYear = txCycleYear,
+                            anchorMonthZeroBased = txCycleMonth,
+                            billingCycleStartDay = billingCycleStartDay
+                        ) &&
                         FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, primary)
                 }
                 .sumOf { it.amount }
@@ -418,7 +444,11 @@ internal fun AssignedBudgetPreviewCard(
     val canTapToAssign = isClickable && !excludeFromBudgets && activeNonOverallBudgets.isNotEmpty()
     val isActiveBudgetState = (matchedBudgetsPreview != null || hasManualBudgets || canTapToAssign) && !excludeFromBudgets
 
-    val surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+    val surfaceColor = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        Color.White.copy(alpha = 0.94f)
+    }
 
     val (accentColor, statusLabel, pctInt, progressTarget) = when {
         excludeFromBudgets -> {
@@ -479,30 +509,13 @@ internal fun AssignedBudgetPreviewCard(
     )
 
     val shape = RoundedCornerShape(18.dp)
-    val borderBrush = if (isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                if (isActiveBudgetState) animatedAccent.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.14f),
-                Color.White.copy(alpha = 0.06f)
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.85f),
-                if (isActiveBudgetState) animatedAccent.copy(alpha = 0.25f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
-            )
-        )
-    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = minHeight)
             .clip(shape)
             .background(surfaceColor, shape)
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
             .then(
                 if (isClickable) {
                     Modifier.clickable(role = Role.Button) { onClick?.invoke() }
@@ -515,13 +528,13 @@ internal fun AssignedBudgetPreviewCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 13.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(iconBadgeSize)
+                    .clip(CircleShape)
                     .background(animatedAccent.copy(alpha = if (isDark) 0.22f else 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -529,7 +542,7 @@ internal fun AssignedBudgetPreviewCard(
                     imageVector = if (excludeFromBudgets) Icons.Rounded.Block else Icons.Rounded.PieChart,
                     contentDescription = com.example.ui.util.AppStrings.t("assigned_budgets_title", language),
                     tint = animatedAccent,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(iconSize)
                 )
             }
 
@@ -540,9 +553,11 @@ internal fun AssignedBudgetPreviewCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val assignedBudgetsTitle = com.example.ui.util.AppStrings.t("assigned_budgets_title", language)
                     Text(
-                        text = com.example.ui.util.AppStrings.t("assigned_budgets_title", language),
+                        text = assignedBudgetsTitle,
                         style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(assignedBudgetsTitle, OutfitFontFamily),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
@@ -550,9 +565,11 @@ internal fun AssignedBudgetPreviewCard(
                         maxLines = 1
                     )
                     if (isClickable) {
+                        val tapActionText = if (isBn) "• সম্পাদনা" else "• Tap to toggle"
                         Text(
-                            text = if (isBn) "• সম্পাদনা" else "• Tap to toggle",
+                            text = tapActionText,
                             style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = bilingualFontFamily(tapActionText, OutfitFontFamily),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.34f) else MaterialTheme.colorScheme.primary
@@ -564,6 +581,7 @@ internal fun AssignedBudgetPreviewCard(
                 Text(
                     text = statusLabel,
                     style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = bilingualFontFamily(statusLabel, OutfitFontFamily),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if ((matchedBudgetsPreview != null || hasManualBudgets) && !excludeFromBudgets) {
@@ -589,6 +607,7 @@ internal fun AssignedBudgetPreviewCard(
                     Text(
                         text = pctText,
                         style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(pctText, OutfitFontFamily),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = animatedAccent,
@@ -634,26 +653,38 @@ internal fun AssignedBudgetsPickerSheet(
     language: AppLanguage,
     onAssignedBudgetIdsChange: (Set<String>) -> Unit,
     onDismiss: () -> Unit,
-    categories: List<CategoryEntity> = emptyList()
+    categories: List<CategoryEntity> = emptyList(),
+    billingCycleStartDay: Int = 1
 ) {
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val sheetBg = if (isDark) Color(0xFF131426) else Color(0xFFFDFDFF)
-    val cardBg = if (isDark) Color(0xFF1C1E35) else Color(0xFFF4F5FB)
-    val borderCol = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+    val themeColor = LocalThemeColorOption.current
+    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val (sheetBaseColor, sheetBgBrush) = rememberTransactionSheetThemeSurface(isDark)
+
+    val cardBg = remember(isDark, themePrimary, isRoyalIndigo, themeColor) {
+        BentoCardDefaults.containerColor(isDark, themePrimary, isRoyalIndigo)
+    }
+    val neutralCardBorder = remember(isDark, themePrimary, isRoyalIndigo, themeColor) {
+        BentoCardDefaults.borderStroke(isDark, themePrimary, isRoyalIndigo)
+    }
+    val chipBorderCol = if (isDark) Color.White.copy(alpha = 0.12f) else themePrimary.copy(alpha = 0.14f)
+    val textPrimary = if (isDark) CategorySelectionSheetStyle.DARK_TEXT_PRIMARY else CategorySelectionSheetStyle.LIGHT_TEXT_PRIMARY
 
     val categoryCatalog = remember(categories) {
         (categories + InitialData.getDefaultCategories().first)
             .distinctBy { it.name.trim().lowercase(Locale.ENGLISH) }
     }
 
-    val cal = remember(selectedDateTimestamp) {
-        Calendar.getInstance().apply { timeInMillis = selectedDateTimestamp }
+    val (txYear, txMonth) = remember(selectedDateTimestamp, billingCycleStartDay) {
+        FinancialIntegrityValidator.resolveBillingCycleAnchorForTimestamp(
+            timestamp = selectedDateTimestamp,
+            billingCycleStartDay = billingCycleStartDay
+        )
     }
-    val txYear = cal.get(Calendar.YEAR)
-    val txMonth = cal.get(Calendar.MONTH)
     val monthKey = remember(txYear, txMonth) {
-        String.format(Locale.US, "%04d-%02d", txYear, txMonth + 1)
+        FinancialIntegrityValidator.formatYearMonthKey(txYear, txMonth)
     }
 
     val activeBudgets = remember(budgets, monthKey) {
@@ -700,28 +731,38 @@ internal fun AssignedBudgetsPickerSheet(
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetBg,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = sheetBaseColor,
+        shape = RoundedCornerShape(
+            topStart = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS,
+            topEnd = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS
+        ),
+        dragHandle = null
     ) {
         DisableSheetForceDark()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(sheetBgBrush)
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(bottom = 20.dp)
         ) {
+            UnifiedTransactionSheetDragHandle(isDark = isDark)
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 4.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                val sheetTitle = com.example.ui.util.AppStrings.t("assigned_budgets_title", language)
                 Text(
-                    text = com.example.ui.util.AppStrings.t("assigned_budgets_title", language),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = sheetTitle,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    fontFamily = bilingualFontFamily(sheetTitle, OutfitFontFamily),
+                    color = textPrimary
                 )
                 if (activeBudgets.isNotEmpty() && (effectiveSelectedBudgetId != null || (hasManualOverride && autoMatchedBudgetId != null))) {
                     Row(
@@ -729,20 +770,22 @@ internal fun AssignedBudgetsPickerSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (hasManualOverride && autoMatchedBudgetId != null) {
+                            val useAutoLabel = if (isBn) "স্বয়ংক্রিয়" else "Use Auto"
                             Surface(
-                                shape = RoundedCornerShape(999.dp),
+                                shape = CircleShape,
                                 color = HealthyEmerald.copy(alpha = if (isDark) 0.20f else 0.12f),
                                 border = BorderStroke(1.dp, HealthyEmerald.copy(alpha = 0.35f)),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(CircleShape)
                                     .clickable(role = Role.Button) {
                                         onAssignedBudgetIdsChange(emptySet())
                                     }
                                     .testTag("assigned_budgets_auto_button")
                             ) {
                                 Text(
-                                    text = if (isBn) "স্বয়ংক্রিয়" else "Use Auto",
+                                    text = useAutoLabel,
                                     style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = bilingualFontFamily(useAutoLabel, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
                                     color = HealthyEmerald,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -750,20 +793,22 @@ internal fun AssignedBudgetsPickerSheet(
                             }
                         }
                         if (effectiveSelectedBudgetId != null) {
+                            val clearLabel = if (isBn) "বাদ দিন" else "Clear"
                             Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                border = BorderStroke(1.dp, borderCol),
+                                shape = CircleShape,
+                                color = cardBg,
+                                border = BorderStroke(1.dp, chipBorderCol),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(CircleShape)
                                     .clickable(role = Role.Button) {
                                         onAssignedBudgetIdsChange(setOf(TransactionEntity.UNASSIGNED_BUDGET_SENTINEL))
                                     }
                                     .testTag("assigned_budgets_clear_button")
                             ) {
                                 Text(
-                                    text = if (isBn) "বাদ দিন" else "Clear",
+                                    text = clearLabel,
                                     style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = bilingualFontFamily(clearLabel, OutfitFontFamily),
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -775,14 +820,29 @@ internal fun AssignedBudgetsPickerSheet(
             }
 
             if (activeBudgets.isEmpty()) {
+                val emptyShape = RoundedCornerShape(CategorySelectionSheetStyle.ROW_CORNER_RADIUS)
+                val emptyMessage = com.example.ui.util.AppStrings.t("no_budgets_available_assign", language)
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = emptyShape,
                     color = cardBg,
-                    border = BorderStroke(1.dp, borderCol)
+                    border = neutralCardBorder,
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .bentoCardDepth(
+                            shape = emptyShape,
+                            isDarkTheme = isDark,
+                            elevation = 2.2.dp,
+                            accentColor = null,
+                            isRoyalIndigo = isRoyalIndigo
+                        )
                 ) {
                     Text(
-                        text = com.example.ui.util.AppStrings.t("no_budgets_available_assign", language),
+                        text = emptyMessage,
                         style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = bilingualFontFamily(emptyMessage, OutfitFontFamily),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -794,13 +854,16 @@ internal fun AssignedBudgetsPickerSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 240.dp, max = 470.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 12.dp)
                 ) {
                     if (manualBudgets.isNotEmpty()) {
                         item(key = "header_manual") {
+                            val manualHeader = com.example.ui.util.AppStrings.t("manual_budgets_header", language)
                             Text(
-                                text = com.example.ui.util.AppStrings.t("manual_budgets_header", language),
+                                text = manualHeader,
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = bilingualFontFamily(manualHeader, OutfitFontFamily),
                                 fontWeight = FontWeight.Bold,
                                 color = if (isDark) Color(0xFFC4B5FD) else VioletAccent
                             )
@@ -808,10 +871,15 @@ internal fun AssignedBudgetsPickerSheet(
                         items(manualBudgets.size, key = { idx -> "manual_${manualBudgets[idx].id}_$idx" }) { idx ->
                             val budget = manualBudgets[idx]
                             val isChecked = effectiveSelectedBudgetId == budget.id
-                            val spent = remember(transactions, budget.id, txYear, txMonth, editingTransactionId) {
+                            val spent = remember(transactions, budget.id, txYear, txMonth, billingCycleStartDay, editingTransactionId) {
                                 transactions.filter { tx ->
                                     tx.id != editingTransactionId &&
-                                        FinancialIntegrityValidator.isInYearMonth(tx.timestamp, txYear, txMonth) &&
+                                        FinancialIntegrityValidator.isInBillingCycle(
+                                            timestamp = tx.timestamp,
+                                            anchorYear = txYear,
+                                            anchorMonthZeroBased = txMonth,
+                                            billingCycleStartDay = billingCycleStartDay
+                                        ) &&
                                         FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, budget)
                                 }.sumOf { it.amount }
                             }
@@ -828,8 +896,9 @@ internal fun AssignedBudgetsPickerSheet(
                                 currencySymbol = currencySymbol,
                                 language = language,
                                 isDark = isDark,
+                                isRoyalIndigo = isRoyalIndigo,
                                 cardBg = cardBg,
-                                borderCol = borderCol,
+                                neutralCardBorder = neutralCardBorder,
                                 onToggle = {
                                     onAssignedBudgetIdsChange(
                                         toggleSingleAssignedBudgetSelection(
@@ -849,9 +918,11 @@ internal fun AssignedBudgetsPickerSheet(
                             if (manualBudgets.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                             }
+                            val autoHeader = com.example.ui.util.AppStrings.t("automatic_budgets_header", language)
                             Text(
-                                text = com.example.ui.util.AppStrings.t("automatic_budgets_header", language),
+                                text = autoHeader,
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = bilingualFontFamily(autoHeader, OutfitFontFamily),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -860,10 +931,15 @@ internal fun AssignedBudgetsPickerSheet(
                             val budget = autoBudgets[idx]
                             val isAutoMatchCandidate = autoMatchedBudgetId == budget.id
                             val isChecked = effectiveSelectedBudgetId == budget.id
-                            val spent = remember(transactions, budget.id, txYear, txMonth, editingTransactionId) {
+                            val spent = remember(transactions, budget.id, txYear, txMonth, billingCycleStartDay, editingTransactionId) {
                                 transactions.filter { tx ->
                                     tx.id != editingTransactionId &&
-                                        FinancialIntegrityValidator.isInYearMonth(tx.timestamp, txYear, txMonth) &&
+                                        FinancialIntegrityValidator.isInBillingCycle(
+                                            timestamp = tx.timestamp,
+                                            anchorYear = txYear,
+                                            anchorMonthZeroBased = txMonth,
+                                            billingCycleStartDay = billingCycleStartDay
+                                        ) &&
                                         FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, budget)
                                 }.sumOf { it.amount }
                             }
@@ -880,8 +956,9 @@ internal fun AssignedBudgetsPickerSheet(
                                 currencySymbol = currencySymbol,
                                 language = language,
                                 isDark = isDark,
+                                isRoyalIndigo = isRoyalIndigo,
                                 cardBg = cardBg,
-                                borderCol = borderCol,
+                                neutralCardBorder = neutralCardBorder,
                                 onToggle = {
                                     onAssignedBudgetIdsChange(
                                         toggleSingleAssignedBudgetSelection(
@@ -898,9 +975,13 @@ internal fun AssignedBudgetsPickerSheet(
                 }
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val doneLabel = com.example.ui.util.AppStrings.t("done_label", language)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
                     .height(50.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)))
@@ -909,8 +990,9 @@ internal fun AssignedBudgetsPickerSheet(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = com.example.ui.util.AppStrings.t("done_label", language),
+                    text = doneLabel,
                     style = MaterialTheme.typography.labelLarge,
+                    fontFamily = bilingualFontFamily(doneLabel, OutfitFontFamily),
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
@@ -977,8 +1059,9 @@ private fun AssignedBudgetSheetRow(
     currencySymbol: String,
     language: AppLanguage,
     isDark: Boolean,
+    isRoyalIndigo: Boolean,
     cardBg: Color,
-    borderCol: Color,
+    neutralCardBorder: BorderStroke,
     onToggle: () -> Unit
 ) {
     val accent = try {
@@ -998,29 +1081,49 @@ private fun AssignedBudgetSheetRow(
     }
 
     val rowPrimary = MaterialTheme.colorScheme.primary
+    val rowShape = RoundedCornerShape(CategorySelectionSheetStyle.ROW_CORNER_RADIUS)
+    val rowColor = if (isChecked) {
+        lerp(cardBg, rowPrimary, if (isDark) 0.16f else 0.08f)
+    } else {
+        cardBg
+    }
+    val rowBorder = if (isChecked) {
+        BorderStroke(
+            width = CategorySelectionSheetStyle.SELECTED_BORDER_WIDTH,
+            color = rowPrimary.copy(alpha = if (isDark) 0.72f else 0.60f)
+        )
+    } else {
+        neutralCardBorder
+    }
+
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (isChecked) rowPrimary.copy(alpha = if (isDark) 0.18f else 0.08f) else cardBg,
-        border = BorderStroke(
-            width = if (isChecked) 1.4.dp else 1.dp,
-            color = if (isChecked) rowPrimary.copy(alpha = 0.55f) else borderCol
-        ),
+        onClick = onToggle,
+        shape = rowShape,
+        color = rowColor,
+        border = rowBorder,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable { onToggle() }
+            .bentoCardDepth(
+                shape = rowShape,
+                isDarkTheme = isDark,
+                elevation = 2.2.dp,
+                accentColor = if (isChecked) rowPrimary else null,
+                isRoyalIndigo = isRoyalIndigo
+            )
             .testTag("assign_budget_row_${budget.id}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(40.dp)
+                    .clip(CircleShape)
                     .background(accent.copy(alpha = if (isDark) 0.24f else 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -1033,13 +1136,15 @@ private fun AssignedBudgetSheetRow(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
+                val budgetTitle = budget.name.ifBlank { budget.categoryName }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = budget.name.ifBlank { budget.categoryName },
+                        text = budgetTitle,
                         style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = bilingualFontFamily(budgetTitle, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -1047,13 +1152,15 @@ private fun AssignedBudgetSheetRow(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (isAutoMatched) {
+                        val autoBadge = com.example.ui.util.AppStrings.t("auto_matched_badge", language)
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
+                            shape = CircleShape,
                             color = HealthyEmerald.copy(alpha = if (isDark) 0.22f else 0.14f)
                         ) {
                             Text(
-                                text = com.example.ui.util.AppStrings.t("auto_matched_badge", language),
+                                text = autoBadge,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bilingualFontFamily(autoBadge, OutfitFontFamily),
                                 fontWeight = FontWeight.SemiBold,
                                 color = HealthyEmerald,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -1061,15 +1168,17 @@ private fun AssignedBudgetSheetRow(
                         }
                     } else if (budget.isManual) {
                         val manualAccent = MaterialTheme.colorScheme.secondary
+                        val manualBadge = com.example.ui.util.AppStrings.t("manual_badge_short", language)
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
+                            shape = CircleShape,
                             color = manualAccent.copy(alpha = if (isDark) 0.24f else 0.14f)
                         ) {
                             Text(
-                                text = com.example.ui.util.AppStrings.t("manual_badge_short", language),
+                                text = manualBadge,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontFamily = bilingualFontFamily(manualBadge, OutfitFontFamily),
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isDark) androidx.compose.ui.graphics.lerp(manualAccent, Color.White, 0.34f) else manualAccent,
+                                color = if (isDark) lerp(manualAccent, Color.White, 0.34f) else manualAccent,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -1078,6 +1187,7 @@ private fun AssignedBudgetSheetRow(
                 Text(
                     text = subLine,
                     style = MaterialTheme.typography.labelSmall,
+                    fontFamily = bilingualFontFamily(subLine, OutfitFontFamily),
                     color = if (remaining < 0.0) ExceededRose else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1154,13 +1264,37 @@ internal fun AdditionalOptionsBudgetToggleCard(
             )
         }
 
+        val toggleInteractionSource = remember { MutableInteractionSource() }
+        val reducedMotion = rememberReducedMotionEnabled()
+        val colorSpec = remember(reducedMotion) { CompactSwitchAnimationDefaults.colorSpec(reducedMotion) }
+        val iconContainerColor by animateColorAsState(
+            targetValue = if (excludeFromBudgets) {
+                togglePrimary.copy(alpha = if (isDark) 0.25f else 0.13f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            },
+            animationSpec = colorSpec,
+            label = "exclude_budget_icon_bg"
+        )
+        val iconTintColor by animateColorAsState(
+            targetValue = if (excludeFromBudgets) togglePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            animationSpec = colorSpec,
+            label = "exclude_budget_icon_tint"
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
                 .background(surfaceColor, shape)
                 .border(width = 1.dp, brush = borderBrush, shape = shape)
-                .clickable { onToggleExclude(!excludeFromBudgets) }
+                .toggleable(
+                    value = excludeFromBudgets,
+                    role = Role.Switch,
+                    interactionSource = toggleInteractionSource,
+                    indication = ripple(),
+                    onValueChange = onToggleExclude
+                )
         ) {
             Row(
                 modifier = Modifier
@@ -1171,17 +1305,14 @@ internal fun AdditionalOptionsBudgetToggleCard(
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(
-                            if (excludeFromBudgets) togglePrimary.copy(alpha = if (isDark) 0.25f else 0.13f)
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                        ),
+                        .clip(CircleShape)
+                        .background(iconContainerColor),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Block,
                         contentDescription = null,
-                        tint = if (excludeFromBudgets) togglePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = iconTintColor,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1215,7 +1346,8 @@ internal fun AdditionalOptionsBudgetToggleCard(
 
                 CompactSwitch(
                     checked = excludeFromBudgets,
-                    onCheckedChange = onToggleExclude,
+                    onCheckedChange = null,
+                    interactionSource = toggleInteractionSource,
                     checkedThumbColor = Color.White,
                     checkedTrackColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("exclude_from_budgets_switch")

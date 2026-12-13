@@ -2,6 +2,8 @@ package com.example.ui.util
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -18,15 +20,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -35,15 +41,17 @@ import kotlin.math.abs
  * Robust, production-grade state holder and gesture coordinator for LazyColumn drag-and-drop reordering.
  *
  * Guarantees:
- * 1. Maintain one stable drag state containing the dragged item ID, original index, current index, and pointer offset.
- * 2. Visual stability: [translationY] continuously equals (clampedFloatingItemTop - currentSlotOffset), so
- *    the dragged item remains rigidly and smoothly attached to the user's finger with ZERO jumping or blinking.
+ * 1. Maintains one stable drag state containing the dragged item ID, original index, current index, and pointer offset.
+ * 2. Visual stability: supports both container-level floating overlay ([floatingOverlayTopPx]) and inline
+ *    slot translation ([translationY]) with zero jumping, clipping, or flickering.
  * 3. Surrounding rows animate smoothly using Compose's placement animations ([Modifier.animateItem]), while the
- *    dragged row does NOT animate its placement, preventing animation fight/flicker.
- * 4. Midpoint crossing threshold with natural half-row hysteresis buffer to prevent index oscillation and repeated swaps.
- * 5. Multi-step reordering support for fast dragging across multiple items in both directions.
- * 6. Edge auto-scrolling synchronized with viewport bounds, reordering items as they scroll beneath the finger.
- * 7. Dropping commits the final order; cancellation safely restores the initial order.
+ *    dragged slot does NOT animate its placement, preventing animation fight/flicker.
+ * 4. Midpoint crossing threshold strictly scoped to laid-out visible items so items never teleport off-screen
+ *    during fast drags or auto-scroll, and automatically anchors [LazyListState.firstVisibleItemIndex] when
+ *    swapping across the top visible item.
+ * 5. Frame-synchronized (`withFrameNanos`), density-aware edge auto-scrolling in both directions while dragging
+ *    near the top or bottom edge of the list container, continuously reordering items as they scroll underneath.
+ * 6. Dropping commits the final order; cancellation safely restores the initial order with no stuck states.
  */
 class DragDropListState(
     val lazyListState: LazyListState,
@@ -53,7 +61,9 @@ class DragDropListState(
     private val scope: CoroutineScope,
     var indexOffset: Int = 0,
     var keyProvider: ((index: Int) -> Any)? = null,
-    val liveReorder: Boolean = true
+    val liveReorder: Boolean = true,
+    var edgeThresholdPx: Float = 220f,
+    var maxAutoScrollSpeedPxPerSec: Float = 1600f
 ) {
     // Stable identifier for the currently dragged item (e.g. key or ID)
     var draggedItemId by mutableStateOf<Any?>(null)
@@ -81,6 +91,9 @@ class DragDropListState(
         private set
 
     private var lastKnownSlotOffset by mutableFloatStateOf(0f)
+    private var usesPointerPosition by mutableStateOf(false)
+    private var touchOffsetInItem by mutableFloatStateOf(0f)
+    private var currentPointerLayoutY by mutableFloatStateOf(0f)
 
     /** Backward-compatible accessor for existing screens */
     val draggedIndex: Int?
@@ -91,31 +104,59 @@ class DragDropListState(
         private set
 
     val floatingItemTop: Float
-        get() = initialItemOffset + dragOffsetY
+        get() = if (usesPointerPosition) {
+            currentPointerLayoutY - touchOffsetInItem
+        } else {
+            initialItemOffset + dragOffsetY
+        }
 
     val clampedFloatingItemTop: Float
         get() {
             val layoutInfo = lazyListState.layoutInfo
+            val viewportStart = layoutInfo.viewportStartOffset.toFloat()
             val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
-            if (viewportEnd <= 0f) {
+            if (viewportEnd <= viewportStart) {
                 return floatingItemTop
             }
-            // Allow elastic bounds so dragged row smoothly follows finger near list extremities
-            val minOffset = -itemHeight * 0.4f
-            val maxOffset = (viewportEnd - itemHeight * 0.6f).coerceAtLeast(minOffset)
+            val minOffset = viewportStart
+            val maxOffset = (viewportEnd - itemHeight).coerceAtLeast(minOffset)
             return floatingItemTop.coerceIn(minOffset, maxOffset)
         }
 
+    /**
+     * Floating card top coordinate in the LazyColumn container's own coordinate space (`0..viewportHeight`).
+     * Ideal for rendering a dedicated elevated overlay above the LazyColumn.
+     */
+    val floatingOverlayTopPx: Float
+        get() {
+            val viewportStart = lazyListState.layoutInfo.viewportStartOffset.toFloat()
+            return (clampedFloatingItemTop - viewportStart).coerceAtLeast(0f)
+        }
+
     val floatingCenterY: Float
-        get() = floatingItemTop + itemHeight / 2f
+        get() {
+            val layoutInfo = lazyListState.layoutInfo
+            val viewportStart = layoutInfo.viewportStartOffset.toFloat()
+            val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
+            val rawCenter = floatingItemTop + itemHeight / 2f
+            if (!usesPointerPosition || viewportEnd <= viewportStart) {
+                return clampedFloatingItemTop + itemHeight / 2f
+            }
+            val effectiveCenter = when {
+                floatingItemTop < viewportStart || currentPointerLayoutY < viewportStart + itemHeight * 0.5f -> {
+                    minOf(rawCenter, currentPointerLayoutY)
+                }
+                floatingItemTop + itemHeight > viewportEnd || currentPointerLayoutY > viewportEnd - itemHeight * 0.5f -> {
+                    maxOf(rawCenter, currentPointerLayoutY)
+                }
+                else -> rawCenter
+            }
+            return effectiveCenter.coerceIn(viewportStart, viewportEnd)
+        }
 
     /**
-     * Continuous visual translation for the dragged item:
+     * Continuous visual translation for inline dragged items:
      * `clampedFloatingItemTop - currentSlotOffset`
-     *
-     * In every frame (regardless of slot changes, layout passes, or animations),
-     * `currentSlotOffset + translationY` strictly equals `clampedFloatingItemTop`.
-     * This completely prevents visual jumps, blinking, and 1-frame glitches.
      */
     val translationY: Float
         get() {
@@ -131,6 +172,71 @@ class DragDropListState(
             return clampedFloatingItemTop - slotOffset
         }
 
+    fun canStartDragAtPosition(pointerY: Float, listSize: Int): Boolean {
+        if (listSize <= 1) return false
+        val layoutInfo = lazyListState.layoutInfo
+        val pointerLayoutY = pointerY + layoutInfo.viewportStartOffset
+        return layoutInfo.visibleItemsInfo.any { item ->
+            val modelIdx = item.index - indexOffset
+            modelIdx in 0 until listSize &&
+                pointerLayoutY >= item.offset &&
+                pointerLayoutY <= (item.offset + item.size)
+        }
+    }
+
+    /**
+     * Starts dragging the item located at [pointerY] (in the LazyColumn container's coordinate space).
+     * Returns `true` if a draggable item was hit and drag started.
+     */
+    fun onDragStartAtPosition(pointerY: Float, listSize: Int): Boolean {
+        if (listSize <= 1) return false
+        val layoutInfo = lazyListState.layoutInfo
+        val pointerLayoutY = pointerY + layoutInfo.viewportStartOffset
+        val hitItem = layoutInfo.visibleItemsInfo.firstOrNull { item ->
+            val modelIdx = item.index - indexOffset
+            modelIdx in 0 until listSize &&
+                pointerLayoutY >= item.offset &&
+                pointerLayoutY <= (item.offset + item.size)
+        } ?: return false
+
+        val modelIdx = hitItem.index - indexOffset
+        val itemId = keyProvider?.invoke(modelIdx) ?: hitItem.key
+
+        currentListSize = listSize
+        draggedItemId = itemId
+        originalIndex = modelIdx
+        currentIndex = modelIdx
+        targetIndex = modelIdx
+        initialItemOffset = hitItem.offset.toFloat()
+        itemHeight = hitItem.size.toFloat().coerceAtLeast(40f)
+        lastKnownSlotOffset = initialItemOffset
+        touchOffsetInItem = (pointerLayoutY - hitItem.offset).coerceIn(0f, itemHeight)
+        currentPointerLayoutY = pointerLayoutY
+        dragOffsetY = 0f
+        usesPointerPosition = true
+        isDragging = true
+
+        startAutoScrollLoop()
+        return true
+    }
+
+    /**
+     * Updates the drag using the current pointer Y coordinate in the LazyColumn container's coordinate space.
+     */
+    fun onDragToPosition(pointerY: Float, listSize: Int) {
+        if (!isDragging) return
+        currentListSize = listSize
+        val viewportStart = lazyListState.layoutInfo.viewportStartOffset.toFloat()
+        currentPointerLayoutY = pointerY + viewportStart
+        dragOffsetY = (currentPointerLayoutY - touchOffsetInItem) - initialItemOffset
+
+        if (liveReorder) {
+            checkAndPerformReorder(listSize)
+        } else {
+            updateTargetIndexStatic(listSize)
+        }
+    }
+
     fun onDragStart(itemId: Any, index: Int, listSize: Int) {
         if (index !in 0 until listSize || listSize <= 1) return
         currentListSize = listSize
@@ -139,6 +245,7 @@ class DragDropListState(
         currentIndex = index
         targetIndex = index
         dragOffsetY = 0f
+        usesPointerPosition = false
         isDragging = true
 
         val targetLazyIndex = index + indexOffset
@@ -169,7 +276,19 @@ class DragDropListState(
     fun onDrag(dragAmountY: Float, listSize: Int) {
         if (!isDragging) return
         currentListSize = listSize
-        dragOffsetY += dragAmountY
+        usesPointerPosition = false
+
+        val layoutInfo = lazyListState.layoutInfo
+        val viewportStart = layoutInfo.viewportStartOffset.toFloat()
+        val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
+        val nextOffset = dragOffsetY + dragAmountY
+        dragOffsetY = if (viewportEnd > viewportStart) {
+            val minTop = viewportStart - itemHeight * 0.15f
+            val maxTop = (viewportEnd - itemHeight * 0.85f).coerceAtLeast(minTop)
+            (initialItemOffset + nextOffset).coerceIn(minTop, maxTop) - initialItemOffset
+        } else {
+            nextOffset
+        }
 
         if (liveReorder) {
             checkAndPerformReorder(listSize)
@@ -179,83 +298,100 @@ class DragDropListState(
     }
 
     /**
-     * Checks if the dragged item's visual center has crossed an adjacent item's midpoint.
-     * When crossed, swaps the items in the list and updates currentIndex.
+     * Checks if the dragged item's visual center has crossed an adjacent visible item's midpoint.
      *
-     * Natural hysteresis safeguard: Because the center must cross the other item's midpoint
-     * (which is ~1 row away), moving across the threshold requires deliberate finger motion
-     * in the opposite direction. It is impossible to oscillate or repeatedly swap while holding still.
+     * Key safeguards:
+     * - Never swaps into an off-screen index beyond the currently visible range (prevents teleporting
+     *   ahead of auto-scroll or unmounting the dragged slot).
+     * - If fast scrolling temporarily pushes [currentIndex] outside the visible range, steps it back
+     *   into the visible range so the drop placeholder stays aligned under the finger.
+     * - Preserves [LazyListState.firstVisibleItemIndex] via [LazyListState.requestScrollToItem] whenever
+     *   a swap involves the top anchored item, eliminating Compose's key-follow scroll jump.
      */
     fun checkAndPerformReorder(listSize: Int) {
         if (!isDragging || listSize <= 1) return
         val visibleItems = lazyListState.layoutInfo.visibleItemsInfo
+            .filter { it.index in indexOffset until (indexOffset + listSize) }
+        if (visibleItems.isEmpty()) return
+
+        val firstVisibleModelIdx = (visibleItems.first().index - indexOffset).coerceIn(0, listSize - 1)
+        val lastVisibleModelIdx = (visibleItems.last().index - indexOffset).coerceIn(0, listSize - 1)
         val center = floatingCenterY
 
         var hasMoved = true
         var iterations = 0
+        val swappedTargetKeys = mutableSetOf<Any>()
+
         while (hasMoved && iterations < listSize) {
             hasMoved = false
             iterations++
             val activeIdx = currentIndex
             if (activeIdx !in 0 until listSize) break
 
-            // Check moving DOWN (towards listSize - 1)
-            if (activeIdx < listSize - 1) {
-                val nextLazyIndex = activeIdx + 1 + indexOffset
-                val nextKey = keyProvider?.invoke(activeIdx + 1)
+            // Safety catch-up: if fast auto-scroll moved activeIdx above or below the visible window,
+            // step it cleanly back toward the visible window.
+            if (activeIdx < firstVisibleModelIdx && activeIdx < listSize - 1) {
+                performSingleSwap(activeIdx, activeIdx + 1)
+                hasMoved = true
+                continue
+            }
+            if (activeIdx > lastVisibleModelIdx && activeIdx > 0) {
+                performSingleSwap(activeIdx, activeIdx - 1)
+                hasMoved = true
+                continue
+            }
+
+            // Check moving DOWN (towards listSize - 1), strictly against visible next item
+            if (activeIdx < listSize - 1 && activeIdx < lastVisibleModelIdx) {
+                val nextModelIdx = activeIdx + 1
+                val nextKey = keyProvider?.invoke(nextModelIdx)
                 val nextItemInfo = (if (nextKey != null) visibleItems.firstOrNull { it.key == nextKey } else null)
-                    ?: visibleItems.firstOrNull { it.index == nextLazyIndex }
+                    ?: visibleItems.firstOrNull { it.index == nextModelIdx + indexOffset }
 
-                val nextThreshold = if (nextItemInfo != null) {
-                    nextItemInfo.offset + nextItemInfo.size / 2f
-                } else {
-                    val currInfo = (if (draggedItemId != null) visibleItems.firstOrNull { it.key == draggedItemId } else null)
-                        ?: visibleItems.firstOrNull { it.index == activeIdx + indexOffset }
-                    if (currInfo != null) {
-                        currInfo.offset + currInfo.size + itemHeight / 2f
-                    } else {
-                        initialItemOffset + (activeIdx - originalIndex + 1) * itemHeight
+                if (nextItemInfo != null && nextItemInfo.key != draggedItemId && nextItemInfo.key !in swappedTargetKeys) {
+                    val nextThreshold = nextItemInfo.offset + nextItemInfo.size / 2f
+                    if (center > nextThreshold) {
+                        swappedTargetKeys.add(nextItemInfo.key)
+                        performSingleSwap(activeIdx, nextModelIdx)
+                        hasMoved = true
+                        continue
                     }
-                }
-
-                if (nextThreshold != null && center > nextThreshold) {
-                    val toIndex = activeIdx + 1
-                    currentIndex = toIndex
-                    targetIndex = toIndex
-                    onMove(activeIdx, toIndex)
-                    hasMoved = true
-                    continue
                 }
             }
 
-            // Check moving UP (towards 0)
-            if (activeIdx > 0) {
-                val prevLazyIndex = activeIdx - 1 + indexOffset
-                val prevKey = keyProvider?.invoke(activeIdx - 1)
+            // Check moving UP (towards 0), strictly against visible previous item
+            if (activeIdx > 0 && activeIdx > firstVisibleModelIdx) {
+                val prevModelIdx = activeIdx - 1
+                val prevKey = keyProvider?.invoke(prevModelIdx)
                 val prevItemInfo = (if (prevKey != null) visibleItems.firstOrNull { it.key == prevKey } else null)
-                    ?: visibleItems.firstOrNull { it.index == prevLazyIndex }
+                    ?: visibleItems.firstOrNull { it.index == prevModelIdx + indexOffset }
 
-                val prevThreshold = if (prevItemInfo != null) {
-                    prevItemInfo.offset + prevItemInfo.size / 2f
-                } else {
-                    val currInfo = (if (draggedItemId != null) visibleItems.firstOrNull { it.key == draggedItemId } else null)
-                        ?: visibleItems.firstOrNull { it.index == activeIdx + indexOffset }
-                    if (currInfo != null) {
-                        currInfo.offset - itemHeight / 2f
-                    } else {
-                        initialItemOffset + (activeIdx - originalIndex) * itemHeight
+                if (prevItemInfo != null && prevItemInfo.key != draggedItemId && prevItemInfo.key !in swappedTargetKeys) {
+                    val prevThreshold = prevItemInfo.offset + prevItemInfo.size / 2f
+                    if (center < prevThreshold) {
+                        swappedTargetKeys.add(prevItemInfo.key)
+                        performSingleSwap(activeIdx, prevModelIdx)
+                        hasMoved = true
+                        continue
                     }
                 }
-
-                if (prevThreshold != null && center < prevThreshold) {
-                    val toIndex = activeIdx - 1
-                    currentIndex = toIndex
-                    targetIndex = toIndex
-                    onMove(activeIdx, toIndex)
-                    hasMoved = true
-                    continue
-                }
             }
+        }
+    }
+
+    private fun performSingleSwap(fromIndex: Int, toIndex: Int) {
+        val firstVisibleIdx = lazyListState.firstVisibleItemIndex
+        val firstVisibleOffset = lazyListState.firstVisibleItemScrollOffset
+        val touchesAnchor = (fromIndex + indexOffset == firstVisibleIdx) ||
+            (toIndex + indexOffset == firstVisibleIdx)
+
+        currentIndex = toIndex
+        targetIndex = toIndex
+        onMove(fromIndex, toIndex)
+
+        // Prevent LazyColumn from jumping scroll position to chase the moved firstVisibleItem's key
+        if (touchesAnchor) {
+            lazyListState.requestScrollToItem(firstVisibleIdx, firstVisibleOffset)
         }
     }
 
@@ -329,40 +465,60 @@ class DragDropListState(
         currentIndex = -1
         targetIndex = -1
         dragOffsetY = 0f
+        usesPointerPosition = false
+        touchOffsetInItem = 0f
+        currentPointerLayoutY = 0f
     }
 
     private fun startAutoScrollLoop() {
         autoScrollJob?.cancel()
         autoScrollJob = scope.launch {
+            var lastFrameNanos = 0L
             while (isActive && isDragging) {
+                val frameNanos = withFrameNanos { it }
+                if (!isDragging) break
+
+                val dtSeconds = if (lastFrameNanos == 0L) {
+                    1f / 60f
+                } else {
+                    ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                }
+                lastFrameNanos = frameNanos
+
                 val layoutInfo = lazyListState.layoutInfo
                 val viewportStart = layoutInfo.viewportStartOffset.toFloat()
                 val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
-                val edgeThreshold = 120f
+                val viewportHeight = (viewportEnd - viewportStart).coerceAtLeast(1f)
+                val edgeThreshold = minOf(edgeThresholdPx, viewportHeight * 0.26f).coerceAtLeast(48f)
 
                 val top = clampedFloatingItemTop
                 val bottom = top + itemHeight
+                val pointerTopProbe = if (usesPointerPosition) minOf(top, currentPointerLayoutY - itemHeight * 0.25f) else top
+                val pointerBottomProbe = if (usesPointerPosition) maxOf(bottom, currentPointerLayoutY + itemHeight * 0.25f) else bottom
 
                 val canScrollUp = lazyListState.canScrollBackward
                 val canScrollDown = lazyListState.canScrollForward
 
-                val scrollDelta = when {
-                    top < viewportStart + edgeThreshold && canScrollUp -> {
-                        val distance = (viewportStart + edgeThreshold - top).coerceIn(0f, edgeThreshold)
-                        val ratio = (distance / edgeThreshold).coerceIn(0.2f, 1f)
-                        -14f * ratio
+                val scrollSpeedPxPerSec = when {
+                    pointerTopProbe < viewportStart + edgeThreshold && canScrollUp -> {
+                        val distance = (viewportStart + edgeThreshold - pointerTopProbe).coerceIn(0f, edgeThreshold)
+                        val ratio = (distance / edgeThreshold).coerceIn(0f, 1f)
+                        val eased = 0.24f + 0.76f * ratio * ratio
+                        -maxAutoScrollSpeedPxPerSec * eased
                     }
-                    bottom > viewportEnd - edgeThreshold && canScrollDown -> {
-                        val distance = (bottom - (viewportEnd - edgeThreshold)).coerceIn(0f, edgeThreshold)
-                        val ratio = (distance / edgeThreshold).coerceIn(0.2f, 1f)
-                        14f * ratio
+                    pointerBottomProbe > viewportEnd - edgeThreshold && canScrollDown -> {
+                        val distance = (pointerBottomProbe - (viewportEnd - edgeThreshold)).coerceIn(0f, edgeThreshold)
+                        val ratio = (distance / edgeThreshold).coerceIn(0f, 1f)
+                        val eased = 0.24f + 0.76f * ratio * ratio
+                        maxAutoScrollSpeedPxPerSec * eased
                     }
                     else -> 0f
                 }
 
-                if (scrollDelta != 0f) {
-                    lazyListState.scrollBy(scrollDelta)
-                    if (currentListSize > 0) {
+                if (scrollSpeedPxPerSec != 0f) {
+                    val scrollDelta = scrollSpeedPxPerSec * dtSeconds
+                    val consumed = lazyListState.scrollBy(scrollDelta)
+                    if (consumed != 0f && currentListSize > 0) {
                         if (liveReorder) {
                             checkAndPerformReorder(currentListSize)
                         } else {
@@ -370,8 +526,6 @@ class DragDropListState(
                         }
                     }
                 }
-
-                delay(16)
             }
         }
     }
@@ -385,9 +539,15 @@ fun rememberDragDropListState(
     onDragCancel: () -> Unit = {},
     indexOffset: Int = 0,
     keyProvider: ((Int) -> Any)? = null,
-    liveReorder: Boolean = true
+    liveReorder: Boolean = true,
+    edgeThresholdDp: Dp = 84.dp,
+    maxAutoScrollSpeedDpPerSec: Dp = 620.dp
 ): DragDropListState {
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val edgeThresholdPx = with(density) { edgeThresholdDp.toPx() }
+    val maxAutoScrollSpeedPxPerSec = with(density) { maxAutoScrollSpeedDpPerSec.toPx() }
+
     val state = remember(lazyListState, indexOffset, liveReorder) {
         DragDropListState(
             lazyListState = lazyListState,
@@ -397,16 +557,20 @@ fun rememberDragDropListState(
             scope = scope,
             indexOffset = indexOffset,
             keyProvider = keyProvider,
-            liveReorder = liveReorder
+            liveReorder = liveReorder,
+            edgeThresholdPx = edgeThresholdPx,
+            maxAutoScrollSpeedPxPerSec = maxAutoScrollSpeedPxPerSec
         )
     }
 
-    // Keep dynamic callbacks up to date
+    // Keep dynamic callbacks & density metrics up to date
     state.onMove = onMove
     state.onDragEnd = onDragEnd
     state.onDragCancel = onDragCancel
     state.keyProvider = keyProvider
     state.indexOffset = indexOffset
+    state.edgeThresholdPx = edgeThresholdPx
+    state.maxAutoScrollSpeedPxPerSec = maxAutoScrollSpeedPxPerSec
 
     DisposableEffect(state) {
         onDispose {
@@ -415,6 +579,97 @@ fun rememberDragDropListState(
     }
 
     return state
+}
+
+/**
+ * Container-level long-press drag-and-reorder modifier applied to the Box wrapping a LazyColumn.
+ *
+ * Why container-level?
+ * - Never gets disposed when items scroll off-screen during edge auto-scrolling.
+ * - Reads pointer positions directly in the container's coordinate space (zero drift from scale/translation/scroll).
+ * - Uses [PointerEventPass.Initial] once drag begins so neither LazyColumn scrolling nor item clickables steal the gesture.
+ * - Normal taps and normal vertical scroll swipes pass through completely unimpeded.
+ */
+@Composable
+fun Modifier.reorderableContainerDrag(
+    state: DragDropListState,
+    listSize: Int,
+    enabled: Boolean = true,
+    onLongPressFeedback: () -> Unit = {}
+): Modifier {
+    val currentListSize by rememberUpdatedState(listSize)
+    val currentFeedback by rememberUpdatedState(onLongPressFeedback)
+
+    return this.pointerInput(state, enabled) {
+        if (!enabled) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(
+                requireUnconsumed = false,
+                pass = PointerEventPass.Initial
+            )
+            if (!state.canStartDragAtPosition(down.position.y, currentListSize)) {
+                return@awaitEachGesture
+            }
+
+            var lastPosition = down.position
+            val touchSlop = viewConfiguration.touchSlop
+            // Wait for long-press on Initial pass without consuming events so taps & normal scrolling pass through untouched
+            val abortedBeforeLongPress = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                    if (!change.pressed) {
+                        return@withTimeoutOrNull true
+                    }
+                    if (event.changes.count { it.pressed } > 1) {
+                        return@withTimeoutOrNull true
+                    }
+                    lastPosition = change.position
+                    if ((change.position - down.position).getDistance() > touchSlop) {
+                        return@withTimeoutOrNull true
+                    }
+                }
+            }
+            // Non-null means the pointer lifted, moved past touchSlop, or was cancelled before long-press completed
+            if (abortedBeforeLongPress != null) {
+                return@awaitEachGesture
+            }
+
+            if (!state.onDragStartAtPosition(lastPosition.y, currentListSize)) {
+                return@awaitEachGesture
+            }
+
+            currentFeedback()
+            var finishedNormally = false
+            try {
+                while (state.isDragging) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                    if (change == null) {
+                        finishedNormally = true
+                        state.onDragEnd()
+                        break
+                    }
+                    if (!change.pressed) {
+                        change.consume()
+                        finishedNormally = true
+                        state.onDragEnd()
+                        break
+                    }
+                    if (change.positionChanged()) {
+                        change.consume()
+                        state.onDragToPosition(change.position.y, currentListSize)
+                    } else {
+                        change.consume()
+                    }
+                }
+            } finally {
+                if (!finishedNormally && state.isDragging) {
+                    state.onDragCancel()
+                }
+            }
+        }
+    }
 }
 
 /**

@@ -22,11 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.TrendingDown
@@ -56,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.DebtEntity
 import com.example.data.local.entity.SavingsGoalEntity
-import com.example.data.local.entity.isSavingsAccount
 import com.example.data.local.entity.stripInternalDebtTags
 import com.example.data.model.AppLanguage
 import com.example.data.model.DebtType
@@ -70,6 +71,8 @@ import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.semanticExpenseColor
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
@@ -144,6 +147,8 @@ fun PlanScreen(
     val recurringRules by viewModel.recurringRules.collectAsState()
     val pendingRecurringLogs by viewModel.pendingRecurringLogs.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
+    val billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay
 
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
@@ -170,23 +175,46 @@ fun PlanScreen(
         selectPreviewUnsettledDebts(unsettledDebts, maxItems = 4)
     }
 
+    val isDarkPlan = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val primaryAccent = MaterialTheme.colorScheme.primary
     val secondaryAccent = MaterialTheme.colorScheme.secondary
-    // Exactly 6 tools as specified in prompt
-    val planTools = remember(language, primaryAccent, secondaryAccent) {
+    val savingsAccent = semanticIncomeColor(isDarkPlan)
+    // Tools grid including dedicated private Savings entry
+    val planTools = remember(language, primaryAccent, secondaryAccent, savingsAccent, isDarkPlan) {
         listOf(
+            ToolItemData(
+                AppStrings.t("savings_category_title", language),
+                Icons.Default.Savings,
+                savingsAccent.copy(alpha = if (isDarkPlan) 0.20f else 0.14f),
+                savingsAccent,
+                "savings"
+            ),
             ToolItemData(AppStrings.t("converter", language), Icons.Default.CurrencyExchange, primaryAccent.copy(alpha = 0.14f), primaryAccent, "converter"),
             ToolItemData(AppStrings.t("networth", language), Icons.Default.TrendingUp, Color(0xFFDCFCE7), Color(0xFF16A34A), "networth"),
             ToolItemData(AppStrings.t("monthly_recap", language), Icons.Default.Timeline, secondaryAccent.copy(alpha = 0.14f), secondaryAccent, "recap"),
             ToolItemData(AppStrings.t("spending_comparison", language), Icons.Default.TrendingDown, Color(0xFFFEF3C7), Color(0xFFD97706), "comparison"),
             ToolItemData(AppStrings.t("income_tracker", language), Icons.Default.Payments, Color(0xFFD1FAE5), Color(0xFF059669), "income"),
-            ToolItemData(AppStrings.t("calendar", language), Icons.Default.CalendarMonth, Color(0xFFF3E8FF), Color(0xFF9333EA), "calendar")
+            ToolItemData(AppStrings.t("calendar", language), Icons.Default.CalendarMonth, Color(0xFFF3E8FF), Color(0xFF9333EA), "calendar"),
+            ToolItemData(
+                AppStrings.t("emi_calculator", language),
+                Icons.Default.Calculate,
+                Color(0xFF0D9488).copy(alpha = if (isDarkPlan) 0.20f else 0.14f),
+                if (isDarkPlan) Color(0xFF2DD4BF) else Color(0xFF0D9488),
+                "emi"
+            ),
+            ToolItemData(
+                AppStrings.t("rule_503020_planner", language),
+                Icons.Default.PieChart,
+                Color(0xFF2563EB).copy(alpha = if (isDarkPlan) 0.20f else 0.14f),
+                if (isDarkPlan) Color(0xFF60A5FA) else Color(0xFF2563EB),
+                "rule_503020"
+            )
         )
     }
 
     // Precompute budget & spending totals for smooth scrolling with budgeted vs unbudgeted separation
-    val (totalBudget, totalSpent) = remember(budgets, transactions) {
-        val (refYear, refMonth) = com.example.data.backup.FinancialIntegrityValidator.resolveActiveYearMonth()
+    val (totalBudget, totalSpent) = remember(budgets, transactions, billingCycleStartDay) {
+        val (refYear, refMonth) = com.example.data.backup.FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
         val monthKey = com.example.data.backup.FinancialIntegrityValidator.formatYearMonthKey(refYear, refMonth)
         val monthBudgets = com.example.data.backup.FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
         val explicitOverall = monthBudgets.firstOrNull {
@@ -199,8 +227,12 @@ fun PlanScreen(
             ?: com.example.data.backup.FinancialIntegrityValidator.computeTotalMonthlyBudget(budgets, monthKey)
 
         val monthExpenses = transactions.filter { tx ->
-            com.example.data.backup.FinancialIntegrityValidator.isInYearMonth(tx.timestamp, refYear, refMonth) &&
-                com.example.data.backup.FinancialIntegrityValidator.isEligibleExpense(tx)
+            com.example.data.backup.FinancialIntegrityValidator.isInBillingCycle(
+                timestamp = tx.timestamp,
+                anchorYear = refYear,
+                anchorMonthZeroBased = refMonth,
+                billingCycleStartDay = billingCycleStartDay
+            ) && com.example.data.backup.FinancialIntegrityValidator.isEligibleExpense(tx)
         }
         val spent = if (explicitOverall != null) {
             monthExpenses.sumOf { it.amount }
@@ -235,27 +267,7 @@ fun PlanScreen(
                 .testTag("plan_lazy_column"),
             contentPadding = scrollLayout.contentPadding
         ) {
-            // 0. Dedicated Savings entry / summary card (opens Savings Details)
-            item(key = "plan_total_savings_card") {
-                val savingsAccounts = remember(accounts) {
-                    accounts.filter { !it.isHidden && it.isSavingsAccount() }
-                }
-                val goalsSavedTotal = remember(savingsGoals) {
-                    savingsGoals.sumOf { it.savedAmount.coerceAtLeast(0.0) }
-                }
-                PlanTotalSavingsCard(
-                    savingsAccounts = savingsAccounts,
-                    instruments = savingsInstruments,
-                    goalsSavedTotal = goalsSavedTotal,
-                    goalsCount = savingsGoals.size,
-                    currencySymbol = currencySymbol,
-                    language = language,
-                    onClick = { viewModel.openTotalSavings() }
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            // 1. SAVINGS GOALS (1st option per user request)
+            // 1. SAVINGS GOALS (Savings Details moved into Tools -> Savings for privacy)
         item(key = "savings_goals_header") {
             SectionHeader(
                 title = AppStrings.t("savings_goals", language),
@@ -269,54 +281,54 @@ fun PlanScreen(
                 TranslucentCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .testTag("plan_savings_goals_empty_card"),
                     onClick = { viewModel.openNewSavingsGoal() }
                 ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                            modifier = Modifier.size(42.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Savings,
-                                    contentDescription = "Piggy Bank",
+                                    contentDescription = AppStrings.t("savings_goals", language),
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
 
-                        Text(
-                            text = if (language == AppLanguage.BANGLA) "গুরুত্বপূর্ণ কিছুর জন্য সঞ্চয় করুন" else "Save for something that matters",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                        Column(modifier = Modifier.weight(1f)) {
+                            val emptyTitle = if (language == AppLanguage.BANGLA) "নতুন লক্ষ্য নির্ধারণ করুন" else "Set a savings goal"
+                            val emptyDesc = if (language == AppLanguage.BANGLA) "লক্ষ্য ও সঞ্চয়ের অগ্রগতি ট্র্যাক করতে ট্যাপ করুন" else "Tap to track a target and your progress"
+                            Text(
+                                text = emptyTitle,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = bilingualFontFamily(emptyTitle, OutfitFontFamily),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             )
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Text(
-                            text = if (language == AppLanguage.BANGLA) "একটি লক্ষ্য নির্ধারণ করুন এবং হিসাব পাতি আপনাকে প্রতি মাসে কত জমা করতে হবে তা প্রদর্শন করবে।" else "Set a goal and Hishab Pati shows how much to put aside each month.",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                lineHeight = 18.sp
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = emptyDesc,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(emptyDesc, OutfitFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    lineHeight = 16.sp
+                                )
                             )
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Text(
-                            text = if (language == AppLanguage.BANGLA) "নতুন লক্ষ্য তৈরি করুন" else "Create a goal",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        )
+                        }
                     }
                 }
             }
@@ -368,7 +380,7 @@ fun PlanScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             color = if (hasSettledDebts) Color(0xFFDCFCE7) else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                             modifier = Modifier.size(40.dp)
                         ) {
@@ -572,7 +584,7 @@ fun PlanScreen(
             )
         }
 
-        // 5. TOOLS GRID (Exactly 6 tools, middle center position per user request)
+        // 5. TOOLS GRID (Includes dedicated Savings tab for privacy)
         item(key = "tools_header") {
             Spacer(modifier = Modifier.height(4.dp))
             SectionHeader(title = AppStrings.t("tools", language), actionText = null, onActionClick = {})
@@ -596,15 +608,18 @@ fun PlanScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(106.dp)
-                                    .testTag("tool_${tool.title.lowercase().replace(' ', '_')}"),
+                                    .testTag("tool_${tool.key}"),
                                 onClick = {
                                     when (tool.key) {
+                                        "savings" -> viewModel.openTotalSavings()
                                         "converter" -> viewModel.openCurrencyConverter()
                                         "networth" -> viewModel.openSubScreen(SubScreen.ACCOUNTS_MANAGEMENT)
                                         "recap" -> viewModel.openMonthlyRecap()
                                         "comparison" -> viewModel.openSpendingComparison()
                                         "income" -> viewModel.openIncomeTracker()
                                         "calendar" -> viewModel.openCalendar()
+                                        "emi" -> viewModel.openEmiCalculator()
+                                        "rule_503020" -> viewModel.openRule503020Planner()
                                     }
                                 }
                             ) {
@@ -617,7 +632,7 @@ fun PlanScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = CircleShape,
                                         color = tool.iconBgColor,
                                         modifier = Modifier.size(36.dp)
                                     ) {
@@ -636,6 +651,7 @@ fun PlanScreen(
                                     Text(
                                         text = tool.title,
                                         style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = bilingualFontFamily(tool.title, OutfitFontFamily),
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 11.5.sp,
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -646,6 +662,9 @@ fun PlanScreen(
                                     )
                                 }
                             }
+                        }
+                        repeat((3 - rowTools.size).coerceAtLeast(0)) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -666,17 +685,21 @@ fun PlanScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
+                    val planTitle = AppStrings.t("plan_title", language)
+                    val planSubtitle = if (language == AppLanguage.BANGLA) "লক্ষ্য, বাজেট ও ঋণ পরিকল্পনা" else "Goals, budgets & debt planning"
                     Text(
-                        text = AppStrings.t("plan_title", language),
+                        text = planTitle,
                         style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = bilingualFontFamily(planTitle, OutfitFontFamily),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
                             fontSize = 22.sp
                         )
                     )
                     Text(
-                        text = if (language == AppLanguage.BANGLA) "সঞ্চয়, বাজেট ও ঋণ পরিকল্পনা" else "Savings, budgets & debt planning",
+                        text = planSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = bilingualFontFamily(planSubtitle, OutfitFontFamily),
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                             fontSize = 11.sp
                         )
@@ -727,7 +750,9 @@ fun PlanScreen(
                         subcategory = selectedRecurringItem.subcategory,
                         accountId = selectedRecurringItem.accountId,
                         dayOfMonth = selectedRecurringItem.dayOfMonth,
-                        notes = selectedRecurringItem.notes
+                        notes = selectedRecurringItem.notes,
+                        linkedDpsAccountId = selectedRecurringItem.linkedDpsAccountId,
+                        linkedDpsInstrumentId = selectedRecurringItem.linkedDpsInstrumentId
                     )
                     selectedRecurringItemId = null
                     showAddRecurringSheet = true
@@ -746,6 +771,7 @@ fun PlanScreen(
                 accounts = accounts,
                 categories = categories,
                 subcategories = subcategories,
+                savingsInstruments = savingsInstruments,
                 currencySymbol = currencySymbol,
                 language = language,
                 editingRule = editingRecurringRule,
@@ -770,13 +796,17 @@ fun SavingsGoalCard(
     language: AppLanguage = CurrencyFormatter.currentLanguage,
     onClick: () -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val incomeColor = semanticIncomeColor(isDark)
     val progress = if (goal.targetAmount > 0) (goal.savedAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f) else 0f
     val pct = (progress * 100).toInt()
+    val isCompleted = goal.isCompleted || (goal.targetAmount > 0.0 && goal.savedAmount >= goal.targetAmount)
     val goalColor = try {
         Color(android.graphics.Color.parseColor(goal.themeColorHex))
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         Color(0xFFF59E0B)
     }
+    val accentColor = if (isCompleted) incomeColor else goalColor
 
     TranslucentCard(
         modifier = Modifier
@@ -785,61 +815,70 @@ fun SavingsGoalCard(
             .testTag("savings_goal_card_${goal.id}"),
         onClick = onClick
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(15.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = goalColor.copy(alpha = 0.2f),
-                    modifier = Modifier.size(42.dp)
+                    shape = CircleShape,
+                    color = accentColor.copy(alpha = if (isDark) 0.20f else 0.14f),
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = resolveGoalIcon(goal.iconName),
                             contentDescription = goal.name,
-                            tint = goalColor,
-                            modifier = Modifier.size(22.dp)
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = goal.name,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = bilingualFontFamily(goal.name, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (goal.targetDeadlineStr.isNotBlank()) {
-                        val dueText = if (language == AppLanguage.BANGLA) "মেয়াদ: ${DateFormatter.localizeText(goal.targetDeadlineStr, language)}" else "Due: ${goal.targetDeadlineStr}"
+                        val dueText = if (language == AppLanguage.BANGLA) {
+                            "মেয়াদ: ${DateFormatter.localizeText(goal.targetDeadlineStr, language)}"
+                        } else {
+                            "Due: ${goal.targetDeadlineStr}"
+                        }
                         Text(
                             text = dueText,
                             style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = bilingualFontFamily(dueText, OutfitFontFamily),
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                                fontSize = 12.sp
-                            )
+                                fontSize = 11.5.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Column(horizontalAlignment = Alignment.End) {
-                    val pctText = if (language == AppLanguage.BANGLA) CurrencyFormatter.convertToBanglaDigits("$pct%") else "$pct%"
-                    Text(
-                        text = pctText,
+                Spacer(modifier = Modifier.width(8.dp))
+
+                val pctText = CurrencyFormatter.formatPercent(pct, language)
+                Text(
+                    text = pctText,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = bilingualFontFamily(pctText, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
-                        color = goalColor,
-                        fontSize = 14.sp
+                        color = accentColor,
+                        fontFeatureSettings = "tnum"
                     )
-                    Text(
-                        text = "${CurrencyFormatter.format(goal.savedAmount, currencySymbol)} / ${CurrencyFormatter.format(goal.targetAmount, currencySymbol)}",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                            fontSize = 11.sp
-                        )
-                    )
-                }
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -850,9 +889,42 @@ fun SavingsGoalCard(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp)),
-                color = goalColor,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                color = accentColor,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(
+                    alpha = if (isDark) 0.5f else 0.8f
+                )
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val savedStr = CurrencyFormatter.format(goal.savedAmount, currencySymbol, language = language)
+                val targetStr = CurrencyFormatter.format(goal.targetAmount, currencySymbol, language = language)
+                Text(
+                    text = savedStr,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = bilingualFontFamily(savedStr, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 12.5.sp,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+                val targetLabel = if (language == AppLanguage.BANGLA) "লক্ষ্য: $targetStr" else "Target: $targetStr"
+                Text(
+                    text = targetLabel,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = bilingualFontFamily(targetLabel, OutfitFontFamily),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
+                        fontSize = 11.5.sp,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+            }
         }
     }
 }
@@ -893,7 +965,7 @@ fun PlanDebtSummaryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = CircleShape,
                 color = (if (isPayable) expenseColor else incomeColor).copy(alpha = if (isDarkDebt) 0.20f else 0.14f),
                 modifier = Modifier.size(40.dp)
             ) {

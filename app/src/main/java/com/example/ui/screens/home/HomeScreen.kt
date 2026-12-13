@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -195,6 +196,7 @@ import com.example.ui.components.LocalHomeSpotlightRegistry
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.homeSpotlightTarget
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
@@ -617,6 +619,7 @@ fun HomeScreen(
                                     budgets = budgets,
                                     transactions = transactions,
                                     currencySymbol = currencySymbol,
+                                    billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay,
                                     isBalanceVisible = isBalanceVisible,
                                     isDarkTheme = isDarkTheme,
                                     onDetailsClick = { viewModel.openBudgetDashboard() }
@@ -948,38 +951,90 @@ private fun HomeHeader(
             )
         }
 
+        val isRoyalIndigo = LocalThemeColorOption.current.isRoyalIndigoSignature()
+        val activeModeAccent = when (themeMode) {
+            com.example.data.model.ThemeMode.LIGHT -> Color(0xFFF59E0B)
+            com.example.data.model.ThemeMode.DARK -> if (isRoyalIndigo) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary
+            com.example.data.model.ThemeMode.AUTO -> MaterialTheme.colorScheme.primary
+        }
+
         key(isDarkTheme, LocalThemeColorOption.current) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Quick Theme Mode Toggle Button (Light / Dark / Auto)
-                Surface(
-                    shape = CircleShape,
-                    color = headerActionBg,
-                    border = headerActionBorder,
-                    shadowElevation = BentoCardDefaults.DefaultElevation,
-                    onClick = onThemeToggle,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
+                // Direct 1-Tap 3-Mode Theme Cycle (Auto -> Light -> Dark -> Auto), synced with Settings -> Theme
+                val activeModeLabel = when (themeMode) {
+                    com.example.data.model.ThemeMode.AUTO -> if (isBangla) "অটো" else "Auto"
+                    com.example.data.model.ThemeMode.LIGHT -> if (isBangla) "লাইট" else "Light"
+                    com.example.data.model.ThemeMode.DARK -> if (isBangla) "ডার্ক" else "Dark"
+                }
+                Box(modifier = Modifier.size(40.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = headerActionBg,
+                        border = BorderStroke(
+                            width = 1.15.dp,
+                            color = activeModeAccent.copy(alpha = if (isDarkTheme) 0.44f else 0.34f)
+                        ),
+                        shadowElevation = BentoCardDefaults.DefaultElevation,
+                        onClick = onThemeToggle,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("home_theme_mode_button")
                     ) {
-                        Icon(
-                            imageVector = when (themeMode) {
-                                com.example.data.model.ThemeMode.LIGHT -> Icons.Default.LightMode
-                                com.example.data.model.ThemeMode.DARK -> Icons.Default.DarkMode
-                                com.example.data.model.ThemeMode.AUTO -> Icons.Default.AutoAwesome
-                            },
-                            contentDescription = "Theme: ${themeMode.displayName}",
-                            tint = when (themeMode) {
-                                com.example.data.model.ThemeMode.LIGHT -> Color(0xFFF59E0B) // warm amber sun
-                                com.example.data.model.ThemeMode.DARK -> if (LocalThemeColorOption.current.isRoyalIndigoSignature()) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary
-                                com.example.data.model.ThemeMode.AUTO -> MaterialTheme.colorScheme.primary
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedContent(
+                                targetState = themeMode,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.78f, animationSpec = tween(180)))
+                                        .togetherWith(fadeOut(tween(140)) + scaleOut(targetScale = 0.78f, animationSpec = tween(140)))
+                                },
+                                label = "home_theme_icon"
+                            ) { mode ->
+                                Icon(
+                                    imageVector = when (mode) {
+                                        com.example.data.model.ThemeMode.LIGHT -> Icons.Default.LightMode
+                                        com.example.data.model.ThemeMode.DARK -> Icons.Default.DarkMode
+                                        com.example.data.model.ThemeMode.AUTO -> Icons.Default.AutoAwesome
+                                    },
+                                    contentDescription = if (isBangla) "থিম: $activeModeLabel" else "Theme: $activeModeLabel",
+                                    tint = when (mode) {
+                                        com.example.data.model.ThemeMode.LIGHT -> Color(0xFFF59E0B)
+                                        com.example.data.model.ThemeMode.DARK -> if (isRoyalIndigo) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary
+                                        com.example.data.model.ThemeMode.AUTO -> MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Crisp micro "A" badge when Auto mode is active so all 3 states are distinct at a glance
+                    if (themeMode == com.example.data.model.ThemeMode.AUTO) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(activeModeAccent)
+                                .border(1.2.dp, headerActionBg, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "A",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = OutfitFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 8.sp,
+                                    lineHeight = 8.sp,
+                                    color = Color.White
+                                )
+                            )
+                        }
                     }
                 }
 
@@ -1057,23 +1112,10 @@ private fun HomeSummaryCardsSection(
     onToggleVisibility: () -> Unit = {},
     onToggleSpentMode: () -> Unit = {}
 ) {
-    val primaryAccent = MaterialTheme.colorScheme.primary
-    val spentSemanticColor = semanticExpenseColor(isDarkTheme)
     val language = if (isBangla) {
         com.example.data.model.AppLanguage.BANGLA
     } else {
         com.example.data.model.AppLanguage.ENGLISH
-    }
-
-    val balanceIconTint = remember(isDarkTheme, primaryAccent) {
-        if (isDarkTheme) androidx.compose.ui.graphics.lerp(primaryAccent, Color.White, 0.28f) else primaryAccent
-    }
-    val balanceBadgeBg = remember(isDarkTheme, primaryAccent) {
-        primaryAccent.copy(alpha = if (isDarkTheme) 0.24f else 0.12f)
-    }
-    val spentIconTint = spentSemanticColor
-    val spentBadgeBg = remember(isDarkTheme, spentSemanticColor) {
-        spentSemanticColor.copy(alpha = if (isDarkTheme) 0.24f else 0.12f)
     }
 
     val activeSpentAmount = if (isSpentTodayMode) spentToday else spentThisMonth
@@ -1086,7 +1128,7 @@ private fun HomeSummaryCardsSection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
             .testTag("home_unified_kpi_card"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1094,9 +1136,6 @@ private fun HomeSummaryCardsSection(
         FrostedKpiGlassPill(
             label = AppStrings.t("total_balance_caps", language),
             amount = if (isBalanceVisible) CurrencyFormatter.format(totalBalance, currencySymbol, language = language) else "••••••••",
-            icon = Icons.Rounded.AccountBalanceWallet,
-            iconTint = balanceIconTint,
-            badgeBgColor = balanceBadgeBg,
             isDarkTheme = isDarkTheme,
             isBangla = isBangla,
             showInlineEyeIcon = true,
@@ -1111,9 +1150,6 @@ private fun HomeSummaryCardsSection(
         FrostedKpiGlassPill(
             label = activeSpentLabel,
             amount = if (isBalanceVisible) CurrencyFormatter.format(activeSpentAmount, currencySymbol, language = language) else "••••••••",
-            icon = Icons.Rounded.TrendingDown,
-            iconTint = spentIconTint,
-            badgeBgColor = spentBadgeBg,
             isDarkTheme = isDarkTheme,
             isBangla = isBangla,
             onClick = onToggleSpentMode,
@@ -1128,9 +1164,6 @@ private fun HomeSummaryCardsSection(
 private fun FrostedKpiGlassPill(
     label: String,
     amount: String,
-    icon: ImageVector,
-    iconTint: Color,
-    badgeBgColor: Color,
     isDarkTheme: Boolean,
     isBangla: Boolean,
     onClick: () -> Unit,
@@ -1140,8 +1173,7 @@ private fun FrostedKpiGlassPill(
     onEyeClick: (() -> Unit)? = null
 ) {
     val pillShape = RoundedCornerShape(18.dp)
-    val badgeShape = RoundedCornerShape(8.dp)
-    var amountFontSizeSp by remember(amount, isDarkTheme) { mutableFloatStateOf(18f) }
+    var amountFontSizeSp by remember(amount, isDarkTheme) { mutableFloatStateOf(18.5f) }
 
     val themePrimary = MaterialTheme.colorScheme.primary
     val isRoyalIndigoTheme = LocalThemeColorOption.current.isRoyalIndigoSignature()
@@ -1157,20 +1189,20 @@ private fun FrostedKpiGlassPill(
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.90f),
-                    Color.White.copy(alpha = 0.68f),
+                    Color.White.copy(alpha = 0.94f),
+                    Color.White.copy(alpha = 0.72f),
                     if (isRoyalIndigoTheme) Color(0xFF6366F1).copy(alpha = 0.14f) else themePrimary.copy(alpha = 0.18f)
                 )
             )
         }
     }
 
-    val surfaceColor = remember(isDarkTheme, isRoyalIndigoTheme) {
-        if (isDarkTheme) {
-            if (isRoyalIndigoTheme) Color(0xFF1E293B).copy(alpha = 0.55f) else Color(0xFF161D26).copy(alpha = 0.58f)
-        } else {
-            Color.White.copy(alpha = 0.72f)
-        }
+    val surfaceColor = remember(isDarkTheme, themePrimary, isRoyalIndigoTheme) {
+        BentoCardDefaults.containerColor(
+            isDarkTheme = isDarkTheme,
+            accentColor = themePrimary,
+            isRoyalIndigo = isRoyalIndigoTheme
+        ).copy(alpha = if (isDarkTheme) 0.92f else 0.94f)
     }
 
     val labelColor = remember(isDarkTheme) {
@@ -1182,100 +1214,91 @@ private fun FrostedKpiGlassPill(
     }
 
     key(isDarkTheme, LocalThemeColorOption.current) {
-        Row(
+        Column(
             modifier = modifier
+                .bentoCardDepth(
+                    shape = pillShape,
+                    isDarkTheme = isDarkTheme,
+                    elevation = 3.2.dp,
+                    accentColor = themePrimary,
+                    isRoyalIndigo = isRoyalIndigoTheme
+                )
                 .clip(pillShape)
                 .background(surfaceColor, pillShape)
                 .border(width = 1.dp, brush = borderBrush, shape = pillShape)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.Center
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(26.dp)
-                    .clip(badgeShape)
-                    .background(badgeBgColor),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .heightIn(min = 17.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = iconTint,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
-                            letterSpacing = if (isBangla) 0.sp else 0.45.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = labelColor
-                        ),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    if (showInlineEyeIcon) {
-                        Box(
-                            modifier = Modifier
-                                .then(
-                                    if (onEyeClick != null) {
-                                        Modifier.clickable(onClick = onEyeClick)
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(horizontal = 2.dp, vertical = 1.dp)
-                                .testTag("home_total_balance_eye_icon"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isBalanceVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                contentDescription = if (isBalanceVisible) "Hide balance" else "Show balance",
-                                tint = labelColor.copy(alpha = 0.88f),
-                                modifier = Modifier.size(14.5.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
                 Text(
-                    text = amount,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = amountFontSizeSp.sp,
-                        lineHeight = (amountFontSizeSp + 3f).sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.3).sp,
-                        color = amountColor,
-                        fontFeatureSettings = "tnum"
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        letterSpacing = if (isBangla) 0.sp else 0.45.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = labelColor
                     ),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { result ->
-                        if (result.didOverflowWidth && amountFontSizeSp > 13f) {
-                            amountFontSizeSp = (amountFontSizeSp - 0.5f).coerceAtLeast(13f)
-                        }
-                    }
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+
+                if (showInlineEyeIcon) {
+                    Box(
+                        modifier = Modifier
+                            .then(
+                                if (onEyeClick != null) {
+                                    Modifier.clickable(onClick = onEyeClick)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(horizontal = 2.dp, vertical = 1.dp)
+                            .testTag("home_total_balance_eye_icon"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isBalanceVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                            contentDescription = if (isBalanceVisible) "Hide balance" else "Show balance",
+                            tint = labelColor.copy(alpha = 0.88f),
+                            modifier = Modifier.size(14.5.dp)
+                        )
+                    }
+                }
             }
+
+            Spacer(modifier = Modifier.height(3.dp))
+
+            Text(
+                text = amount,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = bilingualFontFamily(amount, OutfitFontFamily),
+                    fontSize = amountFontSizeSp.sp,
+                    lineHeight = (amountFontSizeSp + 3f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.3).sp,
+                    color = amountColor,
+                    fontFeatureSettings = "tnum"
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { result ->
+                    if (result.didOverflowWidth && amountFontSizeSp > 13f) {
+                        amountFontSizeSp = (amountFontSizeSp - 0.5f).coerceAtLeast(13f)
+                    }
+                }
+            )
         }
     }
 }
@@ -1404,7 +1427,7 @@ private fun AccountCardsCarousel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (showHeader) 6.dp else 0.dp, bottom = if (showHeader) 8.dp else 0.dp)
+            .padding(top = if (showHeader) 6.dp else 0.dp, bottom = 0.dp)
             .testTag("home_wallet_card_carousel")
     ) {
         if (showHeader) {
@@ -1416,30 +1439,39 @@ private fun AccountCardsCarousel(
                 onAllAccountsClick = onAllAccountsClick,
                 onSwitchViewMode = onSwitchViewMode
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         if (visibleAccounts.isNotEmpty()) {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val cardWidth = (maxWidth - 32.dp).coerceAtLeast(260.dp)
+                val cardShape = RoundedCornerShape(22.dp)
                 LazyRow(
                     state = carouselListState,
                     flingBehavior = snapFlingBehavior,
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(visibleAccounts, key = { it.id }) { acc ->
+                        val cardHue = remember(acc) { resolveAccountCardColor(acc) }
                         com.example.ui.screens.accounts.HishabPatiAccountCard(
                             account = acc,
                             currencySymbol = currencySymbol,
                             isBalanceVisible = isBalanceVisible,
                             language = language,
                             cornerRadius = 22.dp,
-                            shadowElevation = 8.dp,
+                            shadowElevation = 0.dp,
                             onClick = { onAccountClick(acc) },
                             modifier = Modifier
                                 .width(cardWidth)
                                 .height(180.dp)
+                                .bentoCardDepth(
+                                    shape = cardShape,
+                                    isDarkTheme = isDarkTheme,
+                                    elevation = 4.8.dp,
+                                    accentColor = cardHue,
+                                    isRoyalIndigo = false
+                                )
                                 .walletCardSharedBounds(
                                     accountId = acc.id,
                                     cornerRadius = 22.dp
@@ -2318,7 +2350,7 @@ private fun CustomizeSectionItem(
         ) {
             val rowAccent = MaterialTheme.colorScheme.primary
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = CircleShape,
                 color = rowAccent.copy(alpha = 0.12f),
                 modifier = Modifier.size(42.dp)
             ) {
@@ -2486,9 +2518,17 @@ private fun QuickActionButton(
                 shape = tileShape,
                 color = baseContainerColor,
                 border = tileBorder,
-                shadowElevation = BentoCardDefaults.DefaultElevation,
+                shadowElevation = 0.dp,
                 tonalElevation = 0.dp,
-                modifier = Modifier.size(58.dp)
+                modifier = Modifier
+                    .size(58.dp)
+                    .bentoCardDepth(
+                        shape = tileShape,
+                        isDarkTheme = isDarkTheme,
+                        elevation = 3.8.dp,
+                        accentColor = primaryColor,
+                        isRoyalIndigo = isRoyalIndigo
+                    )
             ) {
                 Box(
                     modifier = Modifier
@@ -2529,13 +2569,21 @@ private fun MonthlyBudgetSection(
     budgets: List<BudgetEntity>,
     transactions: List<TransactionEntity>,
     currencySymbol: String,
+    billingCycleStartDay: Int = 1,
     isBalanceVisible: Boolean = true,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     onDetailsClick: () -> Unit
 ) {
     val isDark = isDarkTheme
-    val (refYear, refMonth) = remember(transactions, budgets) {
-        FinancialIntegrityValidator.resolveActiveYearMonth()
+    val (refYear, refMonth) = remember(transactions, budgets, billingCycleStartDay) {
+        FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
+    }
+    val activeCyclePeriod = remember(refYear, refMonth, billingCycleStartDay) {
+        FinancialIntegrityValidator.getBillingCyclePeriod(
+            anchorYear = refYear,
+            anchorMonthZeroBased = refMonth,
+            billingCycleStartDay = billingCycleStartDay
+        )
     }
     val monthKey = remember(refYear, refMonth) {
         FinancialIntegrityValidator.formatYearMonthKey(refYear, refMonth)
@@ -2553,10 +2601,15 @@ private fun MonthlyBudgetSection(
         FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
     }
 
-    val monthExpenseTransactions = remember(transactions, refYear, refMonth) {
+    val monthExpenseTransactions = remember(transactions, refYear, refMonth, billingCycleStartDay) {
         transactions.filter { tx ->
             FinancialIntegrityValidator.isEligibleExpense(tx) &&
-                FinancialIntegrityValidator.isInYearMonth(tx.timestamp, refYear, refMonth)
+                FinancialIntegrityValidator.isInBillingCycle(
+                    timestamp = tx.timestamp,
+                    anchorYear = refYear,
+                    anchorMonthZeroBased = refMonth,
+                    billingCycleStartDay = billingCycleStartDay
+                )
         }
     }
 
@@ -2583,11 +2636,8 @@ private fun MonthlyBudgetSection(
     val percentage = if (overallBudget > 0) ((totalExpense / overallBudget) * 100).toInt().coerceIn(0, 999) else 0
     val remaining = overallBudget - totalExpense
 
-    val (daysRemainingInclusive, isFinalDayOfMonth) = remember(refYear, refMonth) {
-        val activeCal = FinancialIntegrityValidator.resolveActiveCalendar()
-        val daysInMonth = activeCal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(28)
-        val currentDay = activeCal.get(Calendar.DAY_OF_MONTH).coerceIn(1, daysInMonth)
-        val remDays = (daysInMonth - currentDay + 1).coerceAtLeast(1)
+    val (daysRemainingInclusive, isFinalDayOfMonth) = remember(activeCyclePeriod) {
+        val remDays = FinancialIntegrityValidator.daysRemainingInBillingCycle(activeCyclePeriod).coerceAtLeast(1)
         remDays to (remDays == 1)
     }
     val safeToSpendDaily = if (hasBudget && remaining > 0.0) {
@@ -2599,6 +2649,18 @@ private fun MonthlyBudgetSection(
     val currentLang = CurrencyFormatter.currentLanguage
     val isBn = currentLang == com.example.data.model.AppLanguage.BANGLA
     val localizedMonth = if (isBn) DateFormatter.localizeText(monthName, com.example.data.model.AppLanguage.BANGLA) else monthName
+    val budgetHeaderTitle = remember(activeCyclePeriod, isBn, localizedMonth, monthName) {
+        if (activeCyclePeriod.isCustom) {
+            val range = FinancialIntegrityValidator.formatBillingCycleRange(
+                period = activeCyclePeriod,
+                isBangla = isBn,
+                includeYear = false
+            )
+            if (isBn) "বাজেট · $range" else "Budget · $range"
+        } else {
+            if (isBn) "$localizedMonth মাসের বাজেট" else "$monthName budget"
+        }
+    }
 
     TranslucentCard(
         modifier = Modifier
@@ -2615,7 +2677,7 @@ private fun MonthlyBudgetSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isBn) "$localizedMonth মাসের বাজেট" else "$monthName budget",
+                    text = budgetHeaderTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
@@ -4367,7 +4429,7 @@ private fun SpendingStreakSection(
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = CircleShape,
                 color = if (isDark) Color(0xFFFB923C).copy(alpha = 0.18f) else Color(0xFFFFEDD5),
                 border = BorderStroke(
                     0.75.dp,
@@ -4376,7 +4438,7 @@ private fun SpendingStreakSection(
                 modifier = Modifier.size(46.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(text = "🔥", fontSize = 24.sp)
+                    Text(text = "🔥", fontSize = 22.sp)
                 }
             }
             Column(

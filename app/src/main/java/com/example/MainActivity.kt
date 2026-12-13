@@ -100,11 +100,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material3.ripple
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -169,7 +173,12 @@ import com.example.ui.screens.plan.AddDebtTransactionScreen
 import com.example.ui.screens.plan.AddEditSavingsInstrumentScreen
 import com.example.ui.screens.plan.SavingsDetailScreen
 import com.example.ui.screens.plan.TotalSavingsScreen
+import com.example.ui.screens.plan.EmiCalculatorScreen
+import com.example.ui.screens.plan.Rule503020PlannerScreen
+import com.example.data.local.AppLockAutoLockOption
 import com.example.ui.screens.settings.AboutScreen
+import com.example.ui.screens.settings.AppLockOverlay
+import com.example.ui.screens.settings.AppLockSettingsScreen
 import com.example.ui.screens.settings.CategoriesScreen
 import com.example.ui.screens.settings.CurrencySelectionScreen
 import com.example.ui.screens.settings.ProfileSettingsScreen
@@ -529,70 +538,114 @@ fun MyWalletApp(viewModel: MainViewModel) {
         }
     }
 
-    // Screen Lock enforcement via Android KeyguardManager
+    // App Lock enforcement via 4-digit PIN and/or Android KeyguardManager
     val keyguardManager = remember(context) {
         runCatching { context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager }.getOrNull()
     }
     var isDeviceSecure by remember(keyguardManager) {
         mutableStateOf(runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false))
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isActivityResumed by remember(lifecycleOwner) {
+        mutableStateOf(
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        )
+    }
     var isUnlockedForSession by rememberSaveable { mutableStateOf(!extendedSettings.useScreenLock) }
     var lastStoppedAtMillis by rememberSaveable { mutableStateOf(0L) }
     var hasAutoPromptedLock by rememberSaveable { mutableStateOf(false) }
+    var isAwaitingDeviceUnlockResult by rememberSaveable { mutableStateOf(false) }
 
     val screenLockLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        isAwaitingDeviceUnlockResult = false
         if (result.resultCode == Activity.RESULT_OK) {
             isUnlockedForSession = true
+            lastStoppedAtMillis = 0L
+            hasAutoPromptedLock = false
         }
     }
 
     val promptDeviceUnlock = {
-        @Suppress("DEPRECATION")
-        val confirmIntent = runCatching {
-            keyguardManager?.createConfirmDeviceCredentialIntent(
-                "Hishab Pati Locked",
-                "Unlock with your device screen lock to continue"
-            )
-        }.getOrNull()
-        if (confirmIntent != null) {
-            try {
-                screenLockLauncher.launch(confirmIntent)
-            } catch (_: Exception) {
+        if (!isAwaitingDeviceUnlockResult) {
+            val isBn = settings?.language == AppLanguage.BANGLA
+            @Suppress("DEPRECATION")
+            val confirmIntent = runCatching {
+                keyguardManager?.createConfirmDeviceCredentialIntent(
+                    if (isBn) "হিসাব পাতি লক করা আছে" else "Hishab Pati Locked",
+                    if (isBn) "চালিয়ে যেতে আপনার ডিভাইস স্ক্রিন লক ব্যবহার করুন" else "Unlock with your device screen lock to continue"
+                )
+            }.getOrNull()
+            if (confirmIntent != null) {
+                try {
+                    lastStoppedAtMillis = 0L
+                    isAwaitingDeviceUnlockResult = true
+                    screenLockLauncher.launch(confirmIntent)
+                } catch (_: Exception) {
+                    isAwaitingDeviceUnlockResult = false
+                    if (!extendedSettings.hasAppLockPin) {
+                        isUnlockedForSession = true
+                    }
+                }
+            } else if (!extendedSettings.hasAppLockPin) {
                 isUnlockedForSession = true
             }
-        } else {
-            isUnlockedForSession = true
         }
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, extendedSettings.useScreenLock, keyguardManager) {
+    DisposableEffect(
+        lifecycleOwner,
+        extendedSettings.useScreenLock,
+        extendedSettings.hasAppLockPin,
+        extendedSettings.appLockAutoLockOption,
+        keyguardManager
+    ) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    isActivityResumed = false
+                }
                 Lifecycle.Event.ON_STOP -> {
-                    lastStoppedAtMillis = System.currentTimeMillis()
+                    isActivityResumed = false
+                    val isChangingConfig = (context as? Activity)?.isChangingConfigurations == true
+                    if (!isAwaitingDeviceUnlockResult && !isChangingConfig) {
+                        lastStoppedAtMillis = System.currentTimeMillis()
+                    }
                 }
                 Lifecycle.Event.ON_START -> {
                     val secureNow = runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false)
                     isDeviceSecure = secureNow
+                    val hasLockMethodNow = extendedSettings.hasAppLockPin || secureNow
+                    val autoLock = AppLockAutoLockOption.fromKey(extendedSettings.appLockAutoLockOption)
                     val now = System.currentTimeMillis()
-                    if (extendedSettings.useScreenLock &&
-                        secureNow &&
-                        lastStoppedAtMillis > 0L &&
-                        (now - lastStoppedAtMillis) > 3000L
-                    ) {
-                        isUnlockedForSession = false
-                        hasAutoPromptedLock = false
-                    } else if (!secureNow) {
+                    if (!isAwaitingDeviceUnlockResult) {
+                        val stoppedAt = lastStoppedAtMillis
+                        lastStoppedAtMillis = 0L
+                        val shouldLockFromTimeout = extendedSettings.useScreenLock &&
+                            hasLockMethodNow &&
+                            autoLock.timeoutMillis >= 0L &&
+                            stoppedAt > 0L &&
+                            (now - stoppedAt) >= autoLock.timeoutMillis
+                        val returnedToLockedApp = extendedSettings.useScreenLock &&
+                            hasLockMethodNow &&
+                            !isUnlockedForSession &&
+                            stoppedAt > 0L
+                        if (shouldLockFromTimeout || returnedToLockedApp) {
+                            isUnlockedForSession = false
+                            hasAutoPromptedLock = false
+                        } else if (!hasLockMethodNow) {
+                            isUnlockedForSession = true
+                        }
+                    } else if (!hasLockMethodNow) {
                         isUnlockedForSession = true
                     }
                 }
                 Lifecycle.Event.ON_RESUME -> {
+                    isActivityResumed = true
                     val secureNow = runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false)
                     isDeviceSecure = secureNow
-                    if (!secureNow) {
+                    if (!extendedSettings.hasAppLockPin && !secureNow) {
                         isUnlockedForSession = true
                     }
                     viewModel.clearUpdatePermissionNoticeIfGranted(context)
@@ -608,18 +661,24 @@ fun MyWalletApp(viewModel: MainViewModel) {
         }
     }
 
-    // When the user toggles Use Screen Lock on during an active session, keep the current session unlocked
-    LaunchedEffect(extendedSettings.useScreenLock) {
+    // When the user toggles App Lock during an active session, keep the current session unlocked
+    LaunchedEffect(extendedSettings.useScreenLock, extendedSettings.hasAppLockPin) {
         isDeviceSecure = runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false)
-        if (!extendedSettings.useScreenLock || !isDeviceSecure) {
+        if (!extendedSettings.useScreenLock || (!extendedSettings.hasAppLockPin && !isDeviceSecure)) {
             isUnlockedForSession = true
             hasAutoPromptedLock = false
         }
     }
 
-    val canHandleBack = currentSubScreen != SubScreen.NONE ||
+    val isLocked = extendedSettings.useScreenLock &&
+            (extendedSettings.hasAppLockPin || isDeviceSecure) &&
+            !isUnlockedForSession
+
+    val canHandleBack = !isLocked && (
+            currentSubScreen != SubScreen.NONE ||
             currentTab != MainTab.HOME ||
             (currentTab == MainTab.INSIGHTS && insightsSelectedCategory != null)
+            )
 
     BackHandler(enabled = canHandleBack) {
         viewModel.handleBackPress()
@@ -638,7 +697,6 @@ fun MyWalletApp(viewModel: MainViewModel) {
     // SaveableStateHolder + currentSubScreenEntry so switching between Home, Activity, Plan, Insights,
     // and nested SubScreens preserves each screen instance's exact scroll position and state atomically.
     val currentSubScreenEntry by viewModel.currentSubScreenEntry.collectAsState()
-    val isLocked = extendedSettings.useScreenLock && isDeviceSecure && !isUnlockedForSession
     val showBottomBar = currentSubScreenEntry == null && !isLocked
     CurrencyFormatter.currentLanguage = settings?.language ?: AppLanguage.ENGLISH
 
@@ -942,6 +1000,18 @@ fun MyWalletApp(viewModel: MainViewModel) {
                         onBack = { viewModel.closeSubScreen() }
                     )
                 }
+                SubScreen.EMI_CALCULATOR -> {
+                    EmiCalculatorScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen() }
+                    )
+                }
+                SubScreen.RULE_503020_PLANNER -> {
+                    Rule503020PlannerScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen() }
+                    )
+                }
                 SubScreen.ADD_DEBT_TRANSACTION -> {
                     AddDebtTransactionScreen(
                         viewModel = viewModel,
@@ -990,6 +1060,12 @@ fun MyWalletApp(viewModel: MainViewModel) {
                         onBack = { viewModel.closeSubScreen() }
                     )
                 }
+                SubScreen.APP_LOCK -> {
+                    AppLockSettingsScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen() }
+                    )
+                }
                 SubScreen.FILTERED_REPORTS -> {
                     FilteredReportsScreen(
                         viewModel = viewModel,
@@ -1005,177 +1081,58 @@ fun MyWalletApp(viewModel: MainViewModel) {
 
             if (isLocked) {
                 val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
-                LaunchedEffect(hasAutoPromptedLock) {
-                    if (!hasAutoPromptedLock) {
+                BackHandler(enabled = true) {
+                    (context as? Activity)?.moveTaskToBack(true)
+                }
+                LaunchedEffect(
+                    isLocked,
+                    isActivityResumed,
+                    isDeviceSecure,
+                    hasAutoPromptedLock,
+                    isAwaitingDeviceUnlockResult
+                ) {
+                    if (isLocked &&
+                        isActivityResumed &&
+                        isDeviceSecure &&
+                        !hasAutoPromptedLock &&
+                        !isAwaitingDeviceUnlockResult
+                    ) {
                         hasAutoPromptedLock = true
                         promptDeviceUnlock()
                     }
                 }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("screen_lock_overlay"),
-                    color = if (isDark) MaterialTheme.colorScheme.background else Color(0xFFF4F6F9)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                if (isDark) {
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.background,
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                            MaterialTheme.colorScheme.background
-                                        )
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0xFFF4F6F9),
-                                            Color(0xFFEAF0F8),
-                                            Color(0xFFF4F6F9)
-                                        )
-                                    )
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 32.dp)
-                                .widthIn(max = 420.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            // Refined Frosted Ring Lock Badge with Theme Primary (Royal Indigo signature when Royal Indigo is active)
-                            val lockAccent = if (com.example.ui.theme.LocalThemeColorOption.current.isRoyalIndigoSignature()) {
-                                Color(0xFF3B38F5)
+                val lockQuestionIds = remember(extendedSettings.hasSecurityQuestions) {
+                    viewModel.getSecurityQuestionIds()
+                }
+                AppLockOverlay(
+                    hasPin = extendedSettings.hasAppLockPin,
+                    isDeviceSecure = isDeviceSecure,
+                    hasSecurityQuestions = extendedSettings.hasSecurityQuestions,
+                    securityQuestionIds = lockQuestionIds,
+                    language = settings?.language ?: AppLanguage.ENGLISH,
+                    hapticsEnabled = extendedSettings.hapticFeedbackEnabled,
+                    isDark = isDark,
+                    onVerifyPin = { enteredPin -> viewModel.verifyAppLockPin(enteredPin) },
+                    onVerifySecurityAnswers = { answers -> viewModel.verifySecurityAnswers(answers) },
+                    onResetPinWithSecurityQuestions = { answers, newPin ->
+                        val resetOk = viewModel.resetPinWithSecurityQuestions(answers, newPin)
+                        if (resetOk) {
+                            val isBn = settings?.language == AppLanguage.BANGLA
+                            viewModel.userNotificationMessage.value = if (isBn) {
+                                "নতুন পিন সেট করা হয়েছে"
                             } else {
-                                MaterialTheme.colorScheme.primary
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(96.dp)
-                                    .clip(CircleShape)
-                                    .background(lockAccent.copy(alpha = 0.15f))
-                                    .border(
-                                        width = 1.5.dp,
-                                        brush = Brush.linearGradient(
-                                            colors = listOf(
-                                                lockAccent.copy(alpha = 0.4f),
-                                                lockAccent.copy(alpha = 0.1f)
-                                            )
-                                        ),
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = lockAccent,
-                                    modifier = Modifier.size(72.dp),
-                                    shadowElevation = 6.dp
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Lock,
-                                            contentDescription = "Locked",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(36.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(28.dp))
-
-                            Text(
-                                text = "Hishab Pati is Locked",
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 22.sp,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                ),
-                                textAlign = TextAlign.Center
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Text(
-                                text = "Unlock with your device screen lock to securely access your wallets, budgets, and transactions.",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp
-                                ),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp)
-                            )
-
-                            Spacer(modifier = Modifier.height(36.dp))
-
-                            val unlockCtaGradient = LocalPrimaryCtaGradient.current
-                            Button(
-                                onClick = { promptDeviceUnlock() },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.Transparent,
-                                    contentColor = Color.White
-                                ),
-                                contentPadding = PaddingValues(0.dp),
-                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(unlockCtaGradient)
-                                    .testTag("screen_lock_unlock_button")
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 24.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.LockOpen,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "Unlock App",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(20.dp))
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Security,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Secured with Biometric & Device Credential",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                        fontSize = 12.sp
-                                    )
-                                )
+                                "New PIN saved"
                             }
                         }
-                    }
-                }
+                        resetOk
+                    },
+                    onUnlockSuccess = {
+                        isUnlockedForSession = true
+                        lastStoppedAtMillis = 0L
+                        hasAutoPromptedLock = false
+                    },
+                    onPromptDeviceUnlock = promptDeviceUnlock
+                )
             }
         }
         }
@@ -1359,51 +1316,47 @@ internal fun MyWalletBottomNavigationBar(
             }
         }
     }
-    val capsuleSheenTopBrush = remember(isDark) {
+    val capsuleInnerMeniscusBrush = remember(isDark) {
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = if (isDark) 0.28f else 0.68f),
-                0.08f to Color.White.copy(alpha = if (isDark) 0.08f else 0.20f),
-                0.20f to Color.Transparent,
-                0.88f to Color.Transparent,
-                1.0f to Color.White.copy(alpha = if (isDark) 0.12f else 0.28f)
+                0.0f to Color.White.copy(alpha = if (isDark) 0.16f else 0.44f),
+                0.11f to Color.White.copy(alpha = if (isDark) 0.05f else 0.15f),
+                0.24f to Color.Transparent,
+                0.84f to Color.Transparent,
+                1.0f to Color.White.copy(alpha = if (isDark) 0.08f else 0.22f)
             )
         )
     }
     val capsuleBorder = remember(isDark, primary) {
         val midRimColor = if (isDark) {
-            primary.copy(alpha = 0.28f)
+            lerp(primary, Color.White, 0.25f).copy(alpha = 0.20f)
         } else {
-            lerp(primary, Color(0xFF64748B), 0.35f).copy(alpha = 0.24f)
+            lerp(primary, Color(0xFF475569), 0.45f).copy(alpha = 0.17f)
+        }
+        val lowerFlankColor = if (isDark) {
+            Color.White.copy(alpha = 0.14f)
+        } else {
+            lerp(primary, Color(0xFF64748B), 0.35f).copy(alpha = 0.13f)
         }
         BorderStroke(
-            width = 1.35.dp,
+            width = 1.dp,
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.68f else 0.98f),
-                    0.24f to Color.White.copy(alpha = if (isDark) 0.24f else 0.56f),
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.66f else 0.96f),
+                    0.22f to Color.White.copy(alpha = if (isDark) 0.28f else 0.62f),
                     0.52f to midRimColor,
-                    0.78f to Color.White.copy(alpha = if (isDark) 0.18f else 0.42f),
-                    1.0f to Color.White.copy(alpha = if (isDark) 0.44f else 0.88f)
-                )
-            )
-        )
-    }
-    val capsuleInnerRimBorder = remember(isDark) {
-        BorderStroke(
-            width = 0.8.dp,
-            brush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.28f else 0.62f),
-                    0.38f to Color.Transparent,
-                    1.0f to Color.White.copy(alpha = if (isDark) 0.12f else 0.26f)
+                    0.80f to lowerFlankColor,
+                    1.0f to Color.White.copy(alpha = if (isDark) 0.38f else 0.78f)
                 )
             )
         )
     }
     val capsuleOuterShadowColor = remember(isDark) {
-        Color.Black.copy(alpha = if (isDark) 0.28f else 0.09f)
+        Color.Black.copy(alpha = if (isDark) 0.26f else 0.085f)
     }
+    val capsuleUpperRimPath = remember { Path() }
+    val capsuleInnerRimPath = remember { Path() }
+    val capsuleLowerRimPath = remember { Path() }
 
     // Reflective Liquid Glass lens styling & fluid spring spec for the active tab's sliding pill indicator
     val activeTabAccent = remember(isDark, primary) {
@@ -1431,20 +1384,20 @@ internal fun MyWalletBottomNavigationBar(
     val pillSheenBrush = remember(isDark) {
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = if (isDark) 0.20f else 0.52f),
-                0.36f to Color.Transparent,
-                1.0f to Color.White.copy(alpha = if (isDark) 0.06f else 0.16f)
+                0.0f to Color.White.copy(alpha = if (isDark) 0.20f else 0.50f),
+                0.34f to Color.Transparent,
+                1.0f to Color.White.copy(alpha = if (isDark) 0.06f else 0.15f)
             )
         )
     }
     val pillBorder = remember(isDark, primary) {
         BorderStroke(
-            width = 1.dp,
+            width = 0.95.dp,
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.44f else 0.92f),
-                    0.50f to primary.copy(alpha = if (isDark) 0.34f else 0.24f),
-                    1.0f to Color.White.copy(alpha = if (isDark) 0.24f else 0.64f)
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.46f else 0.92f),
+                    0.48f to primary.copy(alpha = if (isDark) 0.30f else 0.20f),
+                    1.0f to Color.White.copy(alpha = if (isDark) 0.22f else 0.62f)
                 )
             )
         )
@@ -1502,50 +1455,222 @@ internal fun MyWalletBottomNavigationBar(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawBehind {
-                        drawRect(brush = capsuleSheenTopBrush)
-                        if (size.width > 0f && size.height > 0f) {
+                    .drawWithContent {
+                        if (size.width > size.height && size.height > 0f) {
+                            val halfH = size.height / 2f
+
+                            // 1. Soft internal meniscus & curved shoulder inner-edge highlights (behind tabs)
+                            drawRect(brush = capsuleInnerMeniscusBrush)
                             drawRect(
-                                brush = Brush.linearGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.15f else 0.34f),
-                                        0.18f to Color.White.copy(alpha = if (isDark) 0.05f else 0.12f),
-                                        0.38f to Color.Transparent,
-                                        0.58f to Color.White.copy(alpha = if (isDark) 0.10f else 0.22f),
-                                        0.72f to Color.White.copy(alpha = if (isDark) 0.03f else 0.08f),
-                                        1.0f to Color.Transparent
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (isDark) 0.15f else 0.36f),
+                                        Color.White.copy(alpha = if (isDark) 0.04f else 0.11f),
+                                        Color.Transparent
                                     ),
-                                    start = Offset.Zero,
-                                    end = Offset(size.width * 0.82f, size.height)
+                                    center = Offset(halfH * 0.78f, size.height * 0.04f),
+                                    radius = size.height * 0.92f
                                 )
                             )
-                            val rimInset = 1.dp.toPx()
-                            val rimCorner = ((size.height - rimInset * 2f) / 2f).coerceAtLeast(0f)
-                            drawRoundRect(
-                                brush = Brush.linearGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.54f else 0.86f),
-                                        0.24f to Color.White.copy(alpha = if (isDark) 0.16f else 0.30f),
-                                        0.50f to Color.Transparent,
-                                        0.76f to Color.White.copy(alpha = if (isDark) 0.12f else 0.24f),
-                                        1.0f to Color.White.copy(alpha = if (isDark) 0.36f else 0.66f)
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (isDark) 0.11f else 0.28f),
+                                        Color.White.copy(alpha = if (isDark) 0.03f else 0.08f),
+                                        Color.Transparent
                                     ),
-                                    start = Offset.Zero,
-                                    end = Offset(size.width, size.height)
+                                    center = Offset(size.width - halfH * 0.78f, size.height * 0.06f),
+                                    radius = size.height * 0.85f
+                                )
+                            )
+
+                            // Soft inner-edge Fresnel bevel glow just inside the capsule boundary
+                            val innerBevelInset = 2.1.dp.toPx()
+                            val innerBevelCorner = ((size.height - innerBevelInset * 2f) / 2f).coerceAtLeast(0f)
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.34f),
+                                        0.26f to Color.Transparent,
+                                        0.78f to Color.Transparent,
+                                        1.0f to Color.White.copy(alpha = if (isDark) 0.07f else 0.18f)
+                                    )
                                 ),
-                                topLeft = Offset(rimInset, rimInset),
+                                topLeft = Offset(innerBevelInset, innerBevelInset),
                                 size = Size(
-                                    (size.width - rimInset * 2f).coerceAtLeast(0f),
-                                    (size.height - rimInset * 2f).coerceAtLeast(0f)
+                                    (size.width - innerBevelInset * 2f).coerceAtLeast(0f),
+                                    (size.height - innerBevelInset * 2f).coerceAtLeast(0f)
                                 ),
-                                cornerRadius = CornerRadius(rimCorner, rimCorner),
-                                style = Stroke(width = 1.35.dp.toPx())
+                                cornerRadius = CornerRadius(innerBevelCorner, innerBevelCorner),
+                                style = Stroke(width = 2.4.dp.toPx())
+                            )
+                        }
+
+                        drawContent()
+
+                        if (size.width > size.height && size.height > 0f) {
+                            // 2. Crisp outer specular rim along top & upper-side curved shoulders (over boundary)
+                            val outerInset = 0.55.dp.toPx()
+                            val outerDiameter = (size.height - outerInset * 2f).coerceAtLeast(0f)
+                            val leftOuterOval = Rect(
+                                left = outerInset,
+                                top = outerInset,
+                                right = outerInset + outerDiameter,
+                                bottom = outerInset + outerDiameter
+                            )
+                            val rightOuterOval = Rect(
+                                left = size.width - outerInset - outerDiameter,
+                                top = outerInset,
+                                right = size.width - outerInset,
+                                bottom = outerInset + outerDiameter
+                            )
+
+                            capsuleUpperRimPath.reset()
+                            capsuleUpperRimPath.arcTo(
+                                rect = leftOuterOval,
+                                startAngleDegrees = 186f,
+                                sweepAngleDegrees = 84f,
+                                forceMoveTo = true
+                            )
+                            capsuleUpperRimPath.arcTo(
+                                rect = rightOuterOval,
+                                startAngleDegrees = 270f,
+                                sweepAngleDegrees = 84f,
+                                forceMoveTo = false
+                            )
+
+                            val shoulderTint = lerp(Color.White, primary, 0.22f)
+                            drawPath(
+                                path = capsuleUpperRimPath,
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.78f else 0.98f),
+                                        0.38f to Color.White.copy(alpha = if (isDark) 0.38f else 0.68f),
+                                        0.75f to shoulderTint.copy(alpha = if (isDark) 0.14f else 0.26f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    startY = 0f,
+                                    endY = size.height * 0.44f
+                                ),
+                                style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
+                            )
+
+                            // Directional upper-left & upper-right studio catchlight glints along the rim curve
+                            drawPath(
+                                path = capsuleUpperRimPath,
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (isDark) 0.52f else 0.85f),
+                                        Color.White.copy(alpha = if (isDark) 0.16f else 0.32f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.16f, 0f),
+                                    radius = size.width * 0.42f
+                                ),
+                                style = Stroke(width = 1.55.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            drawPath(
+                                path = capsuleUpperRimPath,
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (isDark) 0.34f else 0.56f),
+                                        Color.White.copy(alpha = if (isDark) 0.10f else 0.18f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.86f, size.height * 0.06f),
+                                    radius = size.width * 0.26f
+                                ),
+                                style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
+                            )
+
+                            // 3. Delicate recessed inner-edge meniscus highlight filament along top & upper sides
+                            val innerInset = 1.85.dp.toPx()
+                            val innerDiameter = (size.height - innerInset * 2f).coerceAtLeast(0f)
+                            val leftInnerOval = Rect(
+                                left = innerInset,
+                                top = innerInset,
+                                right = innerInset + innerDiameter,
+                                bottom = innerInset + innerDiameter
+                            )
+                            val rightInnerOval = Rect(
+                                left = size.width - innerInset - innerDiameter,
+                                top = innerInset,
+                                right = size.width - innerInset,
+                                bottom = innerInset + innerDiameter
+                            )
+                            capsuleInnerRimPath.reset()
+                            capsuleInnerRimPath.arcTo(
+                                rect = leftInnerOval,
+                                startAngleDegrees = 194f,
+                                sweepAngleDegrees = 76f,
+                                forceMoveTo = true
+                            )
+                            capsuleInnerRimPath.arcTo(
+                                rect = rightInnerOval,
+                                startAngleDegrees = 270f,
+                                sweepAngleDegrees = 76f,
+                                forceMoveTo = false
+                            )
+                            drawPath(
+                                path = capsuleInnerRimPath,
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.26f else 0.58f),
+                                        0.55f to Color.White.copy(alpha = if (isDark) 0.09f else 0.22f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    startY = innerInset,
+                                    endY = size.height * 0.38f
+                                ),
+                                style = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round)
+                            )
+
+                            // 4. Subtle bottom-edge reflected bounce rim completing the liquid-glass curve
+                            val bottomInset = 0.65.dp.toPx()
+                            val bottomDiameter = (size.height - bottomInset * 2f).coerceAtLeast(0f)
+                            val leftBottomOval = Rect(
+                                left = bottomInset,
+                                top = bottomInset,
+                                right = bottomInset + bottomDiameter,
+                                bottom = bottomInset + bottomDiameter
+                            )
+                            val rightBottomOval = Rect(
+                                left = size.width - bottomInset - bottomDiameter,
+                                top = bottomInset,
+                                right = size.width - bottomInset,
+                                bottom = bottomInset + bottomDiameter
+                            )
+                            capsuleLowerRimPath.reset()
+                            capsuleLowerRimPath.arcTo(
+                                rect = rightBottomOval,
+                                startAngleDegrees = 14f,
+                                sweepAngleDegrees = 76f,
+                                forceMoveTo = true
+                            )
+                            capsuleLowerRimPath.arcTo(
+                                rect = leftBottomOval,
+                                startAngleDegrees = 90f,
+                                sweepAngleDegrees = 76f,
+                                forceMoveTo = false
+                            )
+                            drawPath(
+                                path = capsuleLowerRimPath,
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Transparent,
+                                        0.55f to lerp(Color.White, primary, 0.28f).copy(
+                                            alpha = if (isDark) 0.14f else 0.26f
+                                        ),
+                                        1.0f to Color.White.copy(alpha = if (isDark) 0.36f else 0.68f)
+                                    ),
+                                    startY = size.height * 0.62f,
+                                    endY = size.height
+                                ),
+                                style = Stroke(width = 0.95.dp.toPx(), cap = StrokeCap.Round)
                             )
                         }
                     }
-                    .padding(1.35.dp)
-                    .border(capsuleInnerRimBorder, CircleShape)
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .padding(horizontal = 5.dp, vertical = 5.dp)
             ) {
                 // Single continuous sliding liquid-glass lens pill behind all 4 tabs (zero-recomposition GPU motion)
                 Box(
@@ -1700,54 +1825,37 @@ internal fun MyWalletBottomNavigationBar(
             animationSpec = fabColorSpec,
             label = "quick_add_fab_secondary"
         )
-        val fabTopColor = lerp(lerp(animatedFabPrimary, animatedFabSecondary, 0.25f), Color.White, 0.12f)
+        val fabTopColor = lerp(lerp(animatedFabPrimary, animatedFabSecondary, 0.24f), Color.White, 0.10f)
         val fabCoreColor = animatedFabPrimary
         val fabDeepColor = lerp(animatedFabPrimary, Color.Black, 0.34f)
-        val fabHighlightTint = lerp(animatedFabSecondary, Color.White, 0.42f)
+        val fabHighlightTint = lerp(animatedFabSecondary, Color.White, 0.44f)
+        val isLightFabCore = fabCoreColor.luminance() > 0.58f
         val fabIconTint by animateColorAsState(
-            targetValue = if (fabCoreColor.luminance() > 0.58f) Color(0xFF0F172A) else Color.White,
+            targetValue = if (isLightFabCore) Color(0xFF0F172A) else Color.White,
             animationSpec = fabColorSpec,
             label = "quick_add_fab_icon_tint"
         )
         val fabGlassOverlayBrush = Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to fabTopColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.64f else 0.60f) else 0.88f),
-                0.48f to fabCoreColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.52f else 0.48f) else 0.82f),
-                1.0f to fabDeepColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.68f else 0.64f) else 0.90f)
-            )
-        )
-        val fabGlassSheenBrush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = if (isDark) 0.28f else 0.36f),
-                0.26f to fabHighlightTint.copy(alpha = 0.13f),
-                0.56f to Color.Transparent,
-                1.0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.20f)
+                0.0f to fabTopColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.70f else 0.68f) else 0.90f),
+                0.48f to fabCoreColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.60f else 0.58f) else 0.86f),
+                1.0f to fabDeepColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.76f else 0.74f) else 0.92f)
             )
         )
         val fabRimBorder = BorderStroke(
-            width = 1.35.dp,
+            width = 0.95.dp,
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.78f else 0.98f),
-                    0.32f to fabHighlightTint.copy(alpha = 0.58f),
-                    0.68f to fabCoreColor.copy(alpha = 0.34f),
-                    1.0f to Color.White.copy(alpha = if (isDark) 0.46f else 0.76f)
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.72f else 0.92f),
+                    0.34f to fabHighlightTint.copy(alpha = if (isDark) 0.36f else 0.44f),
+                    0.70f to lerp(fabDeepColor, Color.Black, 0.25f).copy(
+                        alpha = if (isDark) 0.32f else (if (isLightFabCore) 0.28f else 0.22f)
+                    ),
+                    1.0f to Color.White.copy(alpha = if (isDark) 0.38f else 0.62f)
                 )
             )
         )
-        val fabInnerRingBorder = remember(isDark) {
-            BorderStroke(
-                width = 0.8.dp,
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = if (isDark) 0.38f else 0.52f),
-                        0.42f to Color.Transparent,
-                        1.0f to Color.White.copy(alpha = if (isDark) 0.16f else 0.26f)
-                    )
-                )
-            )
-        }
-        val fabOuterShadowColor = fabDeepColor.copy(alpha = if (isDark) 0.40f else 0.28f)
+        val fabOuterShadowColor = fabDeepColor.copy(alpha = if (isDark) 0.38f else 0.26f)
 
         FrostedGlassSurface(
             modifier = Modifier
@@ -1772,71 +1880,143 @@ internal fun MyWalletBottomNavigationBar(
                 )
                 .testTag("floating_add_transaction_button"),
             shape = CircleShape,
-            baseBackgroundColor = fabCoreColor.copy(alpha = if (isDark) 0.38f else 0.34f),
+            baseBackgroundColor = fabCoreColor.copy(alpha = if (isDark) 0.42f else 0.38f),
             overlayBrush = fabGlassOverlayBrush,
             restingTintBrush = fabGlassOverlayBrush,
             blurRadius = 5.5.dp,
             glassProgressOverride = 1f,
             border = fabRimBorder
         ) {
-            // Layered curved-lens catchlight + diagonal sheen + crisp circular edge reflection
+            // Matching liquid-glass circular rim reflections: rich core + inner rim sheen + crisp upper-left catchlight
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .drawBehind {
-                        if (size.minDimension > 0f) {
+                    .drawWithContent {
+                        val minDim = size.minDimension
+                        if (minDim > 0f) {
+                            // 1. Subtle curved-lens upper-left dome & lower-right caustic glow (preserves rich vibrant center)
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.28f else 0.36f),
-                                        fabHighlightTint.copy(alpha = 0.18f),
+                                        Color.White.copy(alpha = if (isDark) 0.22f else 0.28f),
+                                        fabHighlightTint.copy(alpha = if (isDark) 0.10f else 0.14f),
                                         Color.Transparent
                                     ),
-                                    center = Offset(size.width * 0.28f, size.height * 0.20f),
-                                    radius = size.minDimension * 0.64f
+                                    center = Offset(size.width * 0.26f, size.height * 0.18f),
+                                    radius = minDim * 0.48f
                                 )
                             )
                             drawCircle(
-                                brush = Brush.linearGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.18f else 0.24f),
-                                        0.28f to Color.Transparent,
-                                        0.52f to Color.White.copy(alpha = if (isDark) 0.12f else 0.18f),
-                                        0.68f to Color.Transparent,
-                                        1.0f to Color.White.copy(alpha = if (isDark) 0.10f else 0.15f)
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        fabHighlightTint.copy(alpha = if (isDark) 0.20f else 0.24f),
+                                        Color.Transparent
                                     ),
-                                    start = Offset.Zero,
-                                    end = Offset(size.width, size.height)
+                                    center = Offset(size.width * 0.76f, size.height * 0.84f),
+                                    radius = minDim * 0.42f
                                 )
                             )
-                            val rimStrokePx = 1.3.dp.toPx()
+
+                            // 2. Soft inner-rim Fresnel sheen ring just inside the circular wall
+                            val innerBandInset = 2.2.dp.toPx()
                             drawCircle(
                                 brush = Brush.linearGradient(
                                     colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.64f else 0.84f),
-                                        0.28f to fabHighlightTint.copy(alpha = 0.24f),
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.28f else 0.38f),
+                                        0.28f to fabHighlightTint.copy(alpha = if (isDark) 0.12f else 0.18f),
                                         0.52f to Color.Transparent,
-                                        0.76f to Color.White.copy(alpha = if (isDark) 0.14f else 0.24f),
-                                        1.0f to Color.White.copy(alpha = if (isDark) 0.40f else 0.58f)
+                                        0.76f to fabHighlightTint.copy(alpha = if (isDark) 0.10f else 0.14f),
+                                        1.0f to Color.White.copy(alpha = if (isDark) 0.18f else 0.26f)
                                     ),
                                     start = Offset.Zero,
                                     end = Offset(size.width, size.height)
                                 ),
-                                radius = ((size.minDimension / 2f) - rimStrokePx).coerceAtLeast(0f),
-                                style = Stroke(width = rimStrokePx)
+                                radius = ((minDim / 2f) - innerBandInset).coerceAtLeast(0f),
+                                style = Stroke(width = 2.4.dp.toPx())
                             )
                         }
-                    }
-                    .background(fabGlassSheenBrush)
-                    .padding(1.35.dp)
-                    .border(fabInnerRingBorder, CircleShape)
-            )
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "Add Transaction",
-                tint = fabIconTint,
-                modifier = Modifier.size(27.dp)
-            )
+
+                        drawContent()
+
+                        if (minDim > 0f) {
+                            // 3. Crisp primary top / upper-left circular specular catchlight arc (seamless radial falloff)
+                            val outerArcInset = 0.65.dp.toPx()
+                            val outerArcDiameter = (minDim - outerArcInset * 2f).coerceAtLeast(0f)
+                            drawArc(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.92f else 0.98f),
+                                        0.45f to lerp(Color.White, fabHighlightTint, 0.24f).copy(
+                                            alpha = if (isDark) 0.50f else 0.64f
+                                        ),
+                                        0.82f to Color.White.copy(alpha = if (isDark) 0.12f else 0.20f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.26f, size.height * 0.10f),
+                                    radius = minDim * 0.58f
+                                ),
+                                startAngle = 160f,
+                                sweepAngle = 185f,
+                                useCenter = false,
+                                topLeft = Offset(outerArcInset, outerArcInset),
+                                size = Size(outerArcDiameter, outerArcDiameter),
+                                style = Stroke(width = 1.45.dp.toPx(), cap = StrokeCap.Round)
+                            )
+
+                            // 4. Delicate recessed inner-rim meniscus catchlight filament along upper-left curve
+                            val innerArcInset = 1.95.dp.toPx()
+                            val innerArcDiameter = (minDim - innerArcInset * 2f).coerceAtLeast(0f)
+                            drawArc(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White.copy(alpha = if (isDark) 0.44f else 0.58f),
+                                        0.55f to fabHighlightTint.copy(alpha = if (isDark) 0.16f else 0.24f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.26f, size.height * 0.14f),
+                                    radius = minDim * 0.52f
+                                ),
+                                startAngle = 192f,
+                                sweepAngle = 128f,
+                                useCenter = false,
+                                topLeft = Offset(innerArcInset, innerArcInset),
+                                size = Size(innerArcDiameter, innerArcDiameter),
+                                style = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round)
+                            )
+
+                            // 5. Reflected lower-right circular rim bounce arc completing 3D glass refraction
+                            val bounceArcInset = 0.75.dp.toPx()
+                            val bounceArcDiameter = (minDim - bounceArcInset * 2f).coerceAtLeast(0f)
+                            drawArc(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to lerp(Color.White, fabHighlightTint, 0.35f).copy(
+                                            alpha = if (isDark) 0.52f else 0.66f
+                                        ),
+                                        0.55f to fabHighlightTint.copy(alpha = if (isDark) 0.20f else 0.28f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.76f, size.height * 0.88f),
+                                    radius = minDim * 0.48f
+                                ),
+                                startAngle = -4f,
+                                sweepAngle = 136f,
+                                useCenter = false,
+                                topLeft = Offset(bounceArcInset, bounceArcInset),
+                                size = Size(bounceArcDiameter, bounceArcDiameter),
+                                style = Stroke(width = 1.05.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Add Transaction",
+                    tint = fabIconTint,
+                    modifier = Modifier.size(27.dp)
+                )
+            }
         }
     }
 }

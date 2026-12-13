@@ -496,6 +496,7 @@ internal object FinanceCompactWidgetRenderer {
                 views.setOnClickPendingIntent(R.id.widget_compact_bottom_section, togglePeriodPi)
                 views.setOnClickPendingIntent(R.id.widget_compact_this_month_header_row, togglePeriodPi)
                 views.setOnClickPendingIntent(R.id.widget_compact_this_month_label, togglePeriodPi)
+                views.setOnClickPendingIntent(R.id.widget_compact_summary_strip, togglePeriodPi)
                 views.setOnClickPendingIntent(R.id.widget_compact_income_row, togglePeriodPi)
                 views.setOnClickPendingIntent(R.id.widget_compact_expense_row, togglePeriodPi)
             }

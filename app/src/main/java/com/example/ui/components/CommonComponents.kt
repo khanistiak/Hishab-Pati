@@ -63,16 +63,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -157,17 +172,17 @@ object BentoCardDefaults {
         return if (isDarkTheme) {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.22f),
-                    Color.White.copy(alpha = 0.10f),
-                    Color.Black.copy(alpha = 0.28f)
+                    Color.White.copy(alpha = 0.25f),
+                    Color.White.copy(alpha = 0.09f),
+                    Color.Black.copy(alpha = 0.42f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.92f),
-                    Color(0x1A6366F1),
-                    Color(0x220F172A)
+                    Color.White.copy(alpha = 0.96f),
+                    Color(0x186366F1),
+                    Color(0x280F172A)
                 )
             )
         }
@@ -178,17 +193,17 @@ object BentoCardDefaults {
             return if (isDarkTheme) {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.22f),
-                        Color.White.copy(alpha = 0.10f),
-                        Color.Black.copy(alpha = 0.28f)
+                        Color.White.copy(alpha = 0.25f),
+                        Color.White.copy(alpha = 0.09f),
+                        Color.Black.copy(alpha = 0.42f)
                     )
                 )
             } else {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.92f),
-                        Color(0x1A6366F1),
-                        Color(0x220F172A)
+                        Color.White.copy(alpha = 0.96f),
+                        Color(0x186366F1),
+                        Color(0x280F172A)
                     )
                 )
             }
@@ -196,17 +211,17 @@ object BentoCardDefaults {
         return if (isDarkTheme) {
             Brush.verticalGradient(
                 colors = listOf(
-                    lerp(Color.White, accentColor, 0.24f).copy(alpha = 0.24f),
-                    accentColor.copy(alpha = 0.14f),
-                    Color.Black.copy(alpha = 0.28f)
+                    lerp(Color.White, accentColor, 0.22f).copy(alpha = 0.26f),
+                    accentColor.copy(alpha = 0.13f),
+                    Color.Black.copy(alpha = 0.42f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.92f),
-                    accentColor.copy(alpha = 0.15f),
-                    Color(0x1E0F172A)
+                    Color.White.copy(alpha = 0.96f),
+                    accentColor.copy(alpha = 0.14f),
+                    Color(0x260F172A)
                 )
             )
         }
@@ -223,24 +238,150 @@ object BentoCardDefaults {
     ): BorderStroke = BorderStroke(width, borderBrush(isDarkTheme, accentColor, isRoyalIndigo))
 
     fun shadowAmbientColor(isDarkTheme: Boolean): Color =
-        if (isDarkTheme) Color.Black.copy(alpha = 0.36f) else Color(0xFF0F172A).copy(alpha = 0.08f)
+        if (isDarkTheme) Color.Black.copy(alpha = 0.40f) else Color(0xFF0F172A).copy(alpha = 0.09f)
 
     fun shadowSpotColor(isDarkTheme: Boolean): Color =
-        if (isDarkTheme) Color.Black.copy(alpha = 0.52f) else Color(0xFF0F172A).copy(alpha = 0.15f)
+        if (isDarkTheme) Color.Black.copy(alpha = 0.56f) else Color(0xFF0F172A).copy(alpha = 0.16f)
+
+    fun bottomSoftShadowColor(
+        isDarkTheme: Boolean,
+        accentColor: Color? = null,
+        isRoyalIndigo: Boolean = activeThemeColor.isRoyalIndigoSignature()
+    ): Color {
+        if (isDarkTheme) {
+            return Color.Black.copy(alpha = 0.38f)
+        }
+        val tintBase = when {
+            isRoyalIndigo -> Color(0xFF1A1F3D)
+            accentColor != null -> lerp(Color(0xFF0F172A), accentColor, 0.12f)
+            else -> Color(0xFF0F172A)
+        }
+        return tintBase.copy(alpha = 0.10f)
+    }
+
+    fun bottomContactShadowColor(
+        isDarkTheme: Boolean,
+        accentColor: Color? = null,
+        isRoyalIndigo: Boolean = activeThemeColor.isRoyalIndigoSignature()
+    ): Color {
+        if (isDarkTheme) {
+            return Color.Black.copy(alpha = 0.36f)
+        }
+        val tintBase = when {
+            isRoyalIndigo -> Color(0xFF141833)
+            accentColor != null -> lerp(Color(0xFF0F172A), accentColor, 0.10f)
+            else -> Color(0xFF0F172A)
+        }
+        return tintBase.copy(alpha = 0.115f)
+    }
 }
 
 fun Modifier.bentoCardDepth(
     shape: Shape,
     isDarkTheme: Boolean,
-    elevation: Dp = BentoCardDefaults.DefaultElevation
+    elevation: Dp = BentoCardDefaults.DefaultElevation,
+    accentColor: Color? = null,
+    isRoyalIndigo: Boolean = BentoCardDefaults.activeThemeColor.isRoyalIndigoSignature()
 ): Modifier = if (elevation > 0.dp) {
     this
-        .shadow(
-            elevation = elevation,
-            shape = shape,
-            ambientColor = BentoCardDefaults.shadowAmbientColor(isDarkTheme),
-            spotColor = BentoCardDefaults.shadowSpotColor(isDarkTheme)
-        )
+        .drawWithCache {
+            val scale = (elevation.value / 4.5f).coerceIn(0.45f, 1.25f)
+
+            // Contained downward-biased soft depth layer hugging bottom & side edges
+            val softBlurPx = (5.2.dp * scale).toPx().coerceAtLeast(1f)
+            val softOffsetYPx = (2.3.dp * scale).toPx()
+            val softInsetXPx = (0.45.dp * scale).toPx()
+            val softInsetTopPx = (0.6.dp * scale).toPx()
+
+            // Crisp perimeter contact shadow tightly wrapping bottom, sides & rounded corners
+            val contactBlurPx = (2.2.dp * scale).toPx().coerceAtLeast(1f)
+            val contactOffsetYPx = (1.25.dp * scale).toPx()
+            val contactInsetXPx = (0.1.dp * scale).toPx()
+            val contactInsetTopPx = (0.25.dp * scale).toPx()
+
+            val softColor = BentoCardDefaults.bottomSoftShadowColor(isDarkTheme, accentColor, isRoyalIndigo)
+            val contactColor = BentoCardDefaults.bottomContactShadowColor(isDarkTheme, accentColor, isRoyalIndigo)
+
+            val softPaint = AndroidPaint().apply {
+                isAntiAlias = true
+                style = AndroidPaint.Style.FILL
+                color = softColor.toArgb()
+                maskFilter = BlurMaskFilter(softBlurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+            val contactPaint = AndroidPaint().apply {
+                isAntiAlias = true
+                style = AndroidPaint.Style.FILL
+                color = contactColor.toArgb()
+                maskFilter = BlurMaskFilter(contactBlurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val fallbackPath = when (outline) {
+                is Outline.Rounded -> {
+                    val rr = outline.roundRect
+                    val uniform = rr.topLeftCornerRadius.x == rr.topRightCornerRadius.x &&
+                        rr.topLeftCornerRadius.x == rr.bottomLeftCornerRadius.x &&
+                        rr.topLeftCornerRadius.x == rr.bottomRightCornerRadius.x &&
+                        rr.topLeftCornerRadius.x == rr.topLeftCornerRadius.y
+                    if (uniform) null else Path().apply { addOutline(outline) }.asAndroidPath()
+                }
+                else -> Path().apply { addOutline(outline) }.asAndroidPath()
+            }
+
+            onDrawBehind {
+                if (size.width <= 2f || size.height <= 2f) return@onDrawBehind
+                drawIntoCanvas { canvas ->
+                    val nativeCanvas = canvas.nativeCanvas
+                    if (outline is Outline.Rounded && fallbackPath == null) {
+                        val rr = outline.roundRect
+                        val r = rr.topLeftCornerRadius.x
+
+                        // Layer 1: Contained soft depth shadow anchored snugly beneath card edges
+                        val softLeft = (rr.left + softInsetXPx).coerceAtMost(rr.right - 2f)
+                        val softRight = (rr.right - softInsetXPx).coerceAtLeast(softLeft + 2f)
+                        val softTop = (rr.top + softInsetTopPx + softOffsetYPx)
+                            .coerceAtMost(rr.bottom + softOffsetYPx - 2f)
+                        val softBottom = rr.bottom + softOffsetYPx
+                        val softRadius = (r - softInsetXPx * 0.25f).coerceAtLeast(0f)
+                        nativeCanvas.drawRoundRect(
+                            softLeft,
+                            softTop,
+                            softRight,
+                            softBottom,
+                            softRadius,
+                            softRadius,
+                            softPaint
+                        )
+
+                        // Layer 2: Tight edge-hugging perimeter contact shadow following rounded corners
+                        val contactLeft = (rr.left + contactInsetXPx).coerceAtMost(rr.right - 2f)
+                        val contactRight = (rr.right - contactInsetXPx).coerceAtLeast(contactLeft + 2f)
+                        val contactTop = (rr.top + contactInsetTopPx + contactOffsetYPx)
+                            .coerceAtMost(rr.bottom + contactOffsetYPx - 2f)
+                        val contactBottom = rr.bottom + contactOffsetYPx
+                        nativeCanvas.drawRoundRect(
+                            contactLeft,
+                            contactTop,
+                            contactRight,
+                            contactBottom,
+                            r,
+                            r,
+                            contactPaint
+                        )
+                    } else if (fallbackPath != null) {
+                        nativeCanvas.save()
+                        nativeCanvas.translate(0f, softOffsetYPx)
+                        nativeCanvas.drawPath(fallbackPath, softPaint)
+                        nativeCanvas.restore()
+
+                        nativeCanvas.save()
+                        nativeCanvas.translate(0f, contactOffsetYPx)
+                        nativeCanvas.drawPath(fallbackPath, contactPaint)
+                        nativeCanvas.restore()
+                    }
+                }
+            }
+        }
         .clip(shape)
 } else {
     this.clip(shape)
@@ -266,13 +407,51 @@ fun TranslucentCard(
     val effectiveBorder = remember(isDarkTheme, border, primaryColor, isRoyalIndigo, themeColor) {
         border ?: BentoCardDefaults.borderStroke(isDarkTheme, primaryColor, isRoyalIndigo)
     }
+    val innerBevelBrush = remember(isDarkTheme, primaryColor, isRoyalIndigo, themeColor) {
+        if (isDarkTheme) {
+            Brush.verticalGradient(
+                0.0f to lerp(Color.White, primaryColor, if (isRoyalIndigo) 0.16f else 0.22f).copy(alpha = 0.11f),
+                0.18f to Color.Transparent,
+                0.82f to Color.Transparent,
+                1.0f to Color.Black.copy(alpha = 0.24f)
+            )
+        } else {
+            Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = 0.72f),
+                0.18f to Color.Transparent,
+                0.82f to Color.Transparent,
+                1.0f to Color(0xFF0F172A).copy(alpha = 0.055f)
+            )
+        }
+    }
 
     val cardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-    val cardModifier = modifier.bentoCardDepth(
-        shape = cardShape,
-        isDarkTheme = isDarkTheme,
-        elevation = elevation
-    )
+    val cardModifier = modifier
+        .bentoCardDepth(
+            shape = cardShape,
+            isDarkTheme = isDarkTheme,
+            elevation = elevation,
+            accentColor = primaryColor,
+            isRoyalIndigo = isRoyalIndigo
+        )
+        .drawWithContent {
+            drawContent()
+            if (elevation > 0.dp && size.width > 4f && size.height > 4f) {
+                val insetPx = 1.dp.toPx()
+                val strokePx = 1.dp.toPx()
+                val innerRadiusPx = (cornerRadius.toPx() - insetPx).coerceAtLeast(0f)
+                drawRoundRect(
+                    brush = innerBevelBrush,
+                    topLeft = Offset(insetPx, insetPx),
+                    size = Size(
+                        width = (size.width - insetPx * 2f).coerceAtLeast(0f),
+                        height = (size.height - insetPx * 2f).coerceAtLeast(0f)
+                    ),
+                    cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx),
+                    style = Stroke(width = strokePx)
+                )
+            }
+        }
 
     key(isDarkTheme, themeColor) {
         if (onClick != null) {
@@ -445,6 +624,34 @@ fun getIconForName(iconName: String): ImageVector {
         "delivery_dining" -> Icons.Default.DeliveryDining
         "handshake", "debt", "loan" -> Icons.Default.Handshake
         "lightbulb" -> Icons.Default.Lightbulb
+        "bakery_dining", "bakery" -> Icons.Default.BakeryDining
+        "icecream", "dessert" -> Icons.Default.Icecream
+        "local_bar", "drinks" -> Icons.Default.LocalBar
+        "ramen_dining", "ramen" -> Icons.Default.RamenDining
+        "cake", "birthday" -> Icons.Default.Cake
+        "directions_subway", "subway", "metro" -> Icons.Default.DirectionsSubway
+        "train" -> Icons.Default.Train
+        "local_shipping", "courier", "shipping" -> Icons.Default.LocalShipping
+        "car_repair", "maintenance" -> Icons.Default.CarRepair
+        "luggage", "vacation" -> Icons.Default.Luggage
+        "hiking", "trekking" -> Icons.Default.Hiking
+        "camera_alt", "camera", "photo" -> Icons.Default.CameraAlt
+        "headphones", "audio" -> Icons.Default.Headphones
+        "tv", "television", "streaming" -> Icons.Default.Tv
+        "theater_comedy", "events" -> Icons.Default.TheaterComedy
+        "sports_soccer", "sports" -> Icons.Default.SportsSoccer
+        "self_improvement", "wellness", "yoga" -> Icons.Default.SelfImprovement
+        "content_cut", "haircut", "grooming" -> Icons.Default.ContentCut
+        "cleaning_services", "cleaning" -> Icons.Default.CleaningServices
+        "chair", "decor" -> Icons.Default.Chair
+        "yard", "garden" -> Icons.Default.Yard
+        "watch", "accessories" -> Icons.Default.Watch
+        "calculate", "tax", "accounting" -> Icons.Default.Calculate
+        "currency_exchange", "forex", "remittance" -> Icons.Default.CurrencyExchange
+        "real_estate_agent", "property", "mortgage" -> Icons.Default.RealEstateAgent
+        "mosque", "zakat", "religious" -> Icons.Default.Mosque
+        "local_hospital", "hospital", "clinic" -> Icons.Default.LocalHospital
+        "medication", "prescription" -> Icons.Default.Medication
         "bike", "motorcycle", "two_wheeler", "cycling" -> Icons.Default.TwoWheeler
         "shopping", "retail", "store" -> Icons.Default.ShoppingBag
         "fuel", "gas_station", "petrol", "petrol_pump" -> Icons.Default.LocalGasStation
@@ -503,7 +710,7 @@ fun CategoryIcon(
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(CircleShape)
             .background(tint.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center
     ) {
@@ -511,7 +718,7 @@ fun CategoryIcon(
             imageVector = getIconForName(iconName),
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(size * 0.52f)
+            modifier = Modifier.size(size * 0.50f)
         )
     }
 }
@@ -743,9 +950,52 @@ fun BalancedTwoSlotMetaRow(
 }
 
 /**
+ * Single shared animation specification for every toggle switch across the app
+ * (thumb horizontal spring travel, subtle tactile press stretch/elevation,
+ * and track/thumb/rim color transitions).
+ */
+object CompactSwitchAnimationDefaults {
+    const val ColorDurationMs: Int = 220
+
+    fun thumbProgressSpec(reducedMotion: Boolean) = if (reducedMotion) {
+        snap<Float>()
+    } else {
+        spring<Float>(
+            dampingRatio = 0.78f,
+            stiffness = 460f
+        )
+    }
+
+    fun thumbPressSpec(reducedMotion: Boolean) = if (reducedMotion) {
+        snap<Dp>()
+    } else {
+        spring<Dp>(
+            dampingRatio = 0.82f,
+            stiffness = 520f
+        )
+    }
+
+    fun colorSpec(reducedMotion: Boolean) = if (reducedMotion) {
+        snap<Color>()
+    } else {
+        tween<Color>(durationMillis = ColorDurationMs, easing = FastOutSlowInEasing)
+    }
+
+    fun alphaSpec(reducedMotion: Boolean) = if (reducedMotion) {
+        snap<Float>()
+    } else {
+        tween<Float>(durationMillis = ColorDurationMs, easing = FastOutSlowInEasing)
+    }
+}
+
+/**
  * Tactile capsule toggle switch (~50.dp x 28.dp) with balanced 3.dp inset padding,
  * soft recessed track depth, subtle thumb elevation shadow, dynamic theme accent when ON,
- * frosted neutral track when OFF, and smooth press/slide animation.
+ * frosted neutral track when OFF, and unified smooth press/spring animation.
+ *
+ * When embedded inside a row-level `.toggleable(...)` container with `onCheckedChange = null`,
+ * pass the row's `MutableInteractionSource` via [interactionSource] so press/release feedback
+ * matches standalone switches identically across every screen.
  */
 @Composable
 fun CompactSwitch(
@@ -753,6 +1003,7 @@ fun CompactSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
     checkedThumbColor: Color = Color.White,
     checkedTrackColor: Color = MaterialTheme.colorScheme.primary,
     uncheckedThumbColor: Color = Color.White,
@@ -778,34 +1029,15 @@ fun CompactSwitch(
     val thumbDiameter = 22.dp
     val thumbPressedExtraWidth = 3.5.dp
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    val effectiveInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
+    val isPressed by effectiveInteractionSource.collectIsPressedAsState()
 
     val reducedMotion = rememberReducedMotionEnabled()
-    val animDuration = if (reducedMotion) 1 else 220
-    val floatSpec = if (reducedMotion) {
-        snap<Float>()
-    } else {
-        spring<Float>(
-            dampingRatio = 0.78f,
-            stiffness = 460f
-        )
-    }
-    val dpSpec = if (reducedMotion) {
-        snap<Dp>()
-    } else {
-        spring<Dp>(
-            dampingRatio = 0.82f,
-            stiffness = 520f
-        )
-    }
-    val colorSpec = if (reducedMotion) {
-        snap<Color>()
-    } else {
-        tween<Color>(durationMillis = animDuration, easing = FastOutSlowInEasing)
-    }
+    val floatSpec = remember(reducedMotion) { CompactSwitchAnimationDefaults.thumbProgressSpec(reducedMotion) }
+    val dpSpec = remember(reducedMotion) { CompactSwitchAnimationDefaults.thumbPressSpec(reducedMotion) }
+    val colorSpec = remember(reducedMotion) { CompactSwitchAnimationDefaults.colorSpec(reducedMotion) }
 
-    val thumbProgress by animateFloatAsState(
+    val thumbProgressState = animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
         animationSpec = floatSpec,
         label = "compact_switch_thumb_progress"
@@ -846,6 +1078,11 @@ fun CompactSwitch(
         enabled -> uncheckedBorderColor
         else -> uncheckedBorderColor.copy(alpha = 0.5f)
     }
+    val targetRimBorderColor = if (checked) {
+        Color.White.copy(alpha = if (isDark) 0.12f else 0.22f)
+    } else {
+        if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
+    }
 
     val trackColor by animateColorAsState(
         targetValue = targetTrackColor,
@@ -861,6 +1098,11 @@ fun CompactSwitch(
         targetValue = targetBorderColor,
         animationSpec = colorSpec,
         label = "compact_switch_border_color"
+    )
+    val rimBorderColor by animateColorAsState(
+        targetValue = targetRimBorderColor,
+        animationSpec = colorSpec,
+        label = "compact_switch_rim_border_color"
     )
 
     // Soft recessed track sheen: gentle top inner shade tapering into clean lower highlight
@@ -891,10 +1133,6 @@ fun CompactSwitch(
         )
     }
 
-    val midSlideFactor = (1f - kotlin.math.abs(thumbProgress - 0.5f) * 2f).coerceIn(0f, 1f)
-    val thumbScaleX = if (reducedMotion) 1f else 1f + 0.06f * midSlideFactor
-    val thumbScaleY = if (reducedMotion) 1f else 1f - 0.025f * midSlideFactor
-
     val density = LocalDensity.current
     val availableTravelDp = (trackWidth - animatedThumbWidth - (thumbPadding * 2)).coerceAtLeast(0.dp)
     val availableTravelPx = with(density) { availableTravelDp.toPx() }
@@ -906,7 +1144,7 @@ fun CompactSwitch(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
-                interactionSource = interactionSource,
+                interactionSource = effectiveInteractionSource,
                 indication = ripple(bounded = false, radius = 24.dp),
                 onValueChange = onCheckedChange
             )
@@ -935,30 +1173,30 @@ fun CompactSwitch(
                         } else {
                             Modifier.border(
                                 width = 0.5.dp,
-                                color = if (checked) {
-                                    Color.White.copy(alpha = if (isDark) 0.12f else 0.22f)
-                                } else {
-                                    if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
-                                },
+                                color = rimBorderColor,
                                 shape = CircleShape
                             )
                         }
                     )
             )
 
-            // Soft-depth tactile thumb
+            // Soft-depth tactile thumb (reads animated progress in layout/draw phases only)
             Box(
                 modifier = Modifier
                     .padding(horizontal = thumbPadding)
                     .offset {
                         IntOffset(
-                            x = (availableTravelPx * thumbProgress).roundToInt(),
+                            x = (availableTravelPx * thumbProgressState.value).roundToInt(),
                             y = 0
                         )
                     }
                     .graphicsLayer {
-                        scaleX = thumbScaleX
-                        scaleY = thumbScaleY
+                        if (!reducedMotion) {
+                            val midSlideFactor = (1f - kotlin.math.abs(thumbProgressState.value - 0.5f) * 2f)
+                                .coerceIn(0f, 1f)
+                            scaleX = 1f + 0.06f * midSlideFactor
+                            scaleY = 1f - 0.025f * midSlideFactor
+                        }
                     }
                     .size(width = animatedThumbWidth, height = thumbDiameter)
                     .shadow(

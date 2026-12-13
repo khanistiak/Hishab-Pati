@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,8 +81,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -222,8 +228,6 @@ fun EditAccountScreen(
     modifier: Modifier = Modifier,
     onNavigateToAdjustBalance: (AccountEntity) -> Unit = {}
 ) {
-    BackHandler { onBack() }
-
     val isNewAccount = account == null
 
     val settings by viewModel.settings.collectAsState()
@@ -329,6 +333,39 @@ fun EditAccountScreen(
     }
     var showBillingDatePicker by remember { mutableStateOf(false) }
     var showDueDatePicker by remember { mutableStateOf(false) }
+
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    var hasFocusedInput by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    var wasImeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isImeVisible) {
+        if (wasImeVisible && !isImeVisible && hasFocusedInput) {
+            focusManager.clearFocus(force = true)
+        }
+        wasImeVisible = isImeVisible
+    }
+
+    val hasBlockingDialog = showDeleteConfirm ||
+        showArchiveConfirm ||
+        showOverflowMenu ||
+        showColorPaletteDialog ||
+        showBankPicker ||
+        showMfsProviderPicker ||
+        showSavingsMaturityPicker ||
+        showBillingDatePicker ||
+        showDueDatePicker
+
+    BackHandler(enabled = !hasBlockingDialog) {
+        if (isImeVisible || hasFocusedInput) {
+            keyboardController?.hide()
+            focusManager.clearFocus(force = true)
+        } else {
+            onBack()
+        }
+    }
 
     val parseDateToMillis: (String) -> Long = { str ->
         val trimmed = str.trim()
@@ -652,6 +689,7 @@ fun EditAccountScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .onFocusChanged { hasFocusedInput = it.hasFocus }
                     .recordFrostedBackdrop(
                         backdropState = glassLayout.backdropState,
                         lazyListState = listState,

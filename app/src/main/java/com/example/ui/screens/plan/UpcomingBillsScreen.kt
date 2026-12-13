@@ -1251,7 +1251,7 @@ private fun RoyalIndigoFrostedIconBadge(
     isDark: Boolean,
     indigoAccent: Color
 ) {
-    val badgeShape = RoundedCornerShape(12.dp)
+    val badgeShape = CircleShape
     val badgeBrush = if (isActive) {
         Brush.linearGradient(
             colors = listOf(

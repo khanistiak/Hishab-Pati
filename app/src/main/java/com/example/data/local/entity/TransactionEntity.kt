@@ -65,14 +65,60 @@ data class TransactionEntity(
     }
 }
 
+enum class SpendingNature(val tagValue: String) {
+    NEEDS("NEEDS"),
+    WANTS("WANTS"),
+    SAVINGS_DEBT("SAVINGS_DEBT");
+
+    companion object {
+        fun fromTag(raw: String?): SpendingNature? {
+            if (raw.isNullOrBlank()) return null
+            return entries.firstOrNull { it.tagValue.equals(raw.trim(), ignoreCase = true) }
+        }
+    }
+}
+
+fun defaultSpendingNatureForCategory(
+    categoryName: String,
+    isSavingsTransfer: Boolean = false
+): SpendingNature {
+    if (isSavingsTransfer) return SpendingNature.SAVINGS_DEBT
+    val lower = categoryName.trim().lowercase(java.util.Locale.US)
+    if (lower.isEmpty()) return SpendingNature.WANTS
+
+    val savingsKeywords = listOf(
+        "saving", "dps", "fdr", "sanchoy", "invest", "debt repayment", "debt", "loan", "emi",
+        "emergency fund", "সঞ্চয়", "ডিপিএস", "এফডিআর", "বিনিয়োগ", "ঋণ পরিশোধ", "কিস্তি"
+    )
+    if (savingsKeywords.any { lower.contains(it) }) {
+        return SpendingNature.SAVINGS_DEBT
+    }
+
+    val needsKeywords = listOf(
+        "rent", "utilit", "grocer", "transport", "fuel", "commute", "health", "medical",
+        "doctor", "medicine", "hospital", "family", "parents", "child", "education", "school",
+        "tuition", "bill", "electric", "gas", "water", "internet", "insurance", "essential",
+        "ভাড়া", "ইউটিলিটি", "মুদি", "বাজার", "যাতায়াত", "যাতায়াত", "স্বাস্থ্য", "চিকিৎসা",
+        "পরিবার", "শিক্ষা", "বিল", "বিদ্যুৎ", "গ্যাস", "ইন্টারনেট"
+    )
+    if (needsKeywords.any { lower.contains(it) }) {
+        return SpendingNature.NEEDS
+    }
+
+    return SpendingNature.WANTS
+}
+
 private val INTERNAL_DEBT_TAG_REGEX = Regex("\\[debt:[^\\]]*\\]", RegexOption.IGNORE_CASE)
 private val INTERNAL_DEBT_ID_REGEX = Regex("\\[debt:([^\\]]+)\\]", RegexOption.IGNORE_CASE)
+private val INTERNAL_NATURE_TAG_REGEX = Regex("\\[nature:[^\\]]*\\]", RegexOption.IGNORE_CASE)
+private val INTERNAL_NATURE_VALUE_REGEX = Regex("\\[nature:([^\\]]+)\\]", RegexOption.IGNORE_CASE)
 private val HORIZONTAL_WHITESPACE_RUN_REGEX = Regex("[ \\t]{2,}")
 
 fun stripInternalDebtTags(notes: String?): String {
     if (notes.isNullOrBlank()) return ""
     return notes
         .replace(INTERNAL_DEBT_TAG_REGEX, "")
+        .replace(INTERNAL_NATURE_TAG_REGEX, "")
         .lines()
         .joinToString("\n") { line ->
             line.replace(HORIZONTAL_WHITESPACE_RUN_REGEX, " ").trim()
@@ -88,4 +134,39 @@ fun extractInternalDebtId(notes: String?): String? {
         ?.getOrNull(1)
         ?.trim()
         ?.takeIf { it.isNotBlank() }
+}
+
+const val INTERNAL_NATURE_NONE_TAG = "NONE"
+
+fun extractSpendingNature(notes: String?): SpendingNature? {
+    if (notes.isNullOrBlank()) return null
+    val raw = INTERNAL_NATURE_VALUE_REGEX
+        .find(notes)
+        ?.groupValues
+        ?.getOrNull(1)
+    return SpendingNature.fromTag(raw)
+}
+
+fun extractExplicitTransferNeutral(notes: String?): Boolean {
+    if (notes.isNullOrBlank()) return false
+    val raw = INTERNAL_NATURE_VALUE_REGEX
+        .find(notes)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.trim()
+        ?: return false
+    return raw.equals(INTERNAL_NATURE_NONE_TAG, ignoreCase = true)
+}
+
+fun withUpdatedSpendingNatureTag(notes: String?, nature: SpendingNature?): String {
+    val cleaned = (notes ?: "")
+        .replace(INTERNAL_NATURE_TAG_REGEX, "")
+        .replace(HORIZONTAL_WHITESPACE_RUN_REGEX, " ")
+        .trim()
+    if (nature == null) return cleaned
+    return if (cleaned.isBlank()) {
+        "[nature:${nature.tagValue}]"
+    } else {
+        "$cleaned [nature:${nature.tagValue}]"
+    }
 }

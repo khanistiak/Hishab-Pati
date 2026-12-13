@@ -202,18 +202,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
+                android:background="@drawable/bg_widget_soft_tint_strip"
                 android:baselineAligned="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <!-- Monthly Income Pill -->
+                <!-- Monthly Income (left side of unified Soft Tint Strip) -->
                 <LinearLayout
                     android:id="@+id/widget_month_in_pill"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_widget_hero_pill"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="10dp"
@@ -267,13 +266,20 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Monthly Expense Pill -->
+                <!-- Subtle center hairline separator -->
+                <ImageView
+                    android:id="@+id/widget_month_strip_divider"
+                    android:layout_width="1dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/bg_widget_strip_divider" />
+
+                <!-- Monthly Expense (right side of unified Soft Tint Strip) -->
                 <LinearLayout
                     android:id="@+id/widget_month_out_pill"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_widget_hero_pill"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="10dp"
@@ -328,12 +334,13 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Narrow-tall stacked THIS MONTH pills (used when width < 245dp and expanded vertically) -->
+            <!-- Narrow-tall stacked THIS MONTH unified Soft Tint Strip (used when width < 245dp and expanded vertically) -->
             <LinearLayout
                 android:id="@+id/widget_month_summary_stacked"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
+                android:background="@drawable/bg_widget_soft_tint_strip"
                 android:orientation="vertical"
                 android:visibility="gone">
 
@@ -341,7 +348,6 @@
                     android:id="@+id/widget_month_in_pill_stacked"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_widget_hero_pill"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="9dp"
@@ -395,12 +401,18 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <ImageView
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="9dp"
+                    android:layout_marginEnd="9dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/bg_widget_strip_divider_horizontal" />
+
                 <LinearLayout
                     android:id="@+id/widget_month_out_pill_stacked"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:background="@drawable/bg_widget_hero_pill"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="9dp"
@@ -585,6 +597,50 @@
             </FrameLayout>
 
             <LinearLayout
+                android:id="@+id/widget_tx_date_col_1"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_1"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
+
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -672,6 +728,50 @@
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_widget_expense" />
             </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/widget_tx_date_col_2"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_2"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -763,6 +863,50 @@
             </FrameLayout>
 
             <LinearLayout
+                android:id="@+id/widget_tx_date_col_3"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_3"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_3"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_3"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
+
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -850,6 +994,50 @@
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_widget_expense" />
             </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/widget_tx_date_col_4"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_4"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_4"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_4"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -941,6 +1129,50 @@
             </FrameLayout>
 
             <LinearLayout
+                android:id="@+id/widget_tx_date_col_5"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_5"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_5"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_5"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
+
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -1028,6 +1260,50 @@
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_widget_expense" />
             </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/widget_tx_date_col_6"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_6"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_6"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_6"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -1119,6 +1395,50 @@
             </FrameLayout>
 
             <LinearLayout
+                android:id="@+id/widget_tx_date_col_7"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_7"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_7"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_7"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
+
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -1206,6 +1526,50 @@
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_widget_expense" />
             </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/widget_tx_date_col_8"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_8"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_8"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_8"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -1297,6 +1661,50 @@
             </FrameLayout>
 
             <LinearLayout
+                android:id="@+id/widget_tx_date_col_9"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_9"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_9"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_9"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
+
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -1384,6 +1792,50 @@
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_widget_expense" />
             </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/widget_tx_date_col_10"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_10"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_10"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_10"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -1475,6 +1927,50 @@
             </FrameLayout>
 
             <LinearLayout
+                android:id="@+id/widget_tx_date_col_11"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_11"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_11"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_11"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
+
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -1562,6 +2058,50 @@
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_widget_expense" />
             </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/widget_tx_date_col_12"
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_tx_day_12"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#0F172A"
+                    android:textSize="13dp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_tx_weekday_12"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:textColor="#475569"
+                    android:textSize="8.5dp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_tx_vdiv_12"
+                android:layout_width="3dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_vertical_dotted_divider"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="0dp"

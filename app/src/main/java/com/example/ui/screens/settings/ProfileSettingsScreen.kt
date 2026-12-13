@@ -14,6 +14,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.DashboardCustomize
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.EventRepeat
@@ -103,6 +106,8 @@ import androidx.compose.material3.Surface
 import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import java.util.Calendar
@@ -147,6 +152,7 @@ import com.example.ui.screens.transaction.SheetHeaderCircleActionButton
 import com.example.ui.screens.transaction.WalletSelectionBottomSheet
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.LocalPrimaryCtaGradient
+import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.resolveThemeAwareAvatarColor
 import kotlinx.coroutines.launch
@@ -307,7 +313,7 @@ fun SettingsScreen(
     var showCustomizeHomeSheet by remember { mutableStateOf(false) }
     var showDefaultWalletSheet by remember { mutableStateOf(false) }
     var showStartOfWeekSheet by remember { mutableStateOf(false) }
-    var showNoDeviceLockDialog by remember { mutableStateOf(false) }
+    var showBillingCycleSheet by remember { mutableStateOf(false) }
     var showExportFormatDialog by remember { mutableStateOf(false) }
     var pendingExportExtension by remember { mutableStateOf("json") }
 
@@ -318,19 +324,6 @@ fun SettingsScreen(
 
     val resolvedDefaultWallet = remember(accounts, extendedSettings.defaultWalletId) {
         UserSettingsPreferences.resolveDefaultWallet(accounts, extendedSettings.defaultWalletId)
-    }
-
-    val confirmScreenLockEnableLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.setUseScreenLock(true)
-            viewModel.userNotificationMessage.value = if (isBangla) {
-                "স্ক্রিন লক সক্রিয় করা হয়েছে"
-            } else {
-                "Screen Lock enabled"
-            }
-        }
     }
 
     // Storage Access Framework: Export Document Launcher
@@ -922,6 +915,25 @@ fun SettingsScreen(
                         },
                         testTag = "settings_row_start_of_week"
                     )
+
+                    SettingsRowDivider(isDark = isDark)
+
+                    val billingCycleLabel = UserSettingsPreferences.billingCycleSummaryLabel(
+                        useCustom = extendedSettings.useCustomBillingCycle,
+                        startDay = extendedSettings.billingCycleStartDay,
+                        language = language
+                    )
+                    SettingsClickableRow(
+                        icon = Icons.Default.DateRange,
+                        iconColor = Color(0xFF0EA5E9),
+                        title = if (isBangla) "বিলিং সাইকেল" else "Billing cycle",
+                        value = billingCycleLabel,
+                        onClick = {
+                            AppHaptics.performTap(view, hapticsEnabled)
+                            showBillingCycleSheet = true
+                        },
+                        testTag = "settings_row_billing_cycle"
+                    )
                 }
             }
         }
@@ -935,44 +947,24 @@ fun SettingsScreen(
                     .padding(horizontal = 20.dp, vertical = 4.dp)
             ) {
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                    SettingsSwitchRow(
+                    val appLockStatusText = when {
+                        extendedSettings.useScreenLock && extendedSettings.hasAppLockPin ->
+                            if (isBangla) "চালু · পিন" else "On · PIN"
+                        extendedSettings.useScreenLock ->
+                            if (isBangla) "চালু" else "On"
+                        else ->
+                            if (isBangla) "বন্ধ" else "Off"
+                    }
+                    SettingsClickableRow(
                         icon = Icons.Default.Lock,
                         iconColor = Color(0xFFF59E0B),
-                        title = if (isBangla) "স্ক্রিন লক ব্যবহার করুন" else "Use Screen Lock",
-                        checked = extendedSettings.useScreenLock,
-                        onCheckedChange = { requestedEnabled ->
-                            AppHaptics.performToggle(view, hapticsEnabled)
-                            if (requestedEnabled) {
-                                val km = runCatching {
-                                    context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                                }.getOrNull()
-                                val isDeviceSecure = runCatching { km?.isDeviceSecure == true }.getOrDefault(false)
-                                if (!isDeviceSecure) {
-                                    showNoDeviceLockDialog = true
-                                } else {
-                                    @Suppress("DEPRECATION")
-                                    val confirmIntent = runCatching {
-                                        km?.createConfirmDeviceCredentialIntent(
-                                            if (isBangla) "হিসাব পাতি স্ক্রিন লক" else "Enable Screen Lock",
-                                            if (isBangla) "স্ক্রিন লক সক্রিয় করতে আপনার ডিভাইসের পিন, প্যাটার্ন বা বায়োমেট্রিক যাচাই করুন" else "Verify your device screen lock to enable app protection"
-                                        )
-                                    }.getOrNull()
-                                    if (confirmIntent != null) {
-                                        val launched = runCatching {
-                                            confirmScreenLockEnableLauncher.launch(confirmIntent)
-                                        }.isSuccess
-                                        if (!launched) {
-                                            viewModel.setUseScreenLock(true)
-                                        }
-                                    } else {
-                                        viewModel.setUseScreenLock(true)
-                                    }
-                                }
-                            } else {
-                                viewModel.setUseScreenLock(false)
-                            }
+                        title = if (isBangla) "অ্যাপ লক" else "App lock",
+                        value = appLockStatusText,
+                        onClick = {
+                            AppHaptics.performTap(view, hapticsEnabled)
+                            viewModel.openSubScreen(SubScreen.APP_LOCK)
                         },
-                        testTag = "settings_toggle_screen_lock"
+                        testTag = "settings_row_app_lock"
                     )
 
                     SettingsRowDivider(isDark = isDark)
@@ -1023,7 +1015,7 @@ fun SettingsScreen(
                                 .size(36.dp)
                                 .background(
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = CircleShape
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1031,7 +1023,7 @@ fun SettingsScreen(
                                 imageVector = Icons.Default.SystemUpdate,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(14.dp))
@@ -1193,6 +1185,21 @@ fun SettingsScreen(
                     )
                 )
             }
+        }
+
+        if (showBillingCycleSheet) {
+            BillingCycleSheetOverlay(
+                initialUseCustom = extendedSettings.useCustomBillingCycle,
+                initialStartDay = extendedSettings.billingCycleStartDay,
+                language = language,
+                isDark = isDark,
+                hapticsEnabled = hapticsEnabled,
+                onSave = { useCustom, startDay ->
+                    viewModel.setBillingCycle(useCustom, startDay)
+                    showBillingCycleSheet = false
+                },
+                onDismiss = { showBillingCycleSheet = false }
+            )
         }
     }
 
@@ -1446,63 +1453,6 @@ fun SettingsScreen(
         )
     }
 
-    // Device Screen Lock Not Configured Dialog
-    if (showNoDeviceLockDialog) {
-        AlertDialog(
-            onDismissRequest = { showNoDeviceLockDialog = false },
-            containerColor = if (isDark) Color(0xFF1E2230) else Color.White,
-            title = {
-                Text(
-                    text = if (isBangla) "ডিভাইস স্ক্রিন লক সেট করা নেই" else "Device Screen Lock Required",
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Text(
-                    text = if (isBangla) {
-                        "হিসাব পাতিতে স্ক্রিন লক ব্যবহার করতে প্রথমে আপনার ফোনের সিকিউরিটি সেটিংসে পিন, প্যাটার্ন, পাসওয়ার্ড বা বায়োমেট্রিক লক সেট করুন।"
-                    } else {
-                        "To use Screen Lock in Hishab Pati, please set up a PIN, pattern, password, or biometric screen lock in your device's Security settings first."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showNoDeviceLockDialog = false
-                        try {
-                            context.startActivity(
-                                Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                            )
-                        } catch (_: Exception) {
-                            try {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_SETTINGS).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                )
-                            } catch (_: Exception) {
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Text(if (isBangla) "সিকিউরিটি সেটিংস খুলুন" else "Open Security Settings")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNoDeviceLockDialog = false }) {
-                    Text(if (isBangla) "বাতিল" else "Cancel")
-                }
-            }
-        )
-    }
-
     // Multi-step Backup Restore Modal (Selection Summary -> Caution Confirmation -> Progress -> Completion)
     com.example.ui.components.BackupRestoreModal(
         state = restoreUiState,
@@ -1582,7 +1532,7 @@ fun LanguageSelectionDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(13.dp),
+                        shape = CircleShape,
                         color = primaryColor.copy(alpha = if (isDark) 0.20f else 0.12f),
                         modifier = Modifier.size(42.dp)
                     ) {
@@ -1591,7 +1541,7 @@ fun LanguageSelectionDialog(
                                 imageVector = Icons.Default.Language,
                                 contentDescription = null,
                                 tint = primaryColor,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     }
@@ -1703,7 +1653,7 @@ private fun LanguageOptionCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(11.dp),
+                shape = CircleShape,
                 color = if (isSelected) {
                     primaryColor
                 } else {
@@ -2364,12 +2314,12 @@ private fun SettingsClickableRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = CircleShape,
             color = iconColor.copy(alpha = 0.12f),
             modifier = Modifier.size(36.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(imageVector = icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(20.dp))
+                Icon(imageVector = icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(18.dp))
             }
         }
         Spacer(modifier = Modifier.width(14.dp))
@@ -2412,25 +2362,34 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String? = null
 ) {
+    val rowInteractionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                interactionSource = rowInteractionSource,
+                indication = ripple(),
+                onValueChange = onCheckedChange
+            )
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = CircleShape,
             color = iconColor.copy(alpha = 0.12f),
             modifier = Modifier.size(36.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(imageVector = icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(20.dp))
+                Icon(imageVector = icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(18.dp))
             }
         }
         Spacer(modifier = Modifier.width(14.dp))
         Text(
             text = title,
+            fontFamily = bilingualFontFamily(title, OutfitFontFamily),
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurface,
@@ -2438,7 +2397,8 @@ private fun SettingsSwitchRow(
         )
         CompactSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
+            interactionSource = rowInteractionSource,
             checkedThumbColor = Color.White,
             checkedTrackColor = MaterialTheme.colorScheme.primary
         )

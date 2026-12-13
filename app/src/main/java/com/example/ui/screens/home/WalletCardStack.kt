@@ -75,6 +75,7 @@ import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.ui.HomeCardStyle
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.rememberReducedMotionEnabled
 import com.example.ui.navigation.walletCardSharedBounds
 import com.example.ui.screens.accounts.HishabPatiAccountCard
@@ -329,7 +330,7 @@ internal fun StackedAccountCards(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (showHeader) 6.dp else 0.dp, bottom = if (showHeader) 8.dp else 0.dp)
+            .padding(top = if (showHeader) 6.dp else 0.dp, bottom = if (showHeader) 10.dp else 0.dp)
             .testTag("home_wallet_card_stack")
     ) {
         if (showHeader) {
@@ -902,6 +903,7 @@ internal fun StackedAccountCards(
                                 currencySymbol = currencySymbol,
                                 isBalanceVisible = isBalanceVisible,
                                 isBangla = isBangla,
+                                isDarkTheme = isDarkTheme,
                                 shadowElevation = card.shadowElevation,
                                 peekingHeaderOnly = card.peekingHeaderOnly,
                                 hideContent = card.hideContent,
@@ -957,6 +959,7 @@ private fun StackedDeckCardSurface(
     currencySymbol: String,
     isBalanceVisible: Boolean,
     isBangla: Boolean,
+    isDarkTheme: Boolean,
     shadowElevation: Dp,
     peekingHeaderOnly: Boolean,
     hideContent: Boolean,
@@ -965,16 +968,17 @@ private fun StackedDeckCardSurface(
     val language = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH
     val cardShape = RoundedCornerShape(22.dp)
     val cardHue = remember(account) { resolveAccountCardColor(account) }
+    val bottomDepthElevation = (shadowElevation * 0.38f).coerceIn(1.5.dp, 4.8.dp)
 
     Box(
         modifier = modifier
-            .shadow(
-                elevation = shadowElevation,
+            .bentoCardDepth(
                 shape = cardShape,
-                ambientColor = cardHue.copy(alpha = 0.28f),
-                spotColor = cardHue.copy(alpha = 0.36f)
+                isDarkTheme = isDarkTheme,
+                elevation = bottomDepthElevation,
+                accentColor = cardHue,
+                isRoyalIndigo = false
             )
-            .clip(cardShape)
     ) {
         HishabPatiAccountCard(
             account = account,

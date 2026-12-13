@@ -1,34 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Subtle inner frosted bevel highlight -->
-    <item
-        android:bottom="1dp"
-        android:left="1dp"
-        android:right="1dp"
-        android:top="1dp">
+    <!-- Subtle outer deep hairline defining the dark frosted glass-card edge -->
+    <item>
         <shape android:shape="rectangle">
             <solid android:color="@android:color/transparent" />
             <stroke
                 android:width="0.75dp"
-                android:color="#24FFFFFF" />
+                android:color="#4D020617" />
             <corners
-                android:bottomLeftRadius="23dp"
-                android:bottomRightRadius="23dp"
+                android:bottomLeftRadius="24dp"
+                android:bottomRightRadius="24dp"
                 android:topLeftRadius="0dp"
                 android:topRightRadius="0dp" />
         </shape>
     </item>
 
-    <!-- Crisp 1dp specular glass border -->
-    <item>
+    <!-- Fine recessed inner frosted bevel highlight -->
+    <item
+        android:bottom="1.5dp"
+        android:left="1.5dp"
+        android:right="1.5dp"
+        android:top="1.5dp">
         <shape android:shape="rectangle">
             <solid android:color="@android:color/transparent" />
             <stroke
                 android:width="1dp"
-                android:color="#4DFFFFFF" />
+                android:color="#1FFFFFFF" />
             <corners
-                android:bottomLeftRadius="24dp"
-                android:bottomRightRadius="24dp"
+                android:bottomLeftRadius="22.5dp"
+                android:bottomRightRadius="22.5dp"
+                android:topLeftRadius="0dp"
+                android:topRightRadius="0dp" />
+        </shape>
+    </item>
+
+    <!-- Crisp 1dp dark frosted glass outer edge highlight -->
+    <item
+        android:bottom="0.25dp"
+        android:left="0.25dp"
+        android:right="0.25dp"
+        android:top="0.25dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+            <stroke
+                android:width="1dp"
+                android:color="#5CFFFFFF" />
+            <corners
+                android:bottomLeftRadius="23.75dp"
+                android:bottomRightRadius="23.75dp"
                 android:topLeftRadius="0dp"
                 android:topRightRadius="0dp" />
         </shape>

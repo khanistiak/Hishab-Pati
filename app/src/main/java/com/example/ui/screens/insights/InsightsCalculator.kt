@@ -251,8 +251,10 @@ object InsightsCalculator {
     fun isTransfer(tx: TransactionEntity): Boolean =
         tx.type == TransactionType.TRANSFER ||
             tx.category.equals("Transfer", ignoreCase = true) ||
+            tx.category.equals("Savings Transfer", ignoreCase = true) ||
             tx.id.startsWith("tx_sg_") ||
             tx.id.startsWith("tx_sinst_") ||
+            tx.id.startsWith("tx_dpsacc_") ||
             (tx.excludeFromBudgets && tx.category.equals("Savings", ignoreCase = true))
 
     fun getCategoryColor(

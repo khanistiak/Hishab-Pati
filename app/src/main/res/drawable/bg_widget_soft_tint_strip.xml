@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Layer 1: Soft neutral contrast backing so icons, labels & values stay crisp over any theme gradient -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#180B1026"
+                android:endColor="#200B1026"
+                android:startColor="#120B1026"
+                android:type="linear" />
+            <corners android:radius="14dp" />
+        </shape>
+    </item>
+
+    <!-- Layer 2: Unified borderless translucent frosted glass tint wash -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#1CFFFFFF"
+                android:endColor="#16FFFFFF"
+                android:startColor="#2CFFFFFF"
+                android:type="linear" />
+            <corners android:radius="14dp" />
+        </shape>
+    </item>
+</layer-list>

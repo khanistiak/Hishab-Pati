@@ -1090,6 +1090,7 @@ fun AddDebtTransactionScreen(
                         currencySymbol = currencySymbol,
                         language = language,
                         assignedBudgetIds = assignedBudgetIds,
+                        billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay,
                         onClick = {
                             keyboardController?.hide()
                             showAssignedBudgetsSheet = true
@@ -1202,7 +1203,8 @@ fun AddDebtTransactionScreen(
             language = language,
             onAssignedBudgetIdsChange = { assignedBudgetIds = it },
             onDismiss = { showAssignedBudgetsSheet = false },
-            categories = categories
+            categories = categories,
+            billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay
         )
     }
 }

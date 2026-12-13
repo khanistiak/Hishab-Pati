@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,20 +37,32 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
+import com.example.ui.components.bentoCardDepth
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.LocalThemeColorOption
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.isRoyalIndigoSignature
+import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.CurrencyFormatter
 
 /**
@@ -65,22 +78,33 @@ fun WalletRowSelector(
     onViewAllWallets: () -> Unit,
     modifier: Modifier = Modifier,
     excludedAccountId: String? = null,
-    testTagPrefix: String = "wallet"
+    testTagPrefix: String = "wallet",
+    labelFontSize: TextUnit = 14.sp,
+    headerGap: Dp = 4.dp,
+    cardWidth: Dp = 148.dp,
+    cardMinHeight: Dp = 90.dp,
+    iconSize: Dp = 30.dp,
+    checkBadgeSize: Dp = 18.dp,
+    cardHorizontalPadding: Dp = 11.dp,
+    cardVerticalPadding: Dp = 8.dp,
+    nameFontSize: TextUnit = 13.sp,
+    balanceFontSize: TextUnit = 12.sp
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         // Header: Label + "View Wallet" Button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = bilingualFontFamily(label, OutfitFontFamily),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
+                    fontSize = labelFontSize,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             )
@@ -96,21 +120,23 @@ fun WalletRowSelector(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.AccountBalanceWallet,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(12.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    val viewWalletLabel = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA) "ওয়ালেট দেখুন" else "View Wallet"
                     Text(
-                        text = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA) "ওয়ালেট দেখুন" else "View Wallet",
+                        text = viewWalletLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(viewWalletLabel, OutfitFontFamily),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
-                            fontSize = 12.sp
+                            fontSize = 11.5.sp
                         )
                     )
                     Spacer(modifier = Modifier.width(3.dp))
@@ -124,7 +150,7 @@ fun WalletRowSelector(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(headerGap))
 
         val activeAccounts = accounts.filter { !it.isHidden }
 
@@ -135,12 +161,15 @@ fun WalletRowSelector(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
-                    modifier = Modifier.padding(vertical = 16.dp, horizontal = 16.dp),
+                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    val emptyWalletsText = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA) "কোন সক্রিয় ওয়ালেট নেই। প্রথমে একটি ওয়ালেট তৈরি করুন।" else "No wallets available. Create a wallet first."
                     Text(
-                        text = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA) "কোন সক্রিয় ওয়ালেট নেই। প্রথমে একটি ওয়ালেট তৈরি করুন।" else "No wallets available. Create a wallet first.",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = emptyWalletsText,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = bilingualFontFamily(emptyWalletsText, OutfitFontFamily)
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -149,8 +178,8 @@ fun WalletRowSelector(
             // Horizontal swipeable row
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
             ) {
                 items(activeAccounts, key = { it.id }) { acc ->
                     val isSelected = acc.id == selectedAccountId
@@ -166,7 +195,15 @@ fun WalletRowSelector(
                                 onSelectAccount(acc)
                             }
                         },
-                        testTag = "${testTagPrefix}_item_${acc.id}"
+                        testTag = "${testTagPrefix}_item_${acc.id}",
+                        cardWidth = cardWidth,
+                        cardMinHeight = cardMinHeight,
+                        iconSize = iconSize,
+                        checkBadgeSize = checkBadgeSize,
+                        horizontalPadding = cardHorizontalPadding,
+                        verticalPadding = cardVerticalPadding,
+                        nameFontSize = nameFontSize,
+                        balanceFontSize = balanceFontSize
                     )
                 }
             }
@@ -184,28 +221,39 @@ private fun WalletCardItem(
     isSelected: Boolean,
     isExcluded: Boolean,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    cardWidth: Dp,
+    cardMinHeight: Dp,
+    iconSize: Dp,
+    checkBadgeSize: Dp,
+    horizontalPadding: Dp,
+    verticalPadding: Dp,
+    nameFontSize: TextUnit,
+    balanceFontSize: TextUnit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val walletColor = try {
         Color(android.graphics.Color.parseColor(account.colorHex))
     } catch (_: Exception) {
         MaterialTheme.colorScheme.primary
     }
+    val baseCardSurface = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        Color.White.copy(alpha = 0.94f)
+    }
+    val cardColor = when {
+        isSelected -> lerp(baseCardSurface, walletColor, if (isDark) 0.22f else 0.12f)
+        isExcluded -> baseCardSurface.copy(alpha = if (isDark) 0.52f else 0.60f)
+        else -> baseCardSurface
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
-            color = when {
-                isSelected -> walletColor
-                isExcluded -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            }
-        ),
-        shadowElevation = if (isSelected) 3.dp else 1.dp,
+        color = cardColor,
+        shadowElevation = 0.dp,
         modifier = Modifier
-            .width(148.dp)
+            .width(cardWidth)
             .clip(RoundedCornerShape(18.dp))
             .clickable(enabled = !isExcluded, onClick = onClick)
             .testTag(testTag)
@@ -213,14 +261,9 @@ private fun WalletCardItem(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    when {
-                        isSelected -> walletColor.copy(alpha = 0.12f)
-                        isExcluded -> MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
-                        else -> Color.Transparent
-                    }
-                )
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .defaultMinSize(minHeight = cardMinHeight)
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -230,13 +273,13 @@ private fun WalletCardItem(
                 CategoryIcon(
                     iconName = account.iconName,
                     colorHex = account.colorHex,
-                    size = 34.dp
+                    size = iconSize
                 )
 
                 if (isSelected) {
                     Box(
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(checkBadgeSize)
                             .clip(CircleShape)
                             .background(walletColor),
                         contentAlignment = Alignment.Center
@@ -245,13 +288,15 @@ private fun WalletCardItem(
                             imageVector = Icons.Default.Check,
                             contentDescription = "Selected",
                             tint = Color.White,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size((checkBadgeSize * 0.60f).coerceIn(10.dp, 13.dp))
                         )
                     }
                 } else if (isExcluded) {
+                    val sourceLabel = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA) "উৎস" else "Source"
                     Text(
-                        text = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA) "উৎস" else "Source",
+                        text = sourceLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(sourceLabel, OutfitFontFamily),
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         )
@@ -259,36 +304,41 @@ private fun WalletCardItem(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(if (cardMinHeight <= 78.dp) 3.dp else 5.dp))
 
-            Text(
-                text = account.name,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = if (isExcluded) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                    else MaterialTheme.colorScheme.onSurface
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = account.name,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = bilingualFontFamily(account.name, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = nameFontSize,
+                        color = if (isExcluded) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                        else MaterialTheme.colorScheme.onSurface
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-            Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(if (cardMinHeight <= 78.dp) 1.dp else 2.dp))
 
-            Text(
-                text = CurrencyFormatter.format(account.balance, currencySymbol),
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    color = when {
-                        isExcluded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                        account.balance >= 0 -> IncomeGreen
-                        else -> ExpenseRed
-                    }
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                val formattedBalance = CurrencyFormatter.format(account.balance, currencySymbol)
+                Text(
+                    text = formattedBalance,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = bilingualFontFamily(formattedBalance, OutfitFontFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = balanceFontSize,
+                        color = when {
+                            isExcluded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            account.balance >= 0 -> IncomeGreen
+                            else -> ExpenseRed
+                        }
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -312,44 +362,52 @@ fun WalletSelectionBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val activeAccounts = accounts.filter { !it.isHidden }
 
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val themeColor = LocalThemeColorOption.current
+    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val (sheetBaseColor, sheetBgBrush) = rememberTransactionSheetThemeSurface(isDark)
 
-    val textPrimary = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
-    val textSecondary = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
-    val cardBgUnselected = if (isDark) Color(0xFF1E293B) else Color(0xFFF8FAFC)
-    val cardBgSelected = if (isDark) Color(0xFF0F253E) else Color(0xFFEFF6FF)
-    val borderUnselected = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)
-    val buttonBg = if (isDark) Color(0xFF334155) else Color(0xFFF1F5F9)
-    val accentBlue = Color(0xFF0284C7)
+    val neutralCardBg = remember(isDark, themePrimary, isRoyalIndigo, themeColor) {
+        BentoCardDefaults.containerColor(isDark, themePrimary, isRoyalIndigo)
+    }
+    val neutralCardBorder = remember(isDark, themePrimary, isRoyalIndigo, themeColor) {
+        BentoCardDefaults.borderStroke(isDark, themePrimary, isRoyalIndigo)
+    }
+
+    val textPrimary = if (isDark) CategorySelectionSheetStyle.DARK_TEXT_PRIMARY else CategorySelectionSheetStyle.LIGHT_TEXT_PRIMARY
+    val textSecondary = if (isDark) CategorySelectionSheetStyle.DARK_TEXT_SECONDARY else CategorySelectionSheetStyle.LIGHT_TEXT_SECONDARY
+    val incomeSemantic = semanticIncomeColor(isDark)
+    val expenseSemantic = semanticExpenseColor(isDark)
+    val selectedCardBg = lerp(neutralCardBg, themePrimary, if (isDark) 0.16f else 0.08f)
+    val selectedBorderColor = themePrimary.copy(alpha = if (isDark) 0.72f else 0.62f)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = if (isDark) MaterialTheme.colorScheme.surface else Color.White,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 10.dp, bottom = 6.dp)
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1))
-            )
-        }
+        shape = RoundedCornerShape(
+            topStart = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS,
+            topEnd = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS
+        ),
+        containerColor = sheetBaseColor,
+        dragHandle = null
     ) {
         DisableSheetForceDark()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.85f)
-                .padding(horizontal = 20.dp)
+                .background(sheetBgBrush)
                 .navigationBarsPadding()
                 .testTag("wallet_selection_sheet")
         ) {
+            UnifiedTransactionSheetDragHandle(isDark = isDark)
+
             // Header Row: Title & Subtitle + High-Contrast Circular Plus (+) and Close (×) Buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
                     .padding(top = 4.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -359,14 +417,17 @@ fun WalletSelectionBottomSheet(
                         text = title,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = bilingualFontFamily(title, OutfitFontFamily),
                         color = textPrimary
                     )
+                    val subtitleText = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA)
+                        "এই লেনদেনের জন্য একটি অ্যাকাউন্ট নির্বাচন করুন"
+                    else
+                        "Choose an account for this transaction"
                     Text(
-                        text = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA)
-                            "এই লেনদেনের জন্য একটি অ্যাকাউন্ট নির্বাচন করুন"
-                        else
-                            "Choose an account for this transaction",
+                        text = subtitleText,
                         fontSize = 12.sp,
+                        fontFamily = bilingualFontFamily(subtitleText, OutfitFontFamily),
                         color = textSecondary
                     )
                 }
@@ -399,15 +460,17 @@ fun WalletSelectionBottomSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(vertical = 40.dp),
+                        .padding(horizontal = 20.dp, vertical = 40.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    val emptyText = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA)
+                        "কোন সক্রিয় ওয়ালেট নেই"
+                    else
+                        "No wallets available"
                     Text(
-                        text = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA)
-                            "কোন সক্রিয় ওয়ালেট নেই"
-                        else
-                            "No wallets available",
+                        text = emptyText,
                         fontSize = 14.sp,
+                        fontFamily = bilingualFontFamily(emptyText, OutfitFontFamily),
                         color = textSecondary
                     )
                 }
@@ -416,36 +479,50 @@ fun WalletSelectionBottomSheet(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("wallet_selection_lazy_column"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp)
                 ) {
                     items(activeAccounts, key = { it.id }) { acc ->
                         val isSelected = acc.id == selectedAccountId
                         val isExcluded = excludedAccountId != null && acc.id == excludedAccountId
-                        val rowShape = RoundedCornerShape(14.dp)
+                        val rowShape = RoundedCornerShape(CategorySelectionSheetStyle.ROW_CORNER_RADIUS)
 
                         Surface(
-                            shape = rowShape,
-                            color = when {
-                                isExcluded -> if (isDark) cardBgUnselected.copy(alpha = 0.5f) else Color(0xFFF1F5F9).copy(alpha = 0.6f)
-                                isSelected -> cardBgSelected
-                                else -> cardBgUnselected
-                            },
-                            border = BorderStroke(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = when {
-                                    isExcluded -> borderUnselected.copy(alpha = 0.5f)
-                                    isSelected -> accentBlue
-                                    else -> borderUnselected
-                                }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(rowShape)
-                                .clickable(enabled = !isExcluded) {
+                            onClick = {
+                                if (!isExcluded) {
                                     onSelectAccount(acc)
                                     onDismiss()
                                 }
+                            },
+                            enabled = !isExcluded,
+                            shape = rowShape,
+                            color = when {
+                                isExcluded -> neutralCardBg.copy(alpha = if (isDark) 0.55f else 0.65f)
+                                isSelected -> selectedCardBg
+                                else -> neutralCardBg
+                            },
+                            border = when {
+                                isExcluded -> BorderStroke(1.dp, textSecondary.copy(alpha = 0.20f))
+                                isSelected -> BorderStroke(CategorySelectionSheetStyle.SELECTED_BORDER_WIDTH, selectedBorderColor)
+                                else -> neutralCardBorder
+                            },
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (!isExcluded) {
+                                        Modifier.bentoCardDepth(
+                                            shape = rowShape,
+                                            isDarkTheme = isDark,
+                                            elevation = 2.2.dp,
+                                            accentColor = if (isSelected) themePrimary else null,
+                                            isRoyalIndigo = isRoyalIndigo
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .testTag("wallet_sheet_item_${acc.id}")
                         ) {
                             Row(
@@ -465,8 +542,9 @@ fun WalletSelectionBottomSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = acc.name,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                         fontSize = 15.sp,
+                                        fontFamily = bilingualFontFamily(acc.name, OutfitFontFamily),
                                         color = if (isExcluded) textSecondary.copy(alpha = 0.6f) else textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -484,29 +562,34 @@ fun WalletSelectionBottomSheet(
                                     Text(
                                         text = institutionText,
                                         fontSize = 12.sp,
-                                        color = if (isExcluded) Color(0xFFEF4444) else textSecondary
+                                        fontFamily = bilingualFontFamily(institutionText, OutfitFontFamily),
+                                        color = if (isExcluded) expenseSemantic else textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
                                 Column(horizontalAlignment = Alignment.End) {
+                                    val balanceStr = CurrencyFormatter.format(acc.balance, currencySymbol)
                                     Text(
-                                        text = CurrencyFormatter.format(acc.balance, currencySymbol),
+                                        text = balanceStr,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
+                                        fontFamily = bilingualFontFamily(balanceStr, OutfitFontFamily),
                                         color = when {
                                             isExcluded -> textSecondary.copy(alpha = 0.6f)
-                                            acc.balance >= 0 -> IncomeGreen
-                                            else -> ExpenseRed
+                                            acc.balance >= 0 -> incomeSemantic
+                                            else -> expenseSemantic
                                         }
                                     )
 
                                     if (isSelected) {
-                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Spacer(modifier = Modifier.height(3.dp))
                                         Box(
                                             modifier = Modifier
                                                 .size(20.dp)
                                                 .clip(CircleShape)
-                                                .background(accentBlue),
+                                                .background(themePrimary),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(

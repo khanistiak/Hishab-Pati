@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import android.content.Context
+import android.util.Base64
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.isSpendingEligible
 import com.example.data.model.AppLanguage
@@ -8,8 +9,12 @@ import com.example.ui.BalanceCardStyle
 import com.example.ui.DEFAULT_HOME_SECTIONS
 import com.example.ui.HomeCardStyle
 import com.example.ui.HomeCustomization
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Calendar
 import java.util.Locale
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 data class StartOfWeekOption(
     val calendarDay: Int,
@@ -36,6 +41,28 @@ enum class CreditPaymentRemindMeOption(
         fun fromKey(key: String?): CreditPaymentRemindMeOption {
             if (key.isNullOrBlank()) return ONE_DAY_BEFORE
             return entries.firstOrNull { it.storageKey.equals(key, ignoreCase = true) } ?: ONE_DAY_BEFORE
+        }
+    }
+}
+
+enum class AppLockAutoLockOption(
+    val storageKey: String,
+    val timeoutMillis: Long,
+    val englishLabel: String,
+    val banglaLabel: String
+) {
+    INSTANT("instant", 0L, "Instant", "তাৎক্ষণিক"),
+    ONE_MINUTE("1_min", 60_000L, "1 min", "১ মিনিট"),
+    FIVE_MINUTES("5_min", 5 * 60_000L, "5 min", "৫ মিনিট"),
+    FIFTEEN_MINUTES("15_min", 15 * 60_000L, "15 min", "১৫ মিনিট"),
+    NEVER("never", -1L, "Never", "কখনো নয়");
+
+    fun displayLabel(isBangla: Boolean): String = if (isBangla) banglaLabel else englishLabel
+
+    companion object {
+        fun fromKey(key: String?): AppLockAutoLockOption {
+            if (key.isNullOrBlank()) return INSTANT
+            return entries.firstOrNull { it.storageKey.equals(key, ignoreCase = true) } ?: INSTANT
         }
     }
 }
@@ -72,11 +99,19 @@ data class ExtendedSettingsState(
 
     // Date & Time
     val startOfWeek: Int = Calendar.SATURDAY,
+    val useCustomBillingCycle: Boolean = false,
+    val billingCycleStartDay: Int = 1,
 
     // Security & System
     val useScreenLock: Boolean = false,
+    val appLockAutoLockOption: String = AppLockAutoLockOption.INSTANT.storageKey,
+    val hasAppLockPin: Boolean = false,
+    val hasSecurityQuestions: Boolean = false,
     val hapticFeedbackEnabled: Boolean = true
 ) {
+    val effectiveBillingCycleStartDay: Int
+        get() = if (useCustomBillingCycle) billingCycleStartDay.coerceIn(1, 31) else 1
+
     fun withMasterNotificationsToggled(enabled: Boolean): ExtendedSettingsState {
         return if (!enabled) {
             val snapDaily = if (this.notificationsEnabled) this.dailyLoggingReminderEnabled else this.savedDailyLoggingReminderEnabled
@@ -235,6 +270,30 @@ object UserSettingsPreferences {
         return (firstDayOfMonthDayOfWeek - validStart + 7) % 7
     }
 
+    fun billingCycleSummaryLabel(
+        useCustom: Boolean,
+        startDay: Int,
+        language: AppLanguage
+    ): String {
+        val isBangla = language == AppLanguage.BANGLA
+        val clampedDay = startDay.coerceIn(1, 31)
+        if (!useCustom) {
+            return if (isBangla) "ক্যালেন্ডার মাস" else "Calendar Month"
+        }
+        return if (isBangla) {
+            val bnDigits = clampedDay.toString().map { ch ->
+                when (ch) {
+                    '0' -> '০'; '1' -> '১'; '2' -> '২'; '3' -> '৩'; '4' -> '৪'
+                    '5' -> '৫'; '6' -> '৬'; '7' -> '৭'; '8' -> '৮'; '9' -> '৯'
+                    else -> ch
+                }
+            }.joinToString("")
+            "কাস্টম ($bnDigits তারিখ)"
+        } else {
+            "Custom (Day $clampedDay)"
+        }
+    }
+
     /**
      * Resolves the active default wallet from [accounts] using [savedDefaultWalletId].
      * Falls back safely to the first non-hidden wallet if the saved default is empty, hidden, or deleted.
@@ -334,7 +393,14 @@ object UserSettingsPreferences {
                 autoOpenAmountKeypad = prefs.getBoolean("autoOpenAmountKeypad", false),
                 defaultWalletId = prefs.getString("defaultWalletId", "") ?: "",
                 startOfWeek = validStartOfWeek,
+                useCustomBillingCycle = prefs.getBoolean("useCustomBillingCycle", false),
+                billingCycleStartDay = prefs.getInt("billingCycleStartDay", 1).coerceIn(1, 31),
                 useScreenLock = prefs.getBoolean("useScreenLock", false),
+                appLockAutoLockOption = AppLockAutoLockOption.fromKey(
+                    prefs.getString("appLockAutoLockOption", AppLockAutoLockOption.INSTANT.storageKey)
+                ).storageKey,
+                hasAppLockPin = hasAppLockPin(context),
+                hasSecurityQuestions = hasSecurityQuestions(context),
                 hapticFeedbackEnabled = prefs.getBoolean("hapticFeedbackEnabled", true)
             )
         } catch (_: Exception) {
@@ -372,13 +438,36 @@ object UserSettingsPreferences {
                 .putBoolean("autoOpenAmountKeypad", state.autoOpenAmountKeypad)
                 .putString("defaultWalletId", state.defaultWalletId)
                 .putInt("startOfWeek", state.startOfWeek)
+                .putBoolean("useCustomBillingCycle", state.useCustomBillingCycle)
+                .putInt("billingCycleStartDay", state.billingCycleStartDay.coerceIn(1, 31))
                 .putBoolean("useScreenLock", state.useScreenLock)
+                .putString("appLockAutoLockOption", AppLockAutoLockOption.fromKey(state.appLockAutoLockOption).storageKey)
                 .putBoolean("hapticFeedbackEnabled", state.hapticFeedbackEnabled)
                 .apply()
         } catch (_: Exception) {
             // Safely ignore storage errors so notification toggles never crash
         }
     }
+
+    fun hasAppLockPin(context: Context): Boolean = AppLockCryptoStore.hasAppLockPin(context)
+
+    fun saveAppLockPin(context: Context, pin: String): Boolean = AppLockCryptoStore.saveAppLockPin(context, pin)
+
+    fun verifyAppLockPin(context: Context, pin: String): Boolean = AppLockCryptoStore.verifyAppLockPin(context, pin)
+
+    fun clearAppLockPin(context: Context) = AppLockCryptoStore.clearAppLockPin(context)
+
+    fun hasSecurityQuestions(context: Context): Boolean = AppLockCryptoStore.hasSecurityQuestions(context)
+
+    fun getSecurityQuestionIds(context: Context): List<String> = AppLockCryptoStore.getSecurityQuestionIds(context)
+
+    fun saveSecurityQuestions(context: Context, questionAnswerPairs: List<Pair<String, String>>): Boolean =
+        AppLockCryptoStore.saveSecurityQuestions(context, questionAnswerPairs)
+
+    fun verifySecurityAnswers(context: Context, answersByQuestionId: Map<String, String>): Boolean =
+        AppLockCryptoStore.verifySecurityAnswers(context, answersByQuestionId)
+
+    fun clearSecurityQuestions(context: Context) = AppLockCryptoStore.clearSecurityQuestions(context)
 
     private const val KEY_LAST_UPDATE_CHECK_MS = "lastUpdateCheckTimestamp"
     private const val KEY_SKIPPED_UPDATE_VERSION = "skippedUpdateVersion"
@@ -763,7 +852,10 @@ object UserSettingsPreferences {
             put("autoOpenAmountKeypad", state.autoOpenAmountKeypad)
             put("defaultWalletId", state.defaultWalletId)
             put("startOfWeek", state.startOfWeek)
+            put("useCustomBillingCycle", state.useCustomBillingCycle)
+            put("billingCycleStartDay", state.billingCycleStartDay.coerceIn(1, 31))
             put("useScreenLock", state.useScreenLock)
+            put("appLockAutoLockOption", AppLockAutoLockOption.fromKey(state.appLockAutoLockOption).storageKey)
             put("hapticFeedbackEnabled", state.hapticFeedbackEnabled)
         }
     }
@@ -830,7 +922,18 @@ object UserSettingsPreferences {
                     fallback.defaultWalletId
                 },
                 startOfWeek = validStartOfWeek,
+                useCustomBillingCycle = obj.optBoolean("useCustomBillingCycle", fallback.useCustomBillingCycle),
+                billingCycleStartDay = obj.optInt("billingCycleStartDay", fallback.billingCycleStartDay).coerceIn(1, 31),
                 useScreenLock = obj.optBoolean("useScreenLock", fallback.useScreenLock),
+                appLockAutoLockOption = AppLockAutoLockOption.fromKey(
+                    if (obj.has("appLockAutoLockOption") && !obj.isNull("appLockAutoLockOption")) {
+                        obj.optString("appLockAutoLockOption", fallback.appLockAutoLockOption)
+                    } else {
+                        fallback.appLockAutoLockOption
+                    }
+                ).storageKey,
+                hasAppLockPin = fallback.hasAppLockPin,
+                hasSecurityQuestions = fallback.hasSecurityQuestions,
                 hapticFeedbackEnabled = obj.optBoolean("hapticFeedbackEnabled", fallback.hapticFeedbackEnabled)
             )
         }.getOrDefault(fallback)
@@ -982,7 +1085,9 @@ object UserSettingsPreferences {
                             subcategory = obj.optString("subcategory", ""),
                             accountId = obj.optString("accountId", ""),
                             dayOfMonth = obj.optInt("dayOfMonth", 1).coerceIn(1, 31),
-                            notes = obj.optString("notes", "")
+                            notes = obj.optString("notes", ""),
+                            linkedDpsAccountId = obj.optString("linkedDpsAccountId", ""),
+                            linkedDpsInstrumentId = obj.optString("linkedDpsInstrumentId", "")
                         )
                     )
                 }
@@ -1010,6 +1115,8 @@ object UserSettingsPreferences {
                 put("accountId", rule.accountId)
                 put("dayOfMonth", rule.dayOfMonth)
                 put("notes", rule.notes)
+                put("linkedDpsAccountId", rule.linkedDpsAccountId)
+                put("linkedDpsInstrumentId", rule.linkedDpsInstrumentId)
             }
             array.put(obj)
         }
@@ -1038,6 +1145,7 @@ object UserSettingsPreferences {
                         com.example.data.model.SavingsProviderType.valueOf(obj.optString("providerType", "BANK"))
                     }.getOrDefault(com.example.data.model.SavingsProviderType.BANK)
                     val rawMaturityMillis = obj.optLong("maturityDateMillis", 0L)
+                    val rawNextDueMillis = obj.optLong("nextDueDateMillis", 0L)
                     result.add(
                         com.example.data.model.SavingsInstrument(
                             id = id,
@@ -1050,6 +1158,8 @@ object UserSettingsPreferences {
                             depositedAmount = obj.optDouble("depositedAmount", 0.0).coerceAtLeast(0.0),
                             totalAmount = obj.optDouble("totalAmount", 0.0).coerceAtLeast(0.0),
                             tenureMonths = obj.optInt("tenureMonths", 0).coerceAtLeast(0),
+                            paidInstallments = obj.optInt("paidInstallments", 0).coerceAtLeast(0),
+                            nextDueDateMillis = rawNextDueMillis.takeIf { it > 0L },
                             interestRate = obj.optDouble("interestRate", 0.0).coerceAtLeast(0.0),
                             maturityDateMillis = rawMaturityMillis.takeIf { it > 0L },
                             maturityDateStr = obj.optString("maturityDateStr", ""),
@@ -1085,6 +1195,8 @@ object UserSettingsPreferences {
                 put("depositedAmount", item.depositedAmount)
                 put("totalAmount", item.totalAmount)
                 put("tenureMonths", item.tenureMonths)
+                put("paidInstallments", item.paidInstallments)
+                put("nextDueDateMillis", item.nextDueDateMillis ?: 0L)
                 put("interestRate", item.interestRate)
                 put("maturityDateMillis", item.maturityDateMillis ?: 0L)
                 put("maturityDateStr", item.maturityDateStr)
@@ -1172,6 +1284,60 @@ fun UserSettingsPreferences.saveCategorySortType(context: Context, tabIndex: Int
     val prefs = context.getSharedPreferences("hishab_pati_extended_settings", Context.MODE_PRIVATE)
     prefs.edit().putString("category_sort_type_tab_$tabIndex", sortType.name).apply()
 }
+
+fun UserSettingsPreferences.loadRulePlannerBucketOverrides(context: Context): Map<String, String> {
+    val prefs = context.getSharedPreferences("hishab_pati_extended_settings", Context.MODE_PRIVATE)
+    val raw = prefs.getString("rule_planner_bucket_overrides", null) ?: return emptyMap()
+    return try {
+        val obj = org.json.JSONObject(raw)
+        val map = LinkedHashMap<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optString(k, "").trim()
+            if (k.isNotBlank() && v.isNotBlank()) {
+                map[k] = v
+            }
+        }
+        map
+    } catch (_: Exception) {
+        emptyMap()
+    }
+}
+
+fun UserSettingsPreferences.saveRulePlannerBucketOverrides(context: Context, overrides: Map<String, String>) {
+    val prefs = context.getSharedPreferences("hishab_pati_extended_settings", Context.MODE_PRIVATE)
+    val obj = org.json.JSONObject()
+    overrides.forEach { (k, v) ->
+        if (k.isNotBlank() && v.isNotBlank()) {
+            obj.put(k, v)
+        }
+    }
+    prefs.edit().putString("rule_planner_bucket_overrides", obj.toString()).apply()
+}
+
+fun UserSettingsPreferences.loadRulePlannerRatio(context: Context): Triple<Int, Int, Int> {
+    val prefs = context.getSharedPreferences("hishab_pati_extended_settings", Context.MODE_PRIVATE)
+    val needs = prefs.getInt("rule_planner_needs_pct", 50)
+    val wants = prefs.getInt("rule_planner_wants_pct", 30)
+    val savings = prefs.getInt("rule_planner_savings_pct", 20)
+    return if (needs >= 0 && wants >= 0 && savings >= 0 && needs + wants + savings == 100) {
+        Triple(needs, wants, savings)
+    } else {
+        Triple(50, 30, 20)
+    }
+}
+
+fun UserSettingsPreferences.saveRulePlannerRatio(context: Context, needs: Int, wants: Int, savings: Int) {
+    if (needs < 0 || wants < 0 || savings < 0 || needs + wants + savings != 100) return
+    val prefs = context.getSharedPreferences("hishab_pati_extended_settings", Context.MODE_PRIVATE)
+    prefs.edit()
+        .putInt("rule_planner_needs_pct", needs)
+        .putInt("rule_planner_wants_pct", wants)
+        .putInt("rule_planner_savings_pct", savings)
+        .apply()
+}
+
 
 
 

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,8 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Contactless
 import androidx.compose.material.icons.filled.CreditCard
@@ -79,8 +82,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.SavingsAccountKind
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.isSavingsAccount
 import com.example.data.local.entity.isSpendingEligible
+import com.example.data.local.entity.savingsInstallmentAmount
+import com.example.data.local.entity.savingsKind
+import com.example.data.local.entity.savingsNextDueDateMillis
+import com.example.data.local.entity.savingsPaidInstallments
+import com.example.data.local.entity.savingsTotalInstallments
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
@@ -95,13 +105,21 @@ import com.example.ui.components.rememberReducedMotionEnabled
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.navigation.LocalNavAnimatedVisibilityScope
 import com.example.ui.navigation.walletCardSharedBounds
+import com.example.ui.screens.plan.AddRecurringCommitmentSheet
+import com.example.ui.screens.plan.DpsInstallmentPayBottomSheet
+import com.example.ui.screens.plan.RecurringCommitmentRule
+import com.example.ui.screens.plan.formatDpsDueDateDisplay
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.TransferBlue
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
+import java.util.Calendar
 import java.util.Locale
 
 enum class AccountTxFilter(val label: String) {
@@ -135,10 +153,12 @@ fun AccountDetailScreen(
     onEditAccount: (AccountEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler { onBack() }
-
     val accounts by viewModel.accounts.collectAsState()
     val transactions by viewModel.transactions.collectAsState()
+    val categories by viewModel.categories.collectAsState()
+    val subcategories by viewModel.subcategories.collectAsState()
+    val recurringRules by viewModel.recurringRules.collectAsState()
+    val savingsInstruments by viewModel.savingsInstruments.collectAsState()
     val selectedAccountId by viewModel.selectedAccountId.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
@@ -147,12 +167,21 @@ fun AccountDetailScreen(
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
+    val isBn = language == AppLanguage.BANGLA
+    val incomeColor = semanticIncomeColor(isDark)
     val account = accounts.firstOrNull { it.id == selectedAccountId } ?: accounts.firstOrNull()
 
     var selectedFilter by remember { mutableStateOf(AccountTxFilter.ALL) }
     var selectedCycleIndex by remember { mutableStateOf(0) }
     var showPayBillDialog by remember { mutableStateOf(false) }
     var showBillingCycleDialog by remember { mutableStateOf(false) }
+    var showDpsRecurringSheet by remember { mutableStateOf(false) }
+    var editingDpsRecurringRule by remember { mutableStateOf<RecurringCommitmentRule?>(null) }
+    var showDpsPaySheet by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = !showPayBillDialog && !showBillingCycleDialog && !showDpsRecurringSheet && !showDpsPaySheet) {
+        onBack()
+    }
 
     if (account == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -162,6 +191,19 @@ fun AccountDetailScreen(
     }
 
     val isCreditCard = account.type == AccountType.CREDIT_CARD
+    val isDpsAccount = account.savingsKind() == SavingsAccountKind.DPS
+    val linkedDpsRule = remember(recurringRules, account.id, isDpsAccount) {
+        if (!isDpsAccount) null
+        else recurringRules.firstOrNull { it.linkedDpsAccountId == account.id }
+    }
+    val spendingWallets = remember(accounts) {
+        accounts.filter { !it.isHidden && !it.isSavingsAccount() }
+    }
+    val savingsCategoryName = remember(categories) {
+        categories.firstOrNull { !it.isIncome && !it.isTransfer && it.name.contains("Saving", ignoreCase = true) }?.name
+            ?: categories.firstOrNull { !it.isIncome && !it.isTransfer }?.name
+            ?: "Savings"
+    }
 
     // Filter transactions strictly for this account
     val accountTxs = remember(transactions, account.id) {
@@ -328,6 +370,228 @@ fun AccountDetailScreen(
                         onStatementClick = { showBillingCycleDialog = true }
                     )
                     Spacer(modifier = Modifier.height(6.dp))
+                }
+            }
+
+            // 2a. Pay DPS Installment Card (shown for DPS savings accounts)
+            if (isDpsAccount) {
+                item(key = "account_dps_pay_strip") {
+                    val paidInst = account.savingsPaidInstallments()
+                    val totalInst = account.savingsTotalInstallments()
+                    val isDpsComplete = totalInst > 0 && paidInst >= totalInst
+                    val nextDueText = formatDpsDueDateDisplay(
+                        nextDueDateMillis = account.savingsNextDueDateMillis(),
+                        fallbackRuleDayOfMonth = linkedDpsRule?.dayOfMonth,
+                        language = language
+                    )
+                    val progressLine = buildString {
+                        if (totalInst > 0) {
+                            val p = CurrencyFormatter.formatNumber(paidInst, language)
+                            val t = CurrencyFormatter.formatNumber(totalInst, language)
+                            append(if (isBn) "কিস্তি $p/$t" else "Paid $p/$t")
+                        } else {
+                            val p = CurrencyFormatter.formatNumber(paidInst, language)
+                            append(if (isBn) "পরিশোধিত কিস্তি: $p" else "Paid installments: $p")
+                        }
+                        if (nextDueText != null && !isDpsComplete) {
+                            append(" • ")
+                            append(if (isBn) "পরবর্তী: $nextDueText" else "Next due: $nextDueText")
+                        }
+                    }
+                    val payTitle = AppStrings.t("pay_installment_label", language)
+                    val payCtaText = when {
+                        isDpsComplete -> if (isBn) "সম্পন্ন" else "Completed"
+                        else -> if (isBn) "পরিশোধ" else "Pay"
+                    }
+                    Surface(
+                        onClick = { if (!isDpsComplete) showDpsPaySheet = true },
+                        shape = RoundedCornerShape(18.dp),
+                        color = BentoCardDefaults.containerColor(isDark),
+                        border = BorderStroke(1.dp, BentoCardDefaults.borderColor(isDark)),
+                        modifier = detailEnterModifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .testTag("account_dps_pay_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Payments,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = payTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = bilingualFontFamily(payTitle, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = progressLine,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(progressLine, OutfitFontFamily),
+                                        color = if (isDpsComplete) incomeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                onClick = { if (!isDpsComplete) showDpsPaySheet = true },
+                                enabled = !isDpsComplete,
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isDpsComplete) {
+                                    incomeColor.copy(alpha = if (isDark) 0.20f else 0.12f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 36.dp)
+                                    .testTag("account_dps_pay_btn")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = payCtaText,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = bilingualFontFamily(payCtaText, OutfitFontFamily),
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isDpsComplete) incomeColor else Color.White
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2b. Recurring DPS Installment Card (shown for DPS savings accounts)
+            if (isDpsAccount) {
+                item(key = "account_dps_recurring_strip") {
+                    val recurringTitle = if (linkedDpsRule != null) {
+                        AppStrings.t("manage_dps_recurring", language)
+                    } else {
+                        AppStrings.t("add_dps_recurring", language)
+                    }
+                    val recurringSub = if (linkedDpsRule != null) {
+                        val dayStr = CurrencyFormatter.formatNumber(linkedDpsRule.dayOfMonth, language)
+                        val amtStr = CurrencyFormatter.format(linkedDpsRule.amount, currencySymbol, language = language)
+                        if (isBn) "প্রতি মাসের $dayStr তারিখ • $amtStr" else "Monthly on day $dayStr • $amtStr"
+                    } else {
+                        if (isBn) "মাসিক ডিপিএস কিস্তির রিমাইন্ডার ও ১-ট্যাপ লগ সেট করুন"
+                        else "Schedule monthly DPS installment for 1-tap logging"
+                    }
+                    Surface(
+                        onClick = {
+                            editingDpsRecurringRule = linkedDpsRule ?: RecurringCommitmentRule(
+                                id = "",
+                                title = account.name,
+                                amount = account.savingsInstallmentAmount(),
+                                type = TransactionType.EXPENSE,
+                                category = savingsCategoryName,
+                                subcategory = "DPS",
+                                accountId = spendingWallets.firstOrNull()?.id ?: "",
+                                dayOfMonth = Calendar.getInstance().get(Calendar.DAY_OF_MONTH),
+                                notes = "",
+                                linkedDpsAccountId = account.id
+                            )
+                            showDpsRecurringSheet = true
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (linkedDpsRule != null) {
+                            incomeColor.copy(alpha = if (isDark) 0.16f else 0.09f)
+                        } else {
+                            BentoCardDefaults.containerColor(isDark)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (linkedDpsRule != null) {
+                                incomeColor.copy(alpha = if (isDark) 0.35f else 0.25f)
+                            } else {
+                                BentoCardDefaults.borderColor(isDark)
+                            }
+                        ),
+                        modifier = detailEnterModifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .testTag("account_dps_recurring_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = incomeColor.copy(alpha = if (isDark) 0.22f else 0.14f),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Autorenew,
+                                        contentDescription = null,
+                                        tint = incomeColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = recurringTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = bilingualFontFamily(recurringTitle, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = recurringSub,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(recurringSub, OutfitFontFamily),
+                                        color = if (linkedDpsRule != null) incomeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = if (linkedDpsRule != null) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1343,6 +1607,27 @@ fun AccountDetailScreen(
         }
     }
 
+    if (showDpsRecurringSheet) {
+        AddRecurringCommitmentSheet(
+            accounts = accounts,
+            categories = categories,
+            subcategories = subcategories,
+            savingsInstruments = savingsInstruments,
+            currencySymbol = currencySymbol,
+            language = language,
+            editingRule = editingDpsRecurringRule,
+            onDismiss = {
+                showDpsRecurringSheet = false
+                editingDpsRecurringRule = null
+            },
+            onSave = { rule ->
+                viewModel.saveRecurringRule(rule)
+                showDpsRecurringSheet = false
+                editingDpsRecurringRule = null
+            }
+        )
+    }
+
     // Pay Credit Card Bill Dialog
     if (showPayBillDialog) {
         val nonCcAccounts = remember(accounts) {
@@ -1697,6 +1982,41 @@ fun AccountDetailScreen(
                 }
             },
             dismissButton = {}
+        )
+    }
+
+    if (showDpsPaySheet && isDpsAccount) {
+        val walletChoices = remember(spendingWallets, accounts, account.id) {
+            spendingWallets.ifEmpty { accounts.filter { !it.isHidden && it.id != account.id } }
+        }
+        val preferredWalletId = remember(linkedDpsRule, walletChoices) {
+            linkedDpsRule?.accountId?.takeIf { id -> walletChoices.any { it.id == id } }
+                ?: walletChoices.firstOrNull()?.id
+        }
+        DpsInstallmentPayBottomSheet(
+            dpsTitle = account.name,
+            defaultInstallmentAmount = account.savingsInstallmentAmount(),
+            paidInstallments = account.savingsPaidInstallments(),
+            totalInstallments = account.savingsTotalInstallments(),
+            nextDueDateMillis = account.savingsNextDueDateMillis(),
+            fallbackRuleDayOfMonth = linkedDpsRule?.dayOfMonth,
+            accounts = walletChoices,
+            defaultAccountId = preferredWalletId,
+            currencySymbol = currencySymbol,
+            language = language,
+            isDark = isDark,
+            accent = MaterialTheme.colorScheme.primary,
+            isDps = true,
+            onDismiss = { showDpsPaySheet = false },
+            onConfirm = { amount, note, selectedAccount ->
+                viewModel.payDpsAccountInstallment(
+                    dpsAccountId = account.id,
+                    sourceAccountId = selectedAccount?.id,
+                    amount = amount,
+                    note = note
+                )
+                showDpsPaySheet = false
+            }
         )
     }
 }

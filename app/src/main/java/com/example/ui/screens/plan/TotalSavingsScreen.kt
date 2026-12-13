@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,9 +29,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Smartphone
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,7 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
@@ -62,13 +67,17 @@ import com.example.data.local.entity.savingsInstallmentAmount
 import com.example.data.local.entity.savingsKind
 import com.example.data.local.entity.savingsMaturityDate
 import com.example.data.local.entity.savingsMaturityValue
+import com.example.data.local.entity.savingsNextDueDateMillis
+import com.example.data.local.entity.savingsPaidInstallments
 import com.example.data.local.entity.savingsProfitRate
 import com.example.data.local.entity.savingsTenureMonths
+import com.example.data.local.entity.savingsTotalInstallments
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.SavingsInstrument
 import com.example.data.model.SavingsInstrumentType
 import com.example.data.model.SavingsProviderType
+import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import com.example.ui.components.BentoCardDefaults
@@ -78,22 +87,22 @@ import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.navigation.rememberScreenLazyListState
 import com.example.ui.theme.CardBackgroundDark
-import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalPrimaryCtaGradient
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
+import java.util.Calendar
 import java.util.Locale
 
 private enum class TotalSavingsFilter(val labelEn: String, val labelBn: String) {
     ALL("All", "সব"),
-    SANCHOYPOTRO("Sanchoypotro", "সঞ্চয়পত্র"),
-    FDR("FDR", "এফডিআর"),
     DPS("DPS", "ডিপিএস"),
-    BANK("Bank", "ব্যাংক"),
-    MFS("MFS", "এমএফএস")
+    FDR("FDR", "এফডিআর"),
+    SANCHOYPOTRO("Sanchoypotro", "সঞ্চয়পত্র")
 }
 
 private data class UnifiedSavingsEntry(
@@ -109,6 +118,9 @@ private data class UnifiedSavingsEntry(
     val maturityDateRaw: String,
     val profitRate: Double,
     val tenureMonths: Int,
+    val paidInstallments: Int = 0,
+    val totalInstallments: Int = 0,
+    val nextDueDateMillis: Long? = null,
     val includeInTotal: Boolean,
     val colorHex: String,
     val backingAccount: AccountEntity? = null,
@@ -124,8 +136,13 @@ private data class UnifiedSavingsEntry(
 
     fun progressFraction(): Float {
         val target = effectiveTargetAmount()
-        if (target <= 0.0) return 0f
-        return (currentBalance / target).toFloat().coerceIn(0f, 1f)
+        if (target > 0.0) {
+            return (currentBalance / target).toFloat().coerceIn(0f, 1f)
+        }
+        if (totalInstallments > 0) {
+            return (paidInstallments.toFloat() / totalInstallments.toFloat()).coerceIn(0f, 1f)
+        }
+        return 0f
     }
 
     fun kindDisplayLabel(language: AppLanguage): String {
@@ -146,14 +163,20 @@ fun TotalSavingsScreen(
     modifier: Modifier = Modifier
 ) {
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
+    var editingDpsRecurringRule by remember { mutableStateOf<RecurringCommitmentRule?>(null) }
+    var showDpsRecurringSheet by remember { mutableStateOf(false) }
+    var payingDpsEntry by remember { mutableStateOf<UnifiedSavingsEntry?>(null) }
+
     BackHandler(
-        enabled = currentSubScreen == SubScreen.TOTAL_SAVINGS,
+        enabled = currentSubScreen == SubScreen.TOTAL_SAVINGS && !showDpsRecurringSheet && payingDpsEntry == null,
         onBack = onBack
     )
 
     val accounts by viewModel.accounts.collectAsState()
     val instruments by viewModel.savingsInstruments.collectAsState()
-    val goals by viewModel.savingsGoals.collectAsState()
+    val categories by viewModel.categories.collectAsState()
+    val subcategories by viewModel.subcategories.collectAsState()
+    val recurringRules by viewModel.recurringRules.collectAsState()
     val settings by viewModel.settings.collectAsState()
 
     val language = settings?.language ?: AppLanguage.ENGLISH
@@ -165,6 +188,13 @@ fun TotalSavingsScreen(
     val primaryGradient = LocalPrimaryCtaGradient.current
 
     var selectedFilter by remember { mutableStateOf(TotalSavingsFilter.ALL) }
+    var hideAmounts by remember { mutableStateOf(false) }
+
+    val maskedText = "••••••"
+    fun displayMoney(amount: Double): String {
+        return if (hideAmounts) maskedText
+        else CurrencyFormatter.format(amount, currencySymbol, language = language)
+    }
 
     val unifiedEntries = remember(accounts, instruments) {
         val fromAccounts = accounts
@@ -183,6 +213,9 @@ fun TotalSavingsScreen(
                     maturityDateRaw = acc.savingsMaturityDate(),
                     profitRate = acc.savingsProfitRate(),
                     tenureMonths = acc.savingsTenureMonths(),
+                    paidInstallments = acc.savingsPaidInstallments(),
+                    totalInstallments = acc.savingsTotalInstallments(),
+                    nextDueDateMillis = acc.savingsNextDueDateMillis(),
                     includeInTotal = acc.includeInTotal,
                     colorHex = acc.colorHex,
                     backingAccount = acc
@@ -209,6 +242,9 @@ fun TotalSavingsScreen(
                 },
                 profitRate = inst.interestRate.coerceAtLeast(0.0),
                 tenureMonths = inst.tenureMonths,
+                paidInstallments = inst.effectivePaidInstallments(),
+                totalInstallments = inst.effectiveTotalInstallments(),
+                nextDueDateMillis = inst.nextDueDateMillis,
                 includeInTotal = inst.includeInTotal,
                 colorHex = inst.resolvedColorHex(),
                 backingInstrument = inst
@@ -220,11 +256,9 @@ fun TotalSavingsScreen(
     val filteredEntries = remember(unifiedEntries, selectedFilter) {
         when (selectedFilter) {
             TotalSavingsFilter.ALL -> unifiedEntries
-            TotalSavingsFilter.SANCHOYPOTRO -> unifiedEntries.filter { it.kind == SavingsAccountKind.SANCHOYPOTRO }
-            TotalSavingsFilter.FDR -> unifiedEntries.filter { it.kind == SavingsAccountKind.FDR }
             TotalSavingsFilter.DPS -> unifiedEntries.filter { it.kind == SavingsAccountKind.DPS }
-            TotalSavingsFilter.BANK -> unifiedEntries.filter { !it.isMfs }
-            TotalSavingsFilter.MFS -> unifiedEntries.filter { it.isMfs }
+            TotalSavingsFilter.FDR -> unifiedEntries.filter { it.kind == SavingsAccountKind.FDR }
+            TotalSavingsFilter.SANCHOYPOTRO -> unifiedEntries.filter { it.kind == SavingsAccountKind.SANCHOYPOTRO }
         }
     }
 
@@ -233,29 +267,37 @@ fun TotalSavingsScreen(
     val dpsItems = remember(unifiedEntries) { unifiedEntries.filter { it.kind == SavingsAccountKind.DPS } }
 
     val sanchoypotroTotal = remember(sanchoypotroItems) { sanchoypotroItems.sumOf { it.currentBalance } }
-    val sanchoypotroMaturityTotal = remember(sanchoypotroItems) {
-        sanchoypotroItems.sumOf { it.effectiveTargetAmount().takeIf { v -> v > 0.0 } ?: it.currentBalance }
-    }
-
     val fdrPrincipalTotal = remember(fdrItems) { fdrItems.sumOf { it.currentBalance } }
-    val fdrMaturityTotal = remember(fdrItems) {
-        fdrItems.sumOf { it.effectiveTargetAmount().takeIf { v -> v > 0.0 } ?: it.currentBalance }
-    }
-
     val dpsDeposited = remember(dpsItems) { dpsItems.sumOf { it.currentBalance } }
-    val dpsProjectedTotal = remember(dpsItems) {
-        dpsItems.sumOf { it.effectiveTargetAmount().takeIf { v -> v > 0.0 } ?: it.currentBalance }
-    }
-    val dpsRemainingTotal = remember(dpsItems) {
-        dpsItems.sumOf { item ->
-            val target = item.effectiveTargetAmount()
-            if (target > 0.0) (target - item.currentBalance).coerceAtLeast(0.0) else 0.0
-        }
-    }
-    val dpsMonthlyTotal = remember(dpsItems) { dpsItems.sumOf { it.installmentAmount } }
 
-    val goalsSavedTotal = remember(goals) { goals.sumOf { it.savedAmount.coerceAtLeast(0.0) } }
-    val overallSavingsTotal = sanchoypotroTotal + fdrPrincipalTotal + dpsDeposited + goalsSavedTotal
+    // Savings Details reflects strictly DPS, FDR & Sanchoypotro instruments (separate from Savings Goals)
+    val overallSavingsTotal = sanchoypotroTotal + fdrPrincipalTotal + dpsDeposited
+
+    val spendingAccounts = remember(accounts) {
+        accounts.filter { !it.isHidden && !it.isSavingsAccount() }
+    }
+    val savingsCategoryName = remember(categories) {
+        categories.firstOrNull { !it.isIncome && !it.isTransfer && it.name.contains("Saving", ignoreCase = true) }?.name
+            ?: categories.firstOrNull { !it.isIncome && !it.isTransfer }?.name
+            ?: "Savings"
+    }
+
+    fun openRecurringSheetForDps(entry: UnifiedSavingsEntry, existingRule: RecurringCommitmentRule?) {
+        editingDpsRecurringRule = existingRule ?: RecurringCommitmentRule(
+            id = "",
+            title = entry.title,
+            amount = entry.installmentAmount,
+            type = TransactionType.EXPENSE,
+            category = savingsCategoryName,
+            subcategory = "DPS",
+            accountId = spendingAccounts.firstOrNull()?.id ?: "",
+            dayOfMonth = Calendar.getInstance().get(Calendar.DAY_OF_MONTH),
+            notes = "",
+            linkedDpsAccountId = entry.backingAccount?.id ?: "",
+            linkedDpsInstrumentId = entry.backingInstrument?.id ?: ""
+        )
+        showDpsRecurringSheet = true
+    }
 
     val listState = viewModel.rememberScreenLazyListState(
         screenOverride = SubScreen.TOTAL_SAVINGS
@@ -268,41 +310,7 @@ fun TotalSavingsScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { viewModel.openAddAccount() },
-                containerColor = Color.Transparent,
-                contentColor = Color.White,
-                shape = CircleShape,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(bottom = 8.dp)
-                    .testTag("total_savings_add_fab")
-            ) {
-                Box(
-                    modifier = Modifier
-                        .background(primaryGradient)
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = AppStrings.t("add_account", language),
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = AppStrings.t("add_account", language),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-        }
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { _ ->
         Box(modifier = modifier.fillMaxSize()) {
             LazyColumn(
@@ -318,10 +326,10 @@ fun TotalSavingsScreen(
                     .testTag("total_savings_lazy_column"),
                 contentPadding = PaddingValues(
                     top = scrollLayout.contentPadding.calculateTopPadding() + 4.dp,
-                    bottom = maxOf(scrollLayout.contentPadding.calculateBottomPadding(), 96.dp)
+                    bottom = maxOf(scrollLayout.contentPadding.calculateBottomPadding(), 124.dp)
                 )
             ) {
-                // 1. Overall Savings Details Hero Card
+                // 1. Clean Lightweight Savings Summary Card (DPS, FDR, Sanchoypotro only)
                 item(key = "total_savings_hero") {
                     TranslucentCard(
                         modifier = Modifier
@@ -330,31 +338,35 @@ fun TotalSavingsScreen(
                         cornerRadius = BentoCardDefaults.CornerRadius,
                         isDarkTheme = isDark
                     ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
+                        Column(modifier = Modifier.padding(18.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val heroLabel = AppStrings.t("total_savings_title", language)
                                 Text(
-                                    text = AppStrings.t("total_savings_title", language).uppercase(),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-                                        letterSpacing = 0.8.sp
+                                    text = heroLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = bilingualFontFamily(heroLabel, OutfitFontFamily),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                     )
                                 )
+                                val countLabel = if (isBn) {
+                                    "${CurrencyFormatter.formatNumber(unifiedEntries.size, language)}টি অ্যাকাউন্ট"
+                                } else {
+                                    val count = unifiedEntries.size
+                                    "$count ${if (count == 1) "account" else "accounts"}"
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = incomeColor.copy(alpha = 0.14f)
                                 ) {
                                     Text(
-                                        text = if (isBn) {
-                                            "${CurrencyFormatter.formatNumber(unifiedEntries.size + goals.size, language)}টি খাত"
-                                        } else {
-                                            "${unifiedEntries.size + goals.size} items"
-                                        },
+                                        text = countLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(countLabel, OutfitFontFamily),
                                             fontWeight = FontWeight.Bold,
                                             color = incomeColor
                                         ),
@@ -363,258 +375,94 @@ fun TotalSavingsScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
+                            val heroAmountText = displayMoney(overallSavingsTotal)
                             Text(
-                                text = CurrencyFormatter.format(overallSavingsTotal, currencySymbol, language = language),
+                                text = heroAmountText,
                                 style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontFamily = bilingualFontFamily(heroAmountText, OutfitFontFamily),
                                     fontWeight = FontWeight.ExtraBold,
                                     color = incomeColor,
-                                    fontSize = 30.sp
+                                    fontSize = 28.sp,
+                                    fontFeatureSettings = "tnum"
                                 ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("total_savings_hero_amount")
                             )
 
                             Spacer(modifier = Modifier.height(14.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 BreakdownColumn(
-                                    title = AppStrings.t("sanchoypotro_label", language),
-                                    amount = CurrencyFormatter.format(sanchoypotroTotal, currencySymbol, language = language),
-                                    subtext = if (isBn) "${CurrencyFormatter.formatNumber(sanchoypotroItems.size, language)}টি" else "${sanchoypotroItems.size} active",
+                                    title = "DPS",
+                                    amount = displayMoney(dpsDeposited),
+                                    subtext = if (isBn) "${CurrencyFormatter.formatNumber(dpsItems.size, language)}টি" else "${dpsItems.size}",
                                     modifier = Modifier.weight(1f)
                                 )
                                 BreakdownColumn(
                                     title = "FDR",
-                                    amount = CurrencyFormatter.format(fdrPrincipalTotal, currencySymbol, language = language),
-                                    subtext = if (isBn) "${CurrencyFormatter.formatNumber(fdrItems.size, language)}টি" else "${fdrItems.size} active",
+                                    amount = displayMoney(fdrPrincipalTotal),
+                                    subtext = if (isBn) "${CurrencyFormatter.formatNumber(fdrItems.size, language)}টি" else "${fdrItems.size}",
                                     modifier = Modifier.weight(1f)
                                 )
                                 BreakdownColumn(
-                                    title = "DPS",
-                                    amount = CurrencyFormatter.format(dpsDeposited, currencySymbol, language = language),
-                                    subtext = if (isBn) "${CurrencyFormatter.formatNumber(dpsItems.size, language)}টি" else "${dpsItems.size} active",
+                                    title = AppStrings.t("sanchoypotro_label", language),
+                                    amount = displayMoney(sanchoypotroTotal),
+                                    subtext = if (isBn) "${CurrencyFormatter.formatNumber(sanchoypotroItems.size, language)}টি" else "${sanchoypotroItems.size}",
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-
-                            if (goals.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { viewModel.openAllSavingsGoals() }
-                                        .padding(vertical = 2.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (isBn) "সঞ্চয় লক্ষ্য (${CurrencyFormatter.formatNumber(goals.size, language)})" else "Savings Goals (${goals.size})",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.format(goalsSavedTotal, currencySymbol, language = language),
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = primary
-                                        )
-                                    )
-                                }
-                            }
                         }
                     }
                 }
 
-                // 2. Aggregate Sanchoypotro Breakdown Card (when any Sanchoypotro exists)
-                if (sanchoypotroItems.isNotEmpty()) {
-                    item(key = "total_sanchoypotro_summary_card") {
-                        val ratesWithVal = sanchoypotroItems.mapNotNull { it.profitRate.takeIf { r -> r > 0.0 } }
-                        val avgRateText = if (ratesWithVal.isNotEmpty()) {
-                            val avg = ratesWithVal.average()
-                            "${CurrencyFormatter.localizeDigits(String.format(Locale.US, "%.2f", avg).trimEnd('0').trimEnd('.'), language)}%"
-                        } else {
-                            "—"
-                        }
-                        TranslucentCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            cornerRadius = 18.dp,
-                            isDarkTheme = isDark
+                // 2. Simplified Filter Pills (All / DPS / FDR / Sanchoypotro)
+                if (unifiedEntries.isNotEmpty()) {
+                    item(key = "savings_filter_chips") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = if (isBn) "সঞ্চয়পত্র সারসংক্ষেপ" else "Sanchoypotro Portfolio",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    BreakdownColumn(
-                                        title = AppStrings.t("principal_amount_label", language),
-                                        amount = CurrencyFormatter.format(sanchoypotroTotal, currencySymbol, language = language),
-                                        subtext = if (isBn) "${CurrencyFormatter.formatNumber(sanchoypotroItems.size, language)}টি" else "${sanchoypotroItems.size} active",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    BreakdownColumn(
-                                        title = AppStrings.t("maturity_value_label", language),
-                                        amount = CurrencyFormatter.format(sanchoypotroMaturityTotal, currencySymbol, language = language),
-                                        subtext = if (isBn) "মেয়াদপূর্তিতে" else "At maturity",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    BreakdownColumn(
-                                        title = AppStrings.t("profit_rate_label", language),
-                                        amount = avgRateText,
-                                        subtext = if (isBn) "গড় হার" else "Avg rate",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 3. Aggregate DPS Breakdown Card (shown when at least one DPS exists)
-                if (dpsItems.isNotEmpty()) {
-                    item(key = "total_dps_summary_card") {
-                        TranslucentCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            cornerRadius = 18.dp,
-                            isDarkTheme = isDark
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = if (isBn) "ডিপিএস সারসংক্ষেপ" else "DPS Portfolio Breakdown",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    BreakdownColumn(
-                                        title = AppStrings.t("dps_amount_label", language),
-                                        amount = CurrencyFormatter.format(dpsMonthlyTotal, currencySymbol, language = language),
-                                        subtext = if (isBn) "মোট কিস্তি" else "Total installment",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    BreakdownColumn(
-                                        title = AppStrings.t("total_amount_label", language),
-                                        amount = CurrencyFormatter.format(dpsProjectedTotal, currencySymbol, language = language),
-                                        subtext = if (isBn) "মোট লক্ষ্য/মূল্য" else "Maturity/Target",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    BreakdownColumn(
-                                        title = AppStrings.t("remaining_amount_label", language),
-                                        amount = CurrencyFormatter.format(dpsRemainingTotal, currencySymbol, language = language),
-                                        subtext = if (isBn) "বাকি আছে" else "Remaining",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 4. Aggregate FDR Summary (if any)
-                if (fdrItems.isNotEmpty()) {
-                    item(key = "total_fdr_summary_card") {
-                        TranslucentCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            cornerRadius = 18.dp,
-                            isDarkTheme = isDark
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = if (isBn) "এফডিআর সারসংক্ষেপ" else "FDR Portfolio Breakdown",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    BreakdownColumn(
-                                        title = AppStrings.t("principal_amount_label", language),
-                                        amount = CurrencyFormatter.format(fdrPrincipalTotal, currencySymbol, language = language),
-                                        subtext = if (isBn) "${CurrencyFormatter.formatNumber(fdrItems.size, language)}টি এফডিআর" else "${fdrItems.size} FDR",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    BreakdownColumn(
-                                        title = AppStrings.t("maturity_value_label", language),
-                                        amount = CurrencyFormatter.format(fdrMaturityTotal, currencySymbol, language = language),
-                                        subtext = if (isBn) "মেয়াদপূর্তিতে" else "At maturity",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 5. Filter Pills (All / Sanchoypotro / FDR / DPS / Bank / MFS)
-                item(key = "savings_filter_chips") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(TotalSavingsFilter.entries.toList(), key = { it.name }) { filter ->
-                            val isSelected = selectedFilter == filter
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) primary else {
-                                    if (isDark) CardBackgroundDark else MaterialTheme.colorScheme.surfaceContainerLowest
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                ),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { selectedFilter = filter }
-                                    .testTag("total_savings_filter_${filter.name.lowercase()}")
-                            ) {
-                                Text(
-                                    text = if (isBn) filter.labelBn else filter.labelEn,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                            items(TotalSavingsFilter.entries.toList(), key = { it.name }) { filter ->
+                                val isSelected = selectedFilter == filter
+                                val filterLabel = if (isBn) filter.labelBn else filter.labelEn
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isSelected) primary else {
+                                        if (isDark) CardBackgroundDark else MaterialTheme.colorScheme.surfaceContainerLowest
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                                     ),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                )
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { selectedFilter = filter }
+                                        .testTag("total_savings_filter_${filter.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = filterLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = bilingualFontFamily(filterLabel, OutfitFontFamily),
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // 6. Savings Detail Cards List or Empty State
+                // 3. Savings Accounts / Instruments List or Clean Empty State
                 if (filteredEntries.isEmpty()) {
                     item(key = "savings_instruments_empty") {
                         TranslucentCard(
@@ -633,114 +481,78 @@ fun TotalSavingsScreen(
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = primary.copy(alpha = 0.12f),
-                                    modifier = Modifier.size(50.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.Savings,
                                             contentDescription = null,
                                             tint = primary,
-                                            modifier = Modifier.size(26.dp)
+                                            modifier = Modifier.size(24.dp)
                                         )
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(12.dp))
+                                val emptyTitle = AppStrings.t("no_savings_details_title", language)
+                                val emptyDesc = AppStrings.t("no_savings_details_desc", language)
                                 Text(
-                                    text = AppStrings.t("no_savings_details_title", language),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    text = emptyTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = bilingualFontFamily(emptyTitle, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold
+                                    ),
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = AppStrings.t("no_savings_details_desc", language),
+                                    text = emptyDesc,
                                     style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(emptyDesc, OutfitFontFamily),
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                     ),
                                     textAlign = TextAlign.Center
                                 )
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Surface(
-                                    onClick = { viewModel.openAddAccount() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = primary.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, primary.copy(alpha = 0.35f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(Icons.Default.Add, null, tint = primary, modifier = Modifier.size(16.dp))
-                                        Text(
-                                            text = AppStrings.t("add_account", language),
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = primary
-                                            )
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
                 } else {
                     items(filteredEntries, key = { it.id }) { entry ->
+                        val linkedRule = remember(recurringRules, entry.id) {
+                            if (entry.kind != SavingsAccountKind.DPS) null
+                            else recurringRules.firstOrNull { rule ->
+                                (entry.backingAccount != null && rule.linkedDpsAccountId == entry.backingAccount.id) ||
+                                    (entry.backingInstrument != null && rule.linkedDpsInstrumentId == entry.backingInstrument.id)
+                            }
+                        }
                         UnifiedSavingsDetailCard(
                             entry = entry,
+                            linkedRecurringRule = linkedRule,
                             currencySymbol = currencySymbol,
                             language = language,
+                            hideAmounts = hideAmounts,
                             onClick = {
                                 when {
                                     entry.backingAccount != null -> viewModel.openAccountDetail(entry.backingAccount.id)
                                     entry.backingInstrument != null -> viewModel.openSavingsInstrumentDetail(entry.backingInstrument)
                                 }
                             },
+                            onPayAction = if (entry.kind == SavingsAccountKind.DPS) {
+                                { payingDpsEntry = entry }
+                            } else {
+                                null
+                            },
+                            onRecurringAction = if (entry.kind == SavingsAccountKind.DPS) {
+                                { openRecurringSheetForDps(entry, linkedRule) }
+                            } else {
+                                null
+                            },
                             modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                    }
-                }
-
-                // 7. Savings Goals Summary Link (if any)
-                if (goals.isNotEmpty()) {
-                    item(key = "total_savings_goals_section_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = AppStrings.t("savings_goals", language),
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            )
-                            Text(
-                                text = AppStrings.t("explore_all", language),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = primary
-                                ),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { viewModel.openAllSavingsGoals() }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                    items(goals.take(3), key = { "ts_goal_${it.id}" }) { goal ->
-                        SavingsGoalCard(
-                            goal = goal,
-                            currencySymbol = currencySymbol,
-                            language = language,
-                            onClick = { viewModel.openGoalDetails(goal.id) }
                         )
                     }
                 }
             }
 
+            // Fixed Header with Back & Privacy Toggle
             ScrollAwareFixedHeader(
                 layoutState = scrollLayout,
                 testTag = "total_savings_fixed_header"
@@ -774,9 +586,11 @@ fun TotalSavingsScreen(
                             }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
+                        val headerTitle = AppStrings.t("savings_details_title", language)
                         Text(
-                            text = AppStrings.t("savings_details_title", language),
+                            text = headerTitle,
                             style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = bilingualFontFamily(headerTitle, OutfitFontFamily),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground
                             ),
@@ -784,18 +598,166 @@ fun TotalSavingsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.7f else 0.9f),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("total_savings_privacy_toggle"),
+                        onClick = { hideAmounts = !hideAmounts }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (hideAmounts) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = AppStrings.t(
+                                    if (hideAmounts) "show_amounts" else "hide_amounts",
+                                    language
+                                ),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Unclipped Pill CTA (+ Add Account) with full navigation-bar & edge clearance
+            val addAccountLabel = AppStrings.t("add_account", language)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = RoundedCornerShape(28.dp),
+                        clip = false
+                    )
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(primaryGradient)
+                    .clickable { viewModel.openAddAccount() }
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 22.dp, vertical = 13.dp)
+                    .testTag("total_savings_add_fab"),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = addAccountLabel,
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = addAccountLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = bilingualFontFamily(addAccountLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = Color.White
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
+    }
+
+    if (showDpsRecurringSheet) {
+        AddRecurringCommitmentSheet(
+            accounts = accounts,
+            categories = categories,
+            subcategories = subcategories,
+            savingsInstruments = instruments,
+            currencySymbol = currencySymbol,
+            language = language,
+            editingRule = editingDpsRecurringRule,
+            onDismiss = {
+                showDpsRecurringSheet = false
+                editingDpsRecurringRule = null
+            },
+            onSave = { rule ->
+                viewModel.saveRecurringRule(rule)
+                showDpsRecurringSheet = false
+                editingDpsRecurringRule = null
+            }
+        )
+    }
+
+    val activePayEntry = payingDpsEntry
+    if (activePayEntry != null) {
+        val linkedRuleForPay = remember(recurringRules, activePayEntry.id) {
+            recurringRules.firstOrNull { rule ->
+                (activePayEntry.backingAccount != null && rule.linkedDpsAccountId == activePayEntry.backingAccount.id) ||
+                    (activePayEntry.backingInstrument != null && rule.linkedDpsInstrumentId == activePayEntry.backingInstrument.id)
+            }
+        }
+        val walletChoices = remember(spendingAccounts, accounts, activePayEntry.backingAccount?.id) {
+            spendingAccounts.ifEmpty {
+                accounts.filter { !it.isHidden && it.id != activePayEntry.backingAccount?.id }
+            }
+        }
+        val preferredWalletId = remember(linkedRuleForPay, walletChoices) {
+            linkedRuleForPay?.accountId?.takeIf { id -> walletChoices.any { it.id == id } }
+                ?: walletChoices.firstOrNull()?.id
+        }
+        DpsInstallmentPayBottomSheet(
+            dpsTitle = activePayEntry.title,
+            defaultInstallmentAmount = activePayEntry.installmentAmount,
+            paidInstallments = activePayEntry.paidInstallments,
+            totalInstallments = activePayEntry.totalInstallments,
+            nextDueDateMillis = activePayEntry.nextDueDateMillis,
+            fallbackRuleDayOfMonth = linkedRuleForPay?.dayOfMonth,
+            accounts = walletChoices,
+            defaultAccountId = preferredWalletId,
+            currencySymbol = currencySymbol,
+            language = language,
+            isDark = isDark,
+            accent = parseSavingsHexColor(activePayEntry.colorHex, primary),
+            isDps = true,
+            onDismiss = { payingDpsEntry = null },
+            onConfirm = { amount, note, selectedAccount ->
+                when {
+                    activePayEntry.backingAccount != null -> {
+                        viewModel.payDpsAccountInstallment(
+                            dpsAccountId = activePayEntry.backingAccount.id,
+                            sourceAccountId = selectedAccount?.id,
+                            amount = amount,
+                            note = note
+                        )
+                    }
+                    activePayEntry.backingInstrument != null -> {
+                        viewModel.recordSavingsInstrumentDeposit(
+                            instrumentId = activePayEntry.backingInstrument.id,
+                            amount = amount,
+                            note = note,
+                            account = selectedAccount
+                        )
+                    }
+                }
+                payingDpsEntry = null
+            }
+        )
     }
 }
 
 @Composable
 private fun UnifiedSavingsDetailCard(
     entry: UnifiedSavingsEntry,
+    linkedRecurringRule: RecurringCommitmentRule?,
     currencySymbol: String,
     language: AppLanguage,
+    hideAmounts: Boolean,
     onClick: () -> Unit,
+    onPayAction: (() -> Unit)?,
+    onRecurringAction: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
@@ -806,6 +768,9 @@ private fun UnifiedSavingsDetailCard(
     val progress = entry.progressFraction()
     val pct = (progress * 100f).toInt().coerceIn(0, 100)
 
+    val masked = "••••••"
+    fun fmt(amount: Double): String = if (hideAmounts) masked else CurrencyFormatter.format(amount, currencySymbol, language = language)
+
     val providerIcon = if (entry.isMfs) Icons.Default.Smartphone else Icons.Default.AccountBalance
     val providerTypeLabel = if (entry.isMfs) {
         if (isBn) "এমএফএস" else "MFS"
@@ -815,7 +780,7 @@ private fun UnifiedSavingsDetailCard(
     val providerLabel = buildString {
         append(providerTypeLabel)
         if (entry.providerName.isNotBlank()) {
-            append(" • ")
+            append(" · ")
             append(entry.providerName)
         }
     }
@@ -823,13 +788,7 @@ private fun UnifiedSavingsDetailCard(
     val maturityDisplay = if (entry.maturityDateRaw.isNotBlank()) {
         DateFormatter.localizeText(entry.maturityDateRaw, language)
     } else {
-        if (isBn) "নির্ধারিত নয়" else "Not set"
-    }
-
-    val rateDisplay = if (entry.profitRate > 0.0) {
-        "${CurrencyFormatter.localizeDigits(String.format(Locale.US, "%.2f", entry.profitRate).trimEnd('0').trimEnd('.'), language)}%"
-    } else {
-        if (isBn) "নির্ধারিত নয়" else "—"
+        "—"
     }
 
     TranslucentCard(
@@ -840,261 +799,307 @@ private fun UnifiedSavingsDetailCard(
         cornerRadius = BentoCardDefaults.CornerRadius,
         isDarkTheme = isDark
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(accent, accent.copy(alpha = 0.5f))
+        Column(modifier = Modifier.padding(16.dp)) {
+            // Row 1: Icon + Title/Provider + Instrument Type pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accent.copy(alpha = if (isDark) 0.20f else 0.12f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = providerIcon,
+                                contentDescription = providerLabel,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = entry.title,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = bilingualFontFamily(entry.title, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = providerLabel,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = bilingualFontFamily(providerLabel, OutfitFontFamily),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                fontSize = 12.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                val kindLabel = entry.kindDisplayLabel(language)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = accent.copy(alpha = if (isDark) 0.20f else 0.12f)
+                ) {
+                    Text(
+                        text = kindLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(kindLabel, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            fontSize = 11.sp
+                        ),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Row 2: Essential Balance / Amount + optional progress pct
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                val balText = fmt(entry.currentBalance)
+                Text(
+                    text = balText,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = bilingualFontFamily(balText, OutfitFontFamily),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = incomeColor,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (targetAmount > 0.0) {
+                    val pctText = CurrencyFormatter.formatPercent(pct, language)
+                    Text(
+                        text = pctText,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = bilingualFontFamily(pctText, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            fontFeatureSettings = "tnum"
                         )
                     )
-            )
+                }
+            }
 
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+            if (targetAmount > 0.0 || entry.totalInstallments > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = if (pct >= 100) incomeColor else accent,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(
+                        alpha = if (isDark) 0.5f else 0.8f
+                    ),
+                    strokeCap = StrokeCap.Round
+                )
+            }
+
+            if (entry.kind == SavingsAccountKind.DPS) {
+                val isCompleted = entry.totalInstallments > 0 && entry.paidInstallments >= entry.totalInstallments
+                val nextDueDisplay = formatDpsDueDateDisplay(
+                    nextDueDateMillis = entry.nextDueDateMillis,
+                    fallbackRuleDayOfMonth = linkedRecurringRule?.dayOfMonth,
+                    language = language
+                )
+                val paidSummary = when {
+                    entry.totalInstallments > 0 -> {
+                        val p = CurrencyFormatter.formatNumber(entry.paidInstallments, language)
+                        val t = CurrencyFormatter.formatNumber(entry.totalInstallments, language)
+                        if (isBn) "কিস্তি $p/$t" else "Paid $p/$t"
+                    }
+                    entry.paidInstallments > 0 -> {
+                        val p = CurrencyFormatter.formatNumber(entry.paidInstallments, language)
+                        if (isBn) "পরিশোধিত ${p}টি কিস্তি" else "$p paid"
+                    }
+                    else -> null
+                }
+                if (paidSummary != null || nextDueDisplay != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(13.dp),
-                            color = accent.copy(alpha = if (isDark) 0.22f else 0.12f),
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = providerIcon,
-                                    contentDescription = providerLabel,
-                                    tint = accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = entry.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (entry.last4.isNotBlank()) {
-                                    Text(
-                                        text = "••${CurrencyFormatter.localizeDigits(entry.last4, language)}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                        )
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
+                        if (paidSummary != null) {
                             Text(
-                                text = providerLabel,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                    fontSize = 12.sp
+                                text = paidSummary,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(paidSummary, OutfitFontFamily),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isCompleted) incomeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (nextDueDisplay != null && !isCompleted) {
+                            val nextText = if (isBn) "পরবর্তী: $nextDueDisplay" else "Next due: $nextDueDisplay"
+                            Text(
+                                text = nextText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(nextText, OutfitFontFamily),
+                                    fontWeight = FontWeight.Medium,
+                                    color = accent,
+                                    fontFeatureSettings = "tnum"
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = accent.copy(alpha = if (isDark) 0.24f else 0.14f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.32f))
-                    ) {
-                        Text(
-                            text = entry.kindDisplayLabel(language),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = accent,
-                                fontSize = 11.sp
-                            ),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+            Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (entry.kind == SavingsAccountKind.DPS) {
-                                AppStrings.t("deposited_so_far_label", language)
-                            } else {
-                                AppStrings.t("principal_amount_label", language)
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.60f),
-                                fontSize = 11.sp
-                            )
-                        )
-                        Text(
-                            text = CurrencyFormatter.format(entry.currentBalance, currencySymbol, language = language),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = incomeColor
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (!entry.includeInTotal) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                        ) {
-                            Text(
-                                text = if (isBn) "মোটের বাইরে" else "Excluded",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp
-                                ),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    } else if (targetAmount > 0.0) {
-                        Text(
-                            text = CurrencyFormatter.formatPercent(pct, language),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = accent
-                            )
-                        )
-                    }
-                }
-
-                if (targetAmount > 0.0) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = if (pct >= 100) IncomeGreen else accent,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(
-                            alpha = if (isDark) 0.5f else 0.8f
-                        ),
-                        strokeCap = StrokeCap.Round
+            // Row 3: Flat inline key details (no nested boxes)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (entry.kind == SavingsAccountKind.DPS) {
+                    InlineKeyValue(
+                        label = AppStrings.t("dps_amount_label", language),
+                        value = if (entry.installmentAmount > 0.0) fmt(entry.installmentAmount) else "—",
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    InlineKeyValue(
+                        label = AppStrings.t("maturity_value_label", language),
+                        value = if (targetAmount > 0.0) fmt(targetAmount) else "—",
+                        valueColor = if (targetAmount > 0.0) incomeColor else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
                     )
                 }
+                Spacer(modifier = Modifier.width(12.dp))
+                InlineKeyValue(
+                    label = AppStrings.t("maturity_date_label", language),
+                    value = maturityDisplay,
+                    alignEnd = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                if (entry.kind == SavingsAccountKind.DPS) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DetailMetricTile(
-                            label = AppStrings.t("dps_amount_label", language),
-                            value = if (entry.installmentAmount > 0.0) {
-                                CurrencyFormatter.format(entry.installmentAmount, currencySymbol, language = language)
-                            } else "—",
-                            isDark = isDark,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DetailMetricTile(
-                            label = AppStrings.t("maturity_date_label", language),
-                            value = maturityDisplay,
-                            isDark = isDark,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DetailMetricTile(
-                            label = AppStrings.t("total_amount_label", language),
-                            value = if (targetAmount > 0.0) {
-                                CurrencyFormatter.format(targetAmount, currencySymbol, language = language)
-                            } else "—",
-                            valueColor = if (targetAmount > 0.0) incomeColor else MaterialTheme.colorScheme.onSurface,
-                            isDark = isDark,
-                            modifier = Modifier.weight(1f)
-                        )
-                        val remainingAmt = if (targetAmount > 0.0) (targetAmount - entry.currentBalance).coerceAtLeast(0.0) else 0.0
-                        DetailMetricTile(
-                            label = if (targetAmount > 0.0) AppStrings.t("remaining_amount_label", language) else AppStrings.t("profit_rate_label", language),
-                            value = if (targetAmount > 0.0) {
-                                CurrencyFormatter.format(remainingAmt, currencySymbol, language = language)
-                            } else rateDisplay,
-                            isDark = isDark,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+            // Inline DPS actions: recurring schedule + Pay installment pill
+            if (onRecurringAction != null || onPayAction != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f))
+                Spacer(modifier = Modifier.height(8.dp))
+                val primary = MaterialTheme.colorScheme.primary
+                val isConfigured = linkedRecurringRule != null
+                val stripAccent = if (isConfigured) incomeColor else primary
+                val isCompleted = entry.totalInstallments > 0 && entry.paidInstallments >= entry.totalInstallments
+                val actionText = if (linkedRecurringRule != null) {
+                    val dayStr = RecurringRadarCalculator.formatOrdinalDay(linkedRecurringRule.dayOfMonth, language)
+                    "$dayStr · ${fmt(linkedRecurringRule.amount)}"
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DetailMetricTile(
-                            label = AppStrings.t("maturity_value_label", language),
-                            value = if (targetAmount > 0.0) {
-                                CurrencyFormatter.format(targetAmount, currencySymbol, language = language)
-                            } else "—",
-                            valueColor = if (targetAmount > 0.0) incomeColor else MaterialTheme.colorScheme.onSurface,
-                            isDark = isDark,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DetailMetricTile(
-                            label = AppStrings.t("maturity_date_label", language),
-                            value = maturityDisplay,
-                            isDark = isDark,
-                            modifier = Modifier.weight(1f)
-                        )
+                    AppStrings.t("add_dps_recurring", language)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (onRecurringAction != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onRecurringAction)
+                                .padding(vertical = 6.dp)
+                                .testTag("dps_recurring_action_${entry.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Autorenew,
+                                contentDescription = null,
+                                tint = stripAccent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = actionText,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = bilingualFontFamily(actionText, OutfitFontFamily),
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DetailMetricTile(
-                            label = AppStrings.t("profit_rate_label", language),
-                            value = rateDisplay,
-                            isDark = isDark,
-                            modifier = Modifier.weight(1f)
-                        )
-                        val expectedGain = if (targetAmount > entry.currentBalance) targetAmount - entry.currentBalance else 0.0
-                        DetailMetricTile(
-                            label = if (isBn) "প্রত্যাশিত মুনাফা" else "Expected Return",
-                            value = if (expectedGain > 0.0) {
-                                "+${CurrencyFormatter.format(expectedGain, currencySymbol, language = language)}"
-                            } else "—",
-                            valueColor = if (expectedGain > 0.0) incomeColor else MaterialTheme.colorScheme.onSurface,
-                            isDark = isDark,
-                            modifier = Modifier.weight(1f)
-                        )
+
+                    if (onPayAction != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val payText = when {
+                            isCompleted -> if (isBn) "সম্পন্ন" else "Completed"
+                            else -> if (isBn) "পরিশোধ" else "Pay"
+                        }
+                        Surface(
+                            onClick = onPayAction,
+                            enabled = !isCompleted,
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isCompleted) {
+                                incomeColor.copy(alpha = if (isDark) 0.18f else 0.12f)
+                            } else {
+                                accent
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .testTag("dps_pay_action_${entry.id}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = payText,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = bilingualFontFamily(payText, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isCompleted) incomeColor else Color.White
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1103,45 +1108,41 @@ private fun UnifiedSavingsDetailCard(
 }
 
 @Composable
-private fun DetailMetricTile(
+private fun InlineKeyValue(
     label: String,
     value: String,
-    isDark: Boolean,
     modifier: Modifier = Modifier,
+    alignEnd: Boolean = false,
     valueColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (isDark) {
-            Color.White.copy(alpha = 0.05f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-        },
-        modifier = modifier
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = valueColor,
-                    fontSize = 12.5.sp
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = bilingualFontFamily(value, OutfitFontFamily),
+                fontWeight = FontWeight.Bold,
+                color = valueColor,
+                fontSize = 13.sp,
+                fontFeatureSettings = "tnum"
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1156,6 +1157,7 @@ private fun BreakdownColumn(
         Text(
             text = title,
             style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = bilingualFontFamily(title, OutfitFontFamily),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
                 fontSize = 11.sp
             ),
@@ -1166,9 +1168,11 @@ private fun BreakdownColumn(
         Text(
             text = amount,
             style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = bilingualFontFamily(amount, OutfitFontFamily),
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 14.sp
+                fontSize = 14.sp,
+                fontFeatureSettings = "tnum"
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1176,6 +1180,7 @@ private fun BreakdownColumn(
         Text(
             text = subtext,
             style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = bilingualFontFamily(subtext, OutfitFontFamily),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f),
                 fontSize = 10.5.sp
             ),
