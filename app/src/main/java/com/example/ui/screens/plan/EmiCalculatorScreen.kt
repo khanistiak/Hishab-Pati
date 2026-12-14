@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -74,6 +75,7 @@ import com.example.ui.components.TranslucentCard
 import com.example.ui.components.formatCalculatorDisplayExpression
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.semanticExpenseColor
@@ -157,7 +159,7 @@ fun EmiCalculatorScreen(
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBn = language == AppLanguage.BANGLA
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val expenseColor = semanticExpenseColor(isDark)
@@ -280,7 +282,6 @@ fun EmiCalculatorScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("emi_calculator_screen")
     ) {
         LazyColumn(
@@ -987,11 +988,13 @@ internal fun PlanToolCalculatorOverlay(
     language: AppLanguage,
     onExpressionChange: (String) -> Unit,
     onDone: (Double) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    alignTop: Boolean = false
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
     val scrimTargetColor = when {
         !visible -> Color.Transparent
+        alignTop -> if (isDark) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.24f)
         isDark -> Color.Black.copy(alpha = 0.60f)
         else -> Color.Black.copy(alpha = 0.40f)
     }
@@ -1001,12 +1004,16 @@ internal fun PlanToolCalculatorOverlay(
         label = "plan_tool_calc_scrim"
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(12f)
+    ) {
         if (visible || animatedScrimColor.alpha > 0.005f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .zIndex(9f)
+                    .zIndex(1f)
                     .background(animatedScrimColor)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -1021,17 +1028,26 @@ internal fun PlanToolCalculatorOverlay(
         AnimatedVisibility(
             visible = visible,
             enter = slideInVertically(
-                initialOffsetY = { it },
+                initialOffsetY = { if (alignTop) -it else it },
                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
             ) + fadeIn(animationSpec = tween(durationMillis = 160)),
             exit = slideOutVertically(
-                targetOffsetY = { it },
+                targetOffsetY = { if (alignTop) -it else it },
                 animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
             ) + fadeOut(animationSpec = tween(durationMillis = 140)),
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(if (alignTop) Alignment.TopCenter else Alignment.BottomCenter)
                 .fillMaxWidth()
-                .zIndex(10f)
+                .then(
+                    if (alignTop) {
+                        Modifier
+                            .statusBarsPadding()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    } else {
+                        Modifier
+                    }
+                )
+                .zIndex(2f)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (fieldLabel.isNotBlank()) {
@@ -1064,7 +1080,14 @@ internal fun PlanToolCalculatorOverlay(
                     onDone = onDone,
                     onDismiss = onDismiss,
                     language = language,
-                    currencySymbol = currencySymbol
+                    currencySymbol = currencySymbol,
+                    shape = if (alignTop) {
+                        RoundedCornerShape(26.dp)
+                    } else {
+                        RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    },
+                    applyNavigationBarsPadding = !alignTop,
+                    compactMode = alignTop
                 )
             }
         }

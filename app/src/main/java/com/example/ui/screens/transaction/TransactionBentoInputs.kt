@@ -263,9 +263,9 @@ internal fun rememberAddTransactionAdaptiveMetrics(
         else -> lerpDp(4.dp, 9.dp, heightFraction)
     }
     val targetAmountFontFloat = when {
-        isIncomeMode -> lerpFloat(22f, 27f, heightFraction)
-        isTransferMode -> lerpFloat(20f, 24f, heightFraction)
-        else -> lerpFloat(21f, 25.5f, heightFraction)
+        isIncomeMode -> lerpFloat(25.5f, 32f, heightFraction)
+        isTransferMode -> lerpFloat(23.5f, 28f, heightFraction)
+        else -> lerpFloat(24.5f, 30f, heightFraction)
     }
 
     val topSpacer by animateDpAsState(targetTopSpacer, animSpecDp, label = "adaptive_top_spacer")
@@ -311,9 +311,9 @@ internal fun rememberAddTransactionAdaptiveMetrics(
         dateCardMinHeight = dateCardMinHeight,
         amountCardMinHeight = amountCardMinHeight,
         amountVerticalPadding = amountVerticalPadding,
-        amountCurrencyFontSize = amountFontFloat.sp,
+        amountCurrencyFontSize = (amountFontFloat * 0.94f).sp,
         amountValueFontSize = amountFontFloat.sp,
-        amountLongValueFontSize = (amountFontFloat - 4f).coerceAtLeast(17f).sp,
+        amountLongValueFontSize = (amountFontFloat - 5f).coerceAtLeast(18f).sp,
         calcButtonSize = calcButtonSize,
         calcIconSize = (calcButtonSize * 0.52f).coerceIn(17.dp, 23.dp),
         transferFeeCardMinHeight = lerpDp(40.dp, 47.dp, heightFraction),

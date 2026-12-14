@@ -248,9 +248,25 @@ private fun WalletCardItem(
         else -> baseCardSurface
     }
 
+    val borderStroke = when {
+        isSelected -> BorderStroke(
+            width = 1.15.dp,
+            color = walletColor.copy(alpha = if (isDark) 0.72f else 0.62f)
+        )
+        isExcluded -> BorderStroke(
+            width = 0.85.dp,
+            color = walletColor.copy(alpha = if (isDark) 0.16f else 0.14f)
+        )
+        else -> BorderStroke(
+            width = 1.dp,
+            color = walletColor.copy(alpha = if (isDark) 0.34f else 0.28f)
+        )
+    }
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = cardColor,
+        border = borderStroke,
         shadowElevation = 0.dp,
         modifier = Modifier
             .width(cardWidth)

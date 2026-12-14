@@ -463,10 +463,14 @@ fun RecurringRadarCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .animateContentSize()
             .testTag("plan_recurring_radar_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize()
+                .padding(16.dp)
+        ) {
             if (summary.items.isEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

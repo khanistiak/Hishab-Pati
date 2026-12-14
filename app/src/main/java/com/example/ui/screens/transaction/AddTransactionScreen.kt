@@ -1454,34 +1454,44 @@ fun AddTransactionScreen(
                                 .testTag("amount_display_field"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val displayStr = formatCalculatorDisplayExpression(expression, language)
+                            val hasCalcOp = expression.contains("+") || expression.contains("-") ||
+                                    expression.contains("×") || expression.contains("÷") || expression.contains("%")
+                            val resolvedAmountFontSize = if (displayStr.length > 11 || hasCalcOp) {
+                                adaptiveMetrics.amountLongValueFontSize
+                            } else {
+                                adaptiveMetrics.amountValueFontSize
+                            }
+
                             Text(
                                 text = currencySymbol,
                                 style = MaterialTheme.typography.titleLarge.copy(
                                     fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
                                     color = activeTypeSemantic,
-                                    fontSize = adaptiveMetrics.amountCurrencyFontSize
+                                    fontSize = adaptiveMetrics.amountCurrencyFontSize,
+                                    lineHeight = adaptiveMetrics.amountCurrencyFontSize * 1.12f
                                 )
                             )
 
                             Spacer(modifier = Modifier.width(8.dp))
 
-                            val displayStr = formatCalculatorDisplayExpression(expression, language)
                             Text(
                                 text = displayStr,
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontFamily = bilingualFontFamily(displayStr, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = if (displayStr.length > 12) adaptiveMetrics.amountLongValueFontSize else adaptiveMetrics.amountValueFontSize,
+                                    fontSize = resolvedAmountFontSize,
+                                    lineHeight = resolvedAmountFontSize * 1.12f,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
 
                             // Show live evaluation preview when doing calculation
-                            val hasCalcOp = expression.contains("+") || expression.contains("-") ||
-                                    expression.contains("×") || expression.contains("÷") || expression.contains("%")
                             if (hasCalcOp && liveEvaluatedAmount > 0) {
                                 val liveEvalText = " = ${CurrencyFormatter.format(liveEvaluatedAmount, "", language = language)}"
                                 Text(
@@ -1492,6 +1502,8 @@ fun AddTransactionScreen(
                                         color = activeTypeSemantic,
                                         fontSize = 16.sp
                                     ),
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(start = 8.dp)
                                 )
                             }
@@ -2920,6 +2932,15 @@ private fun SpendingNatureSelector(
                     animationSpec = tween(durationMillis = 160),
                     label = "spending_nature_bg_${nature.tagValue}"
                 )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        accent.copy(alpha = if (isDark) 0.72f else 0.62f)
+                    } else {
+                        accent.copy(alpha = if (isDark) 0.34f else 0.28f)
+                    },
+                    animationSpec = tween(durationMillis = 160),
+                    label = "spending_nature_border_${nature.tagValue}"
+                )
                 val iconTint by animateColorAsState(
                     targetValue = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                     animationSpec = tween(durationMillis = 160),
@@ -2933,6 +2954,10 @@ private fun SpendingNatureSelector(
                 Surface(
                     shape = cardShape,
                     color = containerColor,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.1.dp else 0.9.dp,
+                        color = borderColor
+                    ),
                     shadowElevation = 0.dp,
                     modifier = Modifier
                         .weight(itemWeight)
@@ -3123,6 +3148,15 @@ private fun TransferNatureSelector(
                     animationSpec = tween(durationMillis = 160),
                     label = "transfer_nature_bg_$tagSuffix"
                 )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        accent.copy(alpha = if (isDark) 0.72f else 0.62f)
+                    } else {
+                        accent.copy(alpha = if (isDark) 0.34f else 0.28f)
+                    },
+                    animationSpec = tween(durationMillis = 160),
+                    label = "transfer_nature_border_$tagSuffix"
+                )
                 val iconTint by animateColorAsState(
                     targetValue = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                     animationSpec = tween(durationMillis = 160),
@@ -3136,6 +3170,10 @@ private fun TransferNatureSelector(
                 Surface(
                     shape = cardShape,
                     color = containerColor,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.1.dp else 0.9.dp,
+                        color = borderColor
+                    ),
                     shadowElevation = 0.dp,
                     modifier = Modifier
                         .weight(itemWeight)

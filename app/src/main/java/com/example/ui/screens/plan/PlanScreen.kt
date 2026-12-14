@@ -1,5 +1,8 @@
 package com.example.ui.screens.plan
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -68,11 +73,15 @@ import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalThemeColorOption
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.isRoyalIndigoSignature
 import com.example.ui.theme.semanticExpenseColor
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
@@ -175,38 +184,82 @@ fun PlanScreen(
         selectPreviewUnsettledDebts(unsettledDebts, maxItems = 4)
     }
 
-    val isDarkPlan = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDarkPlan = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val primaryAccent = MaterialTheme.colorScheme.primary
     val secondaryAccent = MaterialTheme.colorScheme.secondary
     val savingsAccent = semanticIncomeColor(isDarkPlan)
+    val isRoyalIndigoPlan = LocalThemeColorOption.current.isRoyalIndigoSignature()
     // Tools grid including dedicated private Savings entry
     val planTools = remember(language, primaryAccent, secondaryAccent, savingsAccent, isDarkPlan) {
+        val softBgAlpha = if (isDarkPlan) 0.20f else 0.13f
+        val networthAccent = if (isDarkPlan) Color(0xFF4ADE80) else Color(0xFF16A34A)
+        val comparisonAccent = if (isDarkPlan) Color(0xFFFBBF24) else Color(0xFFD97706)
+        val incomeAccent = if (isDarkPlan) Color(0xFF34D399) else Color(0xFF059669)
+        val calendarAccent = if (isDarkPlan) Color(0xFFC084FC) else Color(0xFF9333EA)
+        val emiAccent = if (isDarkPlan) Color(0xFF2DD4BF) else Color(0xFF0D9488)
+        val ruleAccent = if (isDarkPlan) Color(0xFF60A5FA) else Color(0xFF2563EB)
         listOf(
             ToolItemData(
                 AppStrings.t("savings_category_title", language),
                 Icons.Default.Savings,
-                savingsAccent.copy(alpha = if (isDarkPlan) 0.20f else 0.14f),
+                savingsAccent.copy(alpha = softBgAlpha),
                 savingsAccent,
                 "savings"
             ),
-            ToolItemData(AppStrings.t("converter", language), Icons.Default.CurrencyExchange, primaryAccent.copy(alpha = 0.14f), primaryAccent, "converter"),
-            ToolItemData(AppStrings.t("networth", language), Icons.Default.TrendingUp, Color(0xFFDCFCE7), Color(0xFF16A34A), "networth"),
-            ToolItemData(AppStrings.t("monthly_recap", language), Icons.Default.Timeline, secondaryAccent.copy(alpha = 0.14f), secondaryAccent, "recap"),
-            ToolItemData(AppStrings.t("spending_comparison", language), Icons.Default.TrendingDown, Color(0xFFFEF3C7), Color(0xFFD97706), "comparison"),
-            ToolItemData(AppStrings.t("income_tracker", language), Icons.Default.Payments, Color(0xFFD1FAE5), Color(0xFF059669), "income"),
-            ToolItemData(AppStrings.t("calendar", language), Icons.Default.CalendarMonth, Color(0xFFF3E8FF), Color(0xFF9333EA), "calendar"),
+            ToolItemData(
+                AppStrings.t("converter", language),
+                Icons.Default.CurrencyExchange,
+                primaryAccent.copy(alpha = softBgAlpha),
+                primaryAccent,
+                "converter"
+            ),
+            ToolItemData(
+                AppStrings.t("networth", language),
+                Icons.Default.TrendingUp,
+                networthAccent.copy(alpha = softBgAlpha),
+                networthAccent,
+                "networth"
+            ),
+            ToolItemData(
+                AppStrings.t("monthly_recap", language),
+                Icons.Default.Timeline,
+                secondaryAccent.copy(alpha = softBgAlpha),
+                secondaryAccent,
+                "recap"
+            ),
+            ToolItemData(
+                AppStrings.t("spending_comparison", language),
+                Icons.Default.TrendingDown,
+                comparisonAccent.copy(alpha = softBgAlpha),
+                comparisonAccent,
+                "comparison"
+            ),
+            ToolItemData(
+                AppStrings.t("income_tracker", language),
+                Icons.Default.Payments,
+                incomeAccent.copy(alpha = softBgAlpha),
+                incomeAccent,
+                "income"
+            ),
+            ToolItemData(
+                AppStrings.t("calendar", language),
+                Icons.Default.CalendarMonth,
+                calendarAccent.copy(alpha = softBgAlpha),
+                calendarAccent,
+                "calendar"
+            ),
             ToolItemData(
                 AppStrings.t("emi_calculator", language),
                 Icons.Default.Calculate,
-                Color(0xFF0D9488).copy(alpha = if (isDarkPlan) 0.20f else 0.14f),
-                if (isDarkPlan) Color(0xFF2DD4BF) else Color(0xFF0D9488),
+                emiAccent.copy(alpha = softBgAlpha),
+                emiAccent,
                 "emi"
             ),
             ToolItemData(
                 AppStrings.t("rule_503020_planner", language),
                 Icons.Default.PieChart,
-                Color(0xFF2563EB).copy(alpha = if (isDarkPlan) 0.20f else 0.14f),
-                if (isDarkPlan) Color(0xFF60A5FA) else Color(0xFF2563EB),
+                ruleAccent.copy(alpha = softBgAlpha),
+                ruleAccent,
                 "rule_503020"
             )
         )
@@ -591,74 +644,127 @@ fun PlanScreen(
         }
 
         item(key = "tools_grid") {
+            val baseSurfaceColor = remember(isDarkPlan, primaryAccent, isRoyalIndigoPlan) {
+                BentoCardDefaults.containerColor(
+                    isDarkTheme = isDarkPlan,
+                    accentColor = primaryAccent,
+                    isRoyalIndigo = isRoyalIndigoPlan
+                )
+            }
+            val innerBevelBrush = remember(isDarkPlan, primaryAccent, isRoyalIndigoPlan) {
+                if (isDarkPlan) {
+                    Brush.verticalGradient(
+                        0.0f to lerp(Color.White, primaryAccent, if (isRoyalIndigoPlan) 0.16f else 0.22f).copy(alpha = 0.09f),
+                        0.22f to Color.Transparent,
+                        0.82f to Color.Transparent,
+                        1.0f to Color.Black.copy(alpha = 0.20f)
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = 0.65f),
+                        0.22f to Color.Transparent,
+                        0.84f to Color.Transparent,
+                        1.0f to Color.Black.copy(alpha = 0.03f)
+                    )
+                }
+            }
+            val toolCardShape = RoundedCornerShape(18.dp)
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 val chunkedTools = planTools.chunked(3)
                 chunkedTools.forEach { rowTools ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         rowTools.forEach { tool ->
-                            TranslucentCard(
+                            val cardBorderStroke = remember(isDarkPlan, tool.iconTint) {
+                                BorderStroke(
+                                    width = 1.dp,
+                                    color = tool.iconTint.copy(alpha = if (isDarkPlan) 0.34f else 0.28f)
+                                )
+                            }
+                            val badgeFillColor = remember(isDarkPlan, tool.iconTint) {
+                                tool.iconTint.copy(alpha = if (isDarkPlan) 0.20f else 0.13f)
+                            }
+                            val badgeRingColor = remember(isDarkPlan, tool.iconTint) {
+                                tool.iconTint.copy(alpha = if (isDarkPlan) 0.26f else 0.16f)
+                            }
+                            val badgeIconTint = remember(isDarkPlan, tool.iconTint) {
+                                if (isDarkPlan) lerp(tool.iconTint, Color.White, 0.14f) else tool.iconTint
+                            }
+
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(106.dp)
-                                    .testTag("tool_${tool.key}"),
-                                onClick = {
-                                    when (tool.key) {
-                                        "savings" -> viewModel.openTotalSavings()
-                                        "converter" -> viewModel.openCurrencyConverter()
-                                        "networth" -> viewModel.openSubScreen(SubScreen.ACCOUNTS_MANAGEMENT)
-                                        "recap" -> viewModel.openMonthlyRecap()
-                                        "comparison" -> viewModel.openSpendingComparison()
-                                        "income" -> viewModel.openIncomeTracker()
-                                        "calendar" -> viewModel.openCalendar()
-                                        "emi" -> viewModel.openEmiCalculator()
-                                        "rule_503020" -> viewModel.openRule503020Planner()
+                                    .height(94.dp)
+                                    .bentoCardDepth(
+                                        shape = toolCardShape,
+                                        isDarkTheme = isDarkPlan,
+                                        elevation = 3.dp,
+                                        accentColor = primaryAccent,
+                                        isRoyalIndigo = isRoyalIndigoPlan
+                                    )
+                                    .clip(toolCardShape)
+                                    .background(baseSurfaceColor, toolCardShape)
+                                    .background(innerBevelBrush, toolCardShape)
+                                    .border(border = cardBorderStroke, shape = toolCardShape)
+                                    .clickable {
+                                        when (tool.key) {
+                                            "savings" -> viewModel.openTotalSavings()
+                                            "converter" -> viewModel.openCurrencyConverter()
+                                            "networth" -> viewModel.openSubScreen(SubScreen.ACCOUNTS_MANAGEMENT)
+                                            "recap" -> viewModel.openMonthlyRecap()
+                                            "comparison" -> viewModel.openSpendingComparison()
+                                            "income" -> viewModel.openIncomeTracker()
+                                            "calendar" -> viewModel.openCalendar()
+                                            "emi" -> viewModel.openEmiCalculator()
+                                            "rule_503020" -> viewModel.openRule503020Planner()
+                                        }
                                     }
-                                }
+                                    .testTag("tool_${tool.key}")
                             ) {
-                                // Middle center position for icon and name
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(8.dp),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                                        .padding(horizontal = 9.5.dp, vertical = 9.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                    horizontalAlignment = Alignment.Start
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = tool.iconBgColor,
-                                        modifier = Modifier.size(36.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(badgeFillColor, CircleShape)
+                                            .border(width = 0.85.dp, color = badgeRingColor, shape = CircleShape),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = tool.icon,
-                                                contentDescription = tool.title,
-                                                tint = tool.iconTint,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = tool.icon,
+                                            contentDescription = tool.title,
+                                            tint = badgeIconTint,
+                                            modifier = Modifier.size(20.dp)
+                                        )
                                     }
-
-                                    Spacer(modifier = Modifier.height(8.dp))
 
                                     Text(
                                         text = tool.title,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontFamily = bilingualFontFamily(tool.title, OutfitFontFamily),
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 11.5.sp,
+                                            fontSize = 12.3.sp,
+                                            lineHeight = 14.8.sp,
+                                            letterSpacing = if (language == AppLanguage.BANGLA) 0.sp else (-0.1).sp,
                                             color = MaterialTheme.colorScheme.onSurface,
-                                            textAlign = TextAlign.Center
+                                            textAlign = TextAlign.Start
                                         ),
                                         maxLines = 2,
-                                        lineHeight = 14.sp
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }

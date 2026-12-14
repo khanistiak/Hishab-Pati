@@ -1125,6 +1125,9 @@ private fun HomeSummaryCardsSection(
         AppStrings.t("spent_this_month_caps", language)
     }
 
+    val themePrimary = MaterialTheme.colorScheme.primary
+    val expenseAccent = semanticExpenseColor(isDarkTheme)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1136,6 +1139,8 @@ private fun HomeSummaryCardsSection(
         FrostedKpiGlassPill(
             label = AppStrings.t("total_balance_caps", language),
             amount = if (isBalanceVisible) CurrencyFormatter.format(totalBalance, currencySymbol, language = language) else "••••••••",
+            accentColor = themePrimary,
+            badgeIcon = Icons.Rounded.AccountBalanceWallet,
             isDarkTheme = isDarkTheme,
             isBangla = isBangla,
             showInlineEyeIcon = true,
@@ -1150,6 +1155,8 @@ private fun HomeSummaryCardsSection(
         FrostedKpiGlassPill(
             label = activeSpentLabel,
             amount = if (isBalanceVisible) CurrencyFormatter.format(activeSpentAmount, currencySymbol, language = language) else "••••••••",
+            accentColor = expenseAccent,
+            badgeIcon = Icons.Rounded.TrendingDown,
             isDarkTheme = isDarkTheme,
             isBangla = isBangla,
             onClick = onToggleSpentMode,
@@ -1164,6 +1171,8 @@ private fun HomeSummaryCardsSection(
 private fun FrostedKpiGlassPill(
     label: String,
     amount: String,
+    accentColor: Color,
+    badgeIcon: ImageVector,
     isDarkTheme: Boolean,
     isBangla: Boolean,
     onClick: () -> Unit,
@@ -1173,17 +1182,17 @@ private fun FrostedKpiGlassPill(
     onEyeClick: (() -> Unit)? = null
 ) {
     val pillShape = RoundedCornerShape(18.dp)
-    var amountFontSizeSp by remember(amount, isDarkTheme) { mutableFloatStateOf(18.5f) }
+    var amountFontSizeSp by remember(amount, isDarkTheme) { mutableFloatStateOf(18f) }
 
     val themePrimary = MaterialTheme.colorScheme.primary
     val isRoyalIndigoTheme = LocalThemeColorOption.current.isRoyalIndigoSignature()
-    val borderBrush = remember(isDarkTheme, themePrimary, isRoyalIndigoTheme) {
+    val borderBrush = remember(isDarkTheme, accentColor, isRoyalIndigoTheme) {
         if (isDarkTheme) {
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.22f),
+                    Color.White.copy(alpha = 0.20f),
                     Color.White.copy(alpha = 0.08f),
-                    Color.White.copy(alpha = 0.03f)
+                    accentColor.copy(alpha = 0.22f)
                 )
             )
         } else {
@@ -1191,7 +1200,7 @@ private fun FrostedKpiGlassPill(
                 colors = listOf(
                     Color.White.copy(alpha = 0.94f),
                     Color.White.copy(alpha = 0.72f),
-                    if (isRoyalIndigoTheme) Color(0xFF6366F1).copy(alpha = 0.14f) else themePrimary.copy(alpha = 0.18f)
+                    accentColor.copy(alpha = 0.16f)
                 )
             )
         }
@@ -1205,6 +1214,30 @@ private fun FrostedKpiGlassPill(
         ).copy(alpha = if (isDarkTheme) 0.92f else 0.94f)
     }
 
+    val softTintWash = remember(isDarkTheme, accentColor) {
+        Brush.horizontalGradient(
+            0.0f to Color.Transparent,
+            0.46f to Color.Transparent,
+            1.0f to accentColor.copy(alpha = if (isDarkTheme) 0.13f else 0.075f)
+        )
+    }
+
+    val badgeShape = CircleShape
+    val badgeBrush = remember(isDarkTheme, accentColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                accentColor.copy(alpha = if (isDarkTheme) 0.22f else 0.13f),
+                accentColor.copy(alpha = if (isDarkTheme) 0.11f else 0.065f)
+            )
+        )
+    }
+    val badgeBorderColor = remember(isDarkTheme, accentColor) {
+        accentColor.copy(alpha = if (isDarkTheme) 0.24f else 0.14f)
+    }
+    val badgeIconTint = remember(isDarkTheme, accentColor) {
+        if (isDarkTheme) lerp(accentColor, Color.White, 0.26f) else accentColor.copy(alpha = 0.88f)
+    }
+
     val labelColor = remember(isDarkTheme) {
         if (isDarkTheme) Color(0xFF94A3B8) else Color(0xFF475569)
     }
@@ -1214,91 +1247,120 @@ private fun FrostedKpiGlassPill(
     }
 
     key(isDarkTheme, LocalThemeColorOption.current) {
-        Column(
+        Box(
             modifier = modifier
                 .bentoCardDepth(
                     shape = pillShape,
                     isDarkTheme = isDarkTheme,
                     elevation = 3.2.dp,
-                    accentColor = themePrimary,
+                    accentColor = accentColor,
                     isRoyalIndigo = isRoyalIndigoTheme
                 )
                 .clip(pillShape)
                 .background(surfaceColor, pillShape)
+                .background(softTintWash, pillShape)
                 .border(width = 1.dp, brush = borderBrush, shape = pillShape)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.Center
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 17.dp),
+                    .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                        letterSpacing = if (isBangla) 0.sp else 0.45.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = labelColor
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                if (showInlineEyeIcon) {
-                    Box(
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Row(
                         modifier = Modifier
-                            .then(
-                                if (onEyeClick != null) {
-                                    Modifier.clickable(onClick = onEyeClick)
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .padding(horizontal = 2.dp, vertical = 1.dp)
-                            .testTag("home_total_balance_eye_icon"),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .heightIn(min = 17.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isBalanceVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            contentDescription = if (isBalanceVisible) "Hide balance" else "Show balance",
-                            tint = labelColor.copy(alpha = 0.88f),
-                            modifier = Modifier.size(14.5.dp)
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                                fontSize = 9.8.sp,
+                                lineHeight = 13.sp,
+                                letterSpacing = if (isBangla) 0.sp else 0.35.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = labelColor
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+
+                        if (showInlineEyeIcon) {
+                            Box(
+                                modifier = Modifier
+                                    .then(
+                                        if (onEyeClick != null) {
+                                            Modifier.clickable(onClick = onEyeClick)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .padding(horizontal = 2.dp, vertical = 1.dp)
+                                    .testTag("home_total_balance_eye_icon"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isBalanceVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = if (isBalanceVisible) "Hide balance" else "Show balance",
+                                    tint = labelColor.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
+
+                    Spacer(modifier = Modifier.height(3.dp))
+
+                    Text(
+                        text = amount,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = bilingualFontFamily(amount, OutfitFontFamily),
+                            fontSize = amountFontSizeSp.sp,
+                            lineHeight = (amountFontSizeSp + 3f).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.3).sp,
+                            color = amountColor,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result ->
+                            if (result.didOverflowWidth && amountFontSizeSp > 12.5f) {
+                                amountFontSizeSp = (amountFontSizeSp - 0.5f).coerceAtLeast(12.5f)
+                            }
+                        }
+                    )
+                }
+
+                // Subtle softly tinted circular icon badge balancing the right edge of the Bento card
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(badgeShape)
+                        .background(badgeBrush, badgeShape)
+                        .border(width = 0.75.dp, color = badgeBorderColor, shape = badgeShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = badgeIcon,
+                        contentDescription = null,
+                        tint = badgeIconTint,
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
             }
-
-            Spacer(modifier = Modifier.height(3.dp))
-
-            Text(
-                text = amount,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = bilingualFontFamily(amount, OutfitFontFamily),
-                    fontSize = amountFontSizeSp.sp,
-                    lineHeight = (amountFontSizeSp + 3f).sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.3).sp,
-                    color = amountColor,
-                    fontFeatureSettings = "tnum"
-                ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { result ->
-                    if (result.didOverflowWidth && amountFontSizeSp > 13f) {
-                        amountFontSizeSp = (amountFontSizeSp - 0.5f).coerceAtLeast(13f)
-                    }
-                }
-            )
         }
     }
 }

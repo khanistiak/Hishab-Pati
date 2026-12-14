@@ -2,8 +2,12 @@ package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -40,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Savings
@@ -62,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
@@ -99,6 +105,7 @@ import com.example.ui.components.TranslucentCard
 import com.example.ui.components.formatCalculatorDisplayExpression
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.semanticExpenseColor
@@ -364,7 +371,7 @@ fun Rule503020PlannerScreen(
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBn = language == AppLanguage.BANGLA
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay
 
     val needsColor = MaterialTheme.colorScheme.primary
@@ -481,6 +488,7 @@ fun Rule503020PlannerScreen(
     var draftSavingsExpr by remember { mutableStateOf(savingsPct.toString()) }
 
     var activeCalcTarget by remember { mutableStateOf<RuleCalcTarget?>(null) }
+    var lastCalcAlignTop by remember { mutableStateOf(false) }
 
     val activeIncome = remember(isUsingCustomIncome, customIncomeExpr, monthSnapshot.loggedIncome) {
         if (isUsingCustomIncome) {
@@ -535,6 +543,7 @@ fun Rule503020PlannerScreen(
             customIncomeExpr = formatPlannerNumericInput(monthSnapshot.loggedIncome)
             isUsingCustomIncome = true
         }
+        lastCalcAlignTop = target != RuleCalcTarget.INCOME
         activeCalcTarget = target
     }
 
@@ -559,6 +568,8 @@ fun Rule503020PlannerScreen(
     val needsTarget = activeIncome * (needsPct / 100.0)
     val wantsTarget = activeIncome * (wantsPct / 100.0)
     val savingsTarget = activeIncome * (savingsPct / 100.0)
+
+    var isCategoryBreakdownExpanded by remember { mutableStateOf(false) }
 
     val filteredCategories = remember(monthSnapshot.categories, selectedBucketFilter) {
         if (selectedBucketFilter == null) {
@@ -607,7 +618,6 @@ fun Rule503020PlannerScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("rule_503020_planner_screen")
     ) {
         LazyColumn(
@@ -1106,15 +1116,21 @@ fun Rule503020PlannerScreen(
                 }
             }
 
-            // 4. Category Breakdown & Manual Bucket Assignment Card
+            // 4. Category Breakdown & Manual Bucket Assignment Card (Collapsed by default)
             item(key = "rule_category_breakdown_card") {
                 val hasActiveData = monthSnapshot.categories.isNotEmpty()
+                val totalCategoryCount = if (hasActiveData) monthSnapshot.categories.size else defaultMappingPreview.size
                 val displayedList = if (hasActiveData) {
                     filteredCategories
                 } else {
                     if (selectedBucketFilter == null) defaultMappingPreview
                     else defaultMappingPreview.filter { it.bucket == selectedBucketFilter }
                 }
+                val arrowRotation by animateFloatAsState(
+                    targetValue = if (isCategoryBreakdownExpanded) 180f else 0f,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "rule_category_breakdown_arrow"
+                )
 
                 TranslucentCard(
                     modifier = Modifier
@@ -1125,162 +1141,240 @@ fun Rule503020PlannerScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         val heading = if (hasActiveData) {
                             if (isBn) "ক্যাটাগরি বিভাজন" else "Category Breakdown"
                         } else {
                             if (isBn) "ক্যাটাগরি ম্যাপিং" else "Category Mapping"
                         }
-                        Text(
-                            text = heading,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = bilingualFontFamily(heading, OutfitFontFamily),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        )
 
-                        // Filter pills: All / Needs / Wants / Savings
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            item(key = "filter_all") {
-                                val selected = selectedBucketFilter == null
-                                val label = if (isBn) "সব" else "All"
-                                BucketFilterChip(
-                                    label = label,
-                                    selected = selected,
-                                    accent = needsColor,
-                                    onClick = { selectedBucketFilter = null }
-                                )
-                            }
-                            items(RuleBucket.entries, key = { it.name }) { bucket ->
-                                val selected = selectedBucketFilter == bucket
-                                val accent = when (bucket) {
-                                    RuleBucket.NEEDS -> needsColor
-                                    RuleBucket.WANTS -> wantsColor
-                                    RuleBucket.SAVINGS_DEBT -> savingsColor
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    isCategoryBreakdownExpanded = !isCategoryBreakdownExpanded
                                 }
-                                BucketFilterChip(
-                                    label = bucket.shortLabel(isBn),
-                                    selected = selected,
-                                    accent = accent,
-                                    onClick = {
-                                        selectedBucketFilter = if (selected) null else bucket
-                                    }
+                                .padding(vertical = 4.dp)
+                                .testTag("rule_planner_category_breakdown_toggle"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = heading,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = bilingualFontFamily(heading, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                if (totalCategoryCount > 0) {
+                                    val countBadge = CurrencyFormatter.formatNumber(totalCategoryCount, language)
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = needsColor.copy(alpha = if (isDark) 0.18f else 0.10f)
+                                    ) {
+                                        Text(
+                                            text = countBadge,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = bilingualFontFamily(countBadge, OutfitFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                color = needsColor,
+                                                fontSize = 11.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.65f),
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = if (isCategoryBreakdownExpanded) {
+                                            if (isBn) "সংকুচিত করুন" else "Collapse category breakdown"
+                                        } else {
+                                            if (isBn) "বিস্তারিত দেখুন" else "Expand category breakdown"
+                                        },
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .rotate(arrowRotation)
+                                    )
+                                }
                             }
                         }
 
-                        if (displayedList.isEmpty()) {
-                            val emptyMsg = if (isBn) "কোনো ক্যাটাগরি নেই" else "No categories"
-                            Text(
-                                text = emptyMsg,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = bilingualFontFamily(emptyMsg, OutfitFontFamily),
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                ),
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                        } else {
-                            displayedList.forEachIndexed { index, item ->
-                                val bucketColor = when (item.bucket) {
-                                    RuleBucket.NEEDS -> needsColor
-                                    RuleBucket.WANTS -> wantsColor
-                                    RuleBucket.SAVINGS_DEBT -> savingsColor
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            if (activeCalcTarget != null) commitAndCloseCalculator()
-                                            categoryBeingReassigned = item
-                                        }
-                                        .padding(vertical = 8.dp, horizontal = 4.dp)
-                                        .testTag("rule_category_row_${item.categoryKey}"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                        AnimatedVisibility(
+                            visible = isCategoryBreakdownExpanded,
+                            enter = expandVertically(animationSpec = tween(durationMillis = 220)) +
+                                fadeIn(animationSpec = tween(durationMillis = 180)),
+                            exit = shrinkVertically(animationSpec = tween(durationMillis = 180)) +
+                                fadeOut(animationSpec = tween(durationMillis = 140))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                // Filter pills: All / Needs / Wants / Savings
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.displayName,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontFamily = bilingualFontFamily(item.displayName, OutfitFontFamily),
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                    item(key = "filter_all") {
+                                        val selected = selectedBucketFilter == null
+                                        val label = if (isBn) "সব" else "All"
+                                        BucketFilterChip(
+                                            label = label,
+                                            selected = selected,
+                                            accent = needsColor,
+                                            onClick = { selectedBucketFilter = null }
                                         )
-                                        if (item.txCount > 0) {
-                                            val countStr = CurrencyFormatter.formatNumber(item.txCount, language)
-                                            val meta = if (isBn) "$countStr লেনদেন" else "${item.txCount} ${if (item.txCount == 1) "entry" else "entries"}"
-                                            Text(
-                                                text = meta,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = bilingualFontFamily(meta, OutfitFontFamily),
-                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f),
-                                                    fontSize = 11.sp
-                                                )
-                                            )
-                                        }
                                     }
-
-                                    Spacer(modifier = Modifier.width(8.dp))
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        if (item.amount > 0.0) {
-                                            val amtStr = CurrencyFormatter.format(item.amount, currencySymbol, language = language)
-                                            Text(
-                                                text = amtStr,
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontFamily = bilingualFontFamily(amtStr, OutfitFontFamily),
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    fontFeatureSettings = "tnum"
-                                                )
-                                            )
+                                    items(RuleBucket.entries, key = { it.name }) { bucket ->
+                                        val selected = selectedBucketFilter == bucket
+                                        val accent = when (bucket) {
+                                            RuleBucket.NEEDS -> needsColor
+                                            RuleBucket.WANTS -> wantsColor
+                                            RuleBucket.SAVINGS_DEBT -> savingsColor
                                         }
+                                        BucketFilterChip(
+                                            label = bucket.shortLabel(isBn),
+                                            selected = selected,
+                                            accent = accent,
+                                            onClick = {
+                                                selectedBucketFilter = if (selected) null else bucket
+                                            }
+                                        )
+                                    }
+                                }
 
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = bucketColor.copy(alpha = if (isDark) 0.20f else 0.12f)
+                                if (displayedList.isEmpty()) {
+                                    val emptyMsg = if (isBn) "কোনো ক্যাটাগরি নেই" else "No categories"
+                                    Text(
+                                        text = emptyMsg,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = bilingualFontFamily(emptyMsg, OutfitFontFamily),
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                        ),
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                } else {
+                                    displayedList.forEachIndexed { index, item ->
+                                        val bucketColor = when (item.bucket) {
+                                            RuleBucket.NEEDS -> needsColor
+                                            RuleBucket.WANTS -> wantsColor
+                                            RuleBucket.SAVINGS_DEBT -> savingsColor
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    if (activeCalcTarget != null) commitAndCloseCalculator()
+                                                    categoryBeingReassigned = item
+                                                }
+                                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                                                .testTag("rule_category_row_${item.categoryKey}"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                val bLabel = item.bucket.shortLabel(isBn)
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = bLabel,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = bilingualFontFamily(bLabel, OutfitFontFamily),
+                                                    text = item.displayName,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontFamily = bilingualFontFamily(item.displayName, OutfitFontFamily),
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = bucketColor,
-                                                        fontSize = 10.5.sp
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (item.txCount > 0) {
+                                                    val countStr = CurrencyFormatter.formatNumber(item.txCount, language)
+                                                    val meta = if (isBn) "$countStr লেনদেন" else "${item.txCount} ${if (item.txCount == 1) "entry" else "entries"}"
+                                                    Text(
+                                                        text = meta,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = bilingualFontFamily(meta, OutfitFontFamily),
+                                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f),
+                                                            fontSize = 11.sp
+                                                        )
                                                     )
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.Default.SwapHoriz,
-                                                    contentDescription = if (isBn) "গ্রুপ বদলান" else "Change bucket",
-                                                    tint = bucketColor,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.width(8.dp))
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                if (item.amount > 0.0) {
+                                                    val amtStr = CurrencyFormatter.format(item.amount, currencySymbol, language = language)
+                                                    Text(
+                                                        text = amtStr,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                                            fontFamily = bilingualFontFamily(amtStr, OutfitFontFamily),
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            fontFeatureSettings = "tnum"
+                                                        )
+                                                    )
+                                                }
+
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = bucketColor.copy(alpha = if (isDark) 0.20f else 0.12f)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                    ) {
+                                                        val bLabel = item.bucket.shortLabel(isBn)
+                                                        Text(
+                                                            text = bLabel,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontFamily = bilingualFontFamily(bLabel, OutfitFontFamily),
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = bucketColor,
+                                                                fontSize = 10.5.sp
+                                                            )
+                                                        )
+                                                        Icon(
+                                                            imageVector = Icons.Default.SwapHoriz,
+                                                            contentDescription = if (isBn) "গ্রুপ বদলান" else "Change bucket",
+                                                            tint = bucketColor,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
-                                    }
-                                }
 
-                                if (index < displayedList.lastIndex) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f))
+                                        if (index < displayedList.lastIndex) {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1718,13 +1812,14 @@ fun Rule503020PlannerScreen(
             }
         }
 
-        // Overlay 3: In-App Calculator Keypad (zIndex 9-10, always above modal sheets)
+        // Overlay 3: In-App Calculator Keypad (zIndex 12, always above modal sheets; top-aligned for Rule Split %)
         PlanToolCalculatorOverlay(
             visible = activeCalcTarget != null,
             fieldLabel = calcFieldLabel,
             expression = activeCalcTarget?.let(::getCalcExpression).orEmpty(),
             currencySymbol = calcSymbol,
             language = language,
+            alignTop = lastCalcAlignTop,
             onExpressionChange = { nextExpr ->
                 activeCalcTarget?.let { setCalcExpression(it, nextExpr) }
             },

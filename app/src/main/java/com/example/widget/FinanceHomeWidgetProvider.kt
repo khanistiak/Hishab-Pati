@@ -876,22 +876,49 @@ internal object FinanceWidgetRenderer {
             (expandedTypo.rowTitleDp * 1.20f) + 2f + (expandedTypo.rowSubtitleDp * 1.20f)
         )
         val baseRowPadVertDp = expandedTypo.baseRowPadVertDp
-        val singleRowBaseHeightDp = (baseRowPadVertDp * 2f) + rowContentHeightDp
-        val baseRowStepDp = singleRowBaseHeightDp + 1f
-        val subPixelSafetyDp = 4f
+        val lastRowBaseBottomPadDp = (baseRowPadVertDp * 0.50f).coerceIn(2.2f, 3.8f)
+        val subPixelSafetyDp = 2f
         val availableForListDp = safeHeightDp - actualExpandedHeroDp - txHeaderChromeDp - subPixelSafetyDp
 
-        val (maxRows, effectiveBaseRowPadVertDp) = when {
-            availableForListDp >= singleRowBaseHeightDp -> {
-                val count = ((availableForListDp + 1f) / baseRowStepDp).toInt().coerceIn(1, MAX_EXPANDED_ROWS)
-                count to baseRowPadVertDp
+        fun rowsTotalHeightDp(rowCount: Int, rowPadVertDp: Float, lastBottomDp: Float): Float {
+            if (rowCount <= 0) return 0f
+            val dividersDp = (rowCount - 1) * 1f
+            val padCount = (rowCount * 2) - 1
+            return (rowCount * rowContentHeightDp) + dividersDp + (padCount * rowPadVertDp) + lastBottomDp
+        }
+
+        val minComfortRowPadVertDp = 3.8f
+        val (maxRows, effectiveBaseRowPadVertDp) = run {
+            var fittedCount = 0
+            for (n in MAX_EXPANDED_ROWS downTo 1) {
+                if (rowsTotalHeightDp(n, baseRowPadVertDp, lastRowBaseBottomPadDp) <= availableForListDp) {
+                    fittedCount = n
+                    break
+                }
             }
-            // Allow 1 cleanly fitted row on compact 4x3 heights with slightly tighter row padding if it truly fits
-            availableForListDp >= (rowContentHeightDp + 8f) -> {
-                val tightPad = ((availableForListDp - rowContentHeightDp) / 2f).coerceIn(4f, baseRowPadVertDp)
-                1 to tightPad
+            if (fittedCount in 1 until MAX_EXPANDED_ROWS) {
+                val nextN = fittedCount + 1
+                val nextHalfPads = (nextN * 2) - 1
+                val nextContentAndDividers = (nextN * rowContentHeightDp) + (nextN - 1) * 1f + lastRowBaseBottomPadDp
+                val candidatePad = (availableForListDp - nextContentAndDividers) / nextHalfPads
+                if (candidatePad >= minComfortRowPadVertDp) {
+                    nextN to candidatePad.coerceAtMost(baseRowPadVertDp)
+                } else {
+                    fittedCount to baseRowPadVertDp
+                }
+            } else if (fittedCount >= 1) {
+                fittedCount to baseRowPadVertDp
+            } else {
+                // Allow 1 cleanly fitted row on compact 4x3 heights with slightly tighter row padding if it truly fits
+                val singleMinNeeded = rowContentHeightDp + minComfortRowPadVertDp + lastRowBaseBottomPadDp
+                if (availableForListDp >= singleMinNeeded) {
+                    val tightPad = (availableForListDp - rowContentHeightDp - lastRowBaseBottomPadDp)
+                        .coerceIn(minComfortRowPadVertDp, baseRowPadVertDp)
+                    1 to tightPad
+                } else {
+                    0 to baseRowPadVertDp
+                }
             }
-            else -> 0 to baseRowPadVertDp
         }
 
         val isExpanded = maxRows > 0
@@ -1167,15 +1194,13 @@ internal object FinanceWidgetRenderer {
                 WidgetExpandedSection.SAVINGS_GOALS -> snapshot.goalItems.size
             }
             val shownCount = availableSectionItemCount.coerceIn(0, maxRows)
-            val usedByRowsDp = if (shownCount > 0) {
-                (shownCount * (rowContentHeightDp + effectiveBaseRowPadVertDp * 2f)) + (shownCount - 1) * 1f
-            } else {
-                0f
-            }
+            val usedByRowsDp = rowsTotalHeightDp(shownCount, effectiveBaseRowPadVertDp, lastRowBaseBottomPadDp)
             val leftoverDp = (availableForListDp - usedByRowsDp).coerceAtLeast(0f)
-            // Distribute remaining vertical slack cleanly across rows (never dumping excess empty padding at the bottom)
+            // Distribute remaining vertical slack cleanly across interior row padding while keeping
+            // the bottom area below the last row minimal and intentional.
+            val activeHalfPads = ((shownCount * 2) - 1).coerceAtLeast(1)
             val extraRowPadEachSideDp = if (shownCount > 0 && shownCount == maxRows) {
-                ((leftoverDp * 0.78f) / (shownCount * 2f)).coerceIn(0f, 5.5f)
+                ((leftoverDp * 0.90f) / activeHalfPads).coerceIn(0f, 7.5f)
             } else {
                 0f
             }
@@ -1184,6 +1209,8 @@ internal object FinanceWidgetRenderer {
             val sectionPadBottomPx = (sectionPadBottomDp * density).roundToInt()
             val rowPadHorizPx = (2f * density).roundToInt()
             val rowPadVertPx = ((effectiveBaseRowPadVertDp + extraRowPadEachSideDp) * density).roundToInt()
+            val lastRowBottomPadDp = lastRowBaseBottomPadDp + (extraRowPadEachSideDp * 0.25f).coerceAtMost(2.0f)
+            val lastRowBottomPadPx = (lastRowBottomPadDp * density).roundToInt()
 
             runCatching {
                 views.setViewPadding(
@@ -1203,6 +1230,7 @@ internal object FinanceWidgetRenderer {
                         items.size,
                         rowPadHorizPx,
                         rowPadVertPx,
+                        lastRowBottomPadPx,
                         lowerTitleColor,
                         lowerSubtitleColor,
                         lowerDividerColor
@@ -1231,6 +1259,7 @@ internal object FinanceWidgetRenderer {
                         items.size,
                         rowPadHorizPx,
                         rowPadVertPx,
+                        lastRowBottomPadPx,
                         lowerTitleColor,
                         lowerSubtitleColor,
                         lowerDividerColor
@@ -1259,6 +1288,7 @@ internal object FinanceWidgetRenderer {
                         items.size,
                         rowPadHorizPx,
                         rowPadVertPx,
+                        lastRowBottomPadPx,
                         lowerTitleColor,
                         lowerSubtitleColor,
                         lowerDividerColor
@@ -1287,6 +1317,7 @@ internal object FinanceWidgetRenderer {
                         items.size,
                         rowPadHorizPx,
                         rowPadVertPx,
+                        lastRowBottomPadPx,
                         lowerTitleColor,
                         lowerSubtitleColor,
                         lowerDividerColor
@@ -1315,6 +1346,7 @@ internal object FinanceWidgetRenderer {
                         items.size,
                         rowPadHorizPx,
                         rowPadVertPx,
+                        lastRowBottomPadPx,
                         lowerTitleColor,
                         lowerSubtitleColor,
                         lowerDividerColor
@@ -1412,6 +1444,7 @@ internal object FinanceWidgetRenderer {
         itemCount: Int,
         rowPadHorizPx: Int,
         rowPadVertPx: Int,
+        lastRowBottomPadPx: Int,
         titleColor: Int,
         subtitleColor: Int,
         dividerColor: Int,
@@ -1430,13 +1463,20 @@ internal object FinanceWidgetRenderer {
                     views.setViewVisibility(slot.rowId, View.GONE)
                     slot.dividerId?.let { views.setViewVisibility(it, View.GONE) }
                 } else {
+                    val isLastRow = index == itemCount - 1
                     views.setViewVisibility(slot.rowId, View.VISIBLE)
                     runCatching {
-                        views.setViewPadding(slot.rowId, rowPadHorizPx, rowPadVertPx, rowPadHorizPx, rowPadVertPx)
+                        views.setViewPadding(
+                            slot.rowId,
+                            rowPadHorizPx,
+                            rowPadVertPx,
+                            rowPadHorizPx,
+                            if (isLastRow) lastRowBottomPadPx else rowPadVertPx
+                        )
                     }
                     views.setTextColor(slot.titleId, titleColor)
                     views.setTextColor(slot.subtitleId, subtitleColor)
-                    val showDivider = index < itemCount - 1
+                    val showDivider = !isLastRow
                     slot.dividerId?.let { divId ->
                         views.setViewVisibility(divId, if (showDivider) View.VISIBLE else View.GONE)
                         if (showDivider) {
@@ -1817,15 +1857,15 @@ internal object FinanceWidgetRenderer {
         val smallestScreenWidthDp = config?.smallestScreenWidthDp?.takeIf { it > 0 } ?: 360
 
         // Gently dampen system fontScale extremes so phone display/font scaling keeps widget
-        // typography refined and proportional to in-app text without clipping bounds.
-        val userFontFactor = (1f + (rawFontScale - 1f) * 0.45f).coerceIn(0.92f, 1.06f)
+        // typography refined and proportional across devices without clipping bounds.
+        val userFontFactor = (1f + (rawFontScale - 1f) * 0.36f).coerceIn(0.94f, 1.08f)
 
-        // Minimal DPI compensation since widget text sizes already use density-independent dp
-        val dpiLegibilityFactor = when {
-            densityDpi >= 520 -> 1.02f
-            densityDpi <= 240 -> 0.97f
-            else -> 1.0f
-        }
+        // Smooth cross-device screen-width normalization (referenced to standard sw392dp)
+        // so phones with smaller display zoom (higher swDp -> physically smaller 1dp) don't look tiny
+        // and phones with larger display zoom (lower swDp -> physically larger 1dp) don't look oversized.
+        val swNorm = kotlin.math.sqrt((smallestScreenWidthDp / 392f).coerceIn(0.78f, 1.25f))
+            .coerceIn(0.93f, 1.08f)
+        val dpiLegibilityFactor = swNorm
 
         return WidgetDeviceMetrics(
             density = density,
@@ -1845,9 +1885,13 @@ internal object FinanceWidgetRenderer {
         val w = widthDp.toFloat().coerceAtLeast(105f)
         val h = heightDp.toFloat().coerceAtLeast(105f)
 
-        val wRatio = (w / 156f).coerceIn(0.76f, 1.32f)
-        val hRatio = (h / 162f).coerceIn(0.72f, 1.28f)
-        val sizeFactor = (wRatio * 0.54f + hRatio * 0.46f).coerceIn(0.78f, 1.26f)
+        // Normalize widget width relative to this device's typical 2-column cell width
+        // so standard 2x2 widgets share a consistent proportion across phones while still
+        // adapting smoothly when the user manually resizes the widget.
+        val expectedTwoColDp = (device.smallestScreenWidthDp * 0.42f).coerceIn(138f, 185f)
+        val wRatio = (w / expectedTwoColDp).coerceIn(0.78f, 1.28f)
+        val hRatio = (h / 162f).coerceIn(0.74f, 1.24f)
+        val sizeFactor = (wRatio * 0.56f + hRatio * 0.44f).coerceIn(0.80f, 1.24f)
 
         val padHorizDp = when {
             w < 132f -> 9
@@ -1875,20 +1919,20 @@ internal object FinanceWidgetRenderer {
             (((h - 110f) / 60f) * 2.8f + 4.0f).coerceIn(4.0f, 7.5f)
         }
 
-        val labelScale = (0.80f + 0.20f * sizeFactor) * device.dpiLegibilityFactor * device.userFontFactor
+        val labelScale = (0.84f + 0.16f * sizeFactor) * device.dpiLegibilityFactor * device.userFontFactor
 
-        val headerLabelPreferredDp = (10.2f * labelScale).coerceIn(9.2f, 12.0f)
-        val headerLabelMinDp = (8.4f * device.dpiLegibilityFactor).coerceIn(8.0f, 9.2f)
+        val headerLabelPreferredDp = (10.8f * labelScale).coerceIn(9.6f, 12.6f)
+        val headerLabelMinDp = (8.6f * device.dpiLegibilityFactor).coerceIn(8.2f, 9.5f)
 
-        val thisMonthBaseDp = (9.4f * labelScale).coerceIn(8.6f, 11.0f)
-        val pillLabelPreferredDp = (10.4f * labelScale).coerceIn(9.2f, 12.0f)
-        val pillLabelMinDp = (8.2f * device.dpiLegibilityFactor).coerceIn(7.8f, 9.0f)
-        val pillValueBaseDp = (11.5f * labelScale).coerceIn(10.0f, 13.6f)
-        val pillValueMinFullDp = (8.8f * device.dpiLegibilityFactor).coerceIn(8.4f, 9.6f)
+        val thisMonthBaseDp = (10.0f * labelScale).coerceIn(9.0f, 11.6f)
+        val pillLabelPreferredDp = (11.2f * labelScale).coerceIn(9.8f, 13.0f)
+        val pillLabelMinDp = (8.5f * device.dpiLegibilityFactor).coerceIn(8.0f, 9.4f)
+        val pillValueBaseDp = (12.5f * labelScale).coerceIn(10.6f, 14.5f)
+        val pillValueMinFullDp = (9.2f * device.dpiLegibilityFactor).coerceIn(8.6f, 10.2f)
 
         val isUltraShort = h < 126f
-        val thisMonthDp = if (isUltraShort) thisMonthBaseDp.coerceAtMost(9.2f) else thisMonthBaseDp
-        val pillValuePreferredDp = if (isUltraShort) pillValueBaseDp.coerceAtMost(10.8f) else pillValueBaseDp
+        val thisMonthDp = if (isUltraShort) thisMonthBaseDp.coerceAtMost(9.6f) else thisMonthBaseDp
+        val pillValuePreferredDp = if (isUltraShort) pillValueBaseDp.coerceAtMost(11.4f) else pillValueBaseDp
 
         // Ensure primary balance figure fits inside remaining vertical height without bottom clipping
         val innerHeightDp = (h - (padVertDp * 2f + 1.5f)).coerceAtLeast(78f)
@@ -1896,11 +1940,12 @@ internal object FinanceWidgetRenderer {
         val pillHeightDp = (pillPadVertDp * 2f) + maxOf(15f, pillValuePreferredDp * 1.28f)
         val bottomSectionHeightDp = (thisMonthDp * 1.22f) + 5f + (pillHeightDp * 2f) + 1f
         val maxBalanceBoxDp = (innerHeightDp - topRowChromeDp - bottomSectionHeightDp - 5f).coerceAtLeast(20f)
-        val maxSafeBalanceDp = (maxBalanceBoxDp / 1.24f).coerceIn(17.5f, 27.5f)
+        val maxSafeBalanceDp = (maxBalanceBoxDp / 1.24f).coerceIn(18.5f, 29.5f)
 
-        val rawBalancePreferredDp = (22.5f * (0.82f + 0.18f * sizeFactor) * device.userFontFactor).coerceIn(17.5f, 27.5f)
-        val balancePreferredDp = minOf(rawBalancePreferredDp, maxSafeBalanceDp).coerceAtLeast(17.5f)
-        val balanceMinFullDp = (12.2f * (0.88f + 0.12f * wRatio)).coerceIn(11.0f, 14.0f)
+        val rawBalancePreferredDp = (24.5f * (0.84f + 0.16f * sizeFactor) * device.dpiLegibilityFactor * device.userFontFactor)
+            .coerceIn(19.0f, 29.5f)
+        val balancePreferredDp = minOf(rawBalancePreferredDp, maxSafeBalanceDp).coerceAtLeast(18.5f)
+        val balanceMinFullDp = (12.6f * (0.88f + 0.12f * wRatio)).coerceIn(11.4f, 14.5f)
 
         return CompactTypographySpec(
             padHorizDp = padHorizDp,
@@ -1929,14 +1974,18 @@ internal object FinanceWidgetRenderer {
         val w = widthDp.toFloat().coerceAtLeast(150f)
         val h = heightDp.toFloat().coerceAtLeast(110f)
 
-        val wRatio = (w / 290f).coerceIn(0.76f, 1.36f)
+        // Normalize widget width against this device's expected 4-column width so the same
+        // 4x2 / 4x4 widget looks consistently sized across sw360dp..sw440dp phones while
+        // still scaling smoothly when resized wider or narrower.
+        val expectedFourColDp = (device.smallestScreenWidthDp * 0.84f).coerceIn(275f, 365f)
+        val wRatio = (w / expectedFourColDp).coerceIn(0.76f, 1.30f)
         val hRatio = if (isExpanded) {
-            (h / 300f).coerceIn(0.88f, 1.28f)
+            (h / 300f).coerceIn(0.88f, 1.24f)
         } else {
-            (h / 156f).coerceIn(0.76f, 1.22f)
+            (h / 156f).coerceIn(0.78f, 1.20f)
         }
-        val heroScale = (wRatio * 0.62f + hRatio * 0.38f).coerceIn(0.82f, 1.24f)
-        val textScale = (0.80f + 0.20f * heroScale) * device.dpiLegibilityFactor * device.userFontFactor
+        val heroScale = (wRatio * 0.64f + hRatio * 0.36f).coerceIn(0.82f, 1.22f)
+        val textScale = (0.84f + 0.16f * heroScale) * device.dpiLegibilityFactor * device.userFontFactor
 
         val padStartDp = when {
             w < 185f -> 14
@@ -1980,40 +2029,41 @@ internal object FinanceWidgetRenderer {
             w >= 320f -> 18f
             else -> 16f
         }
-        val sectionPadTopDp = (10.0f + (heroScale - 1f) * 5.0f).coerceIn(9.5f, 14.0f)
-        val sectionPadBottomDp = (8.5f + (heroScale - 1f) * 4.0f).coerceIn(8.0f, 11.5f)
-        val baseRowPadVertDp = (6.0f + (hRatio - 1f) * 3.5f).coerceIn(5.5f, 8.0f)
+        val sectionPadTopDp = (9.5f + (heroScale - 1f) * 4.0f).coerceIn(9.0f, 13.0f)
+        val sectionPadBottomDp = (4.5f + (heroScale - 1f) * 2.0f).coerceIn(4.0f, 6.5f)
+        val baseRowPadVertDp = (4.8f + (hRatio - 1f) * 2.5f).coerceIn(4.5f, 6.8f)
 
-        val headerLabelPreferredDp = (10.5f * textScale).coerceIn(9.5f, 12.2f)
-        val headerLabelMinDp = (8.5f * device.dpiLegibilityFactor).coerceIn(8.2f, 9.2f)
-        val thisMonthDp = (9.6f * textScale).coerceIn(8.8f, 11.2f)
-        val pillLabelPreferredDp = (10.8f * textScale).coerceIn(9.5f, 12.4f)
-        val pillLabelMinDp = (8.4f * device.dpiLegibilityFactor).coerceIn(8.0f, 9.2f)
-        val pillValuePreferredDp = (11.8f * textScale).coerceIn(10.2f, 13.8f)
-        val pillValueMinFullDp = (9.0f * device.dpiLegibilityFactor).coerceIn(8.6f, 9.8f)
+        val headerLabelPreferredDp = (11.0f * textScale).coerceIn(9.8f, 12.8f)
+        val headerLabelMinDp = (8.8f * device.dpiLegibilityFactor).coerceIn(8.4f, 9.6f)
+        val thisMonthDp = (10.2f * textScale).coerceIn(9.2f, 11.8f)
+        val pillLabelPreferredDp = (11.6f * textScale).coerceIn(10.0f, 13.4f)
+        val pillLabelMinDp = (8.8f * device.dpiLegibilityFactor).coerceIn(8.2f, 9.6f)
+        val pillValuePreferredDp = (13.0f * textScale).coerceIn(11.0f, 15.0f)
+        val pillValueMinFullDp = (9.5f * device.dpiLegibilityFactor).coerceIn(8.8f, 10.4f)
 
-        val rawBalancePreferredDp = (26.0f * (0.82f + 0.18f * heroScale) * device.userFontFactor).coerceIn(20.0f, 30.5f)
+        val rawBalancePreferredDp = (28.5f * (0.84f + 0.16f * heroScale) * device.dpiLegibilityFactor * device.userFontFactor)
+            .coerceIn(21.5f, 33.5f)
         val balancePreferredDp = if (!isExpanded && !useStackedPills) {
             val innerH = (h - padVertDp * 2f).coerceAtLeast(86f)
             val topChrome = 28f + 4f
             val bottomChrome = (9f + thisMonthDp * 1.20f) +
                 (6f + sidePillPadVertDp * 2f + maxOf(16f, pillValuePreferredDp * 1.28f))
-            val maxSafeBalanceDp = ((innerH - topChrome - bottomChrome - 4f) / 1.24f).coerceIn(19.0f, 30.5f)
+            val maxSafeBalanceDp = ((innerH - topChrome - bottomChrome - 4f) / 1.24f).coerceIn(20.0f, 33.5f)
             minOf(rawBalancePreferredDp, maxSafeBalanceDp)
         } else {
             rawBalancePreferredDp
         }
-        val balanceMinFullDp = (13.0f * (0.88f + 0.12f * wRatio)).coerceIn(11.5f, 15.0f)
+        val balanceMinFullDp = (13.5f * (0.88f + 0.12f * wRatio)).coerceIn(12.0f, 15.5f)
 
-        val listFactor = (wRatio * 0.65f + hRatio * 0.35f).coerceIn(0.84f, 1.26f)
-        val listScale = (0.80f + 0.20f * listFactor) * device.dpiLegibilityFactor * device.userFontFactor
-        val sectionTitleDp = (12.6f * listScale).coerceIn(11.2f, 14.2f)
-        val seeAllDp = (11.4f * listScale).coerceIn(10.2f, 13.0f)
-        val emptyStateDp = (11.2f * listScale).coerceIn(10.0f, 12.8f)
-        val rowTitleDp = (12.2f * listScale).coerceIn(11.0f, 13.8f)
-        val rowSubtitleDp = (10.2f * listScale).coerceIn(9.2f, 11.6f)
-        val rowAmountPreferredDp = (12.2f * listScale).coerceIn(10.8f, 13.8f)
-        val rowAmountMinDp = (9.5f * device.dpiLegibilityFactor).coerceIn(9.0f, 10.6f)
+        val listFactor = (wRatio * 0.65f + hRatio * 0.35f).coerceIn(0.84f, 1.24f)
+        val listScale = (0.84f + 0.16f * listFactor) * device.dpiLegibilityFactor * device.userFontFactor
+        val sectionTitleDp = (13.4f * listScale).coerceIn(11.8f, 15.0f)
+        val seeAllDp = (12.0f * listScale).coerceIn(10.6f, 13.4f)
+        val emptyStateDp = (11.8f * listScale).coerceIn(10.4f, 13.2f)
+        val rowTitleDp = (13.2f * listScale).coerceIn(11.8f, 14.8f)
+        val rowSubtitleDp = (11.0f * listScale).coerceIn(9.8f, 12.4f)
+        val rowAmountPreferredDp = (13.2f * listScale).coerceIn(11.6f, 14.8f)
+        val rowAmountMinDp = (9.8f * device.dpiLegibilityFactor).coerceIn(9.2f, 11.0f)
 
         return HomeTypographySpec(
             padStartDp = padStartDp,
@@ -2355,8 +2405,8 @@ internal object FinanceWidgetRenderer {
         } else {
             R.drawable.ic_widget_vertical_dotted_divider
         }
-        val dayTextDp = (typo.rowTitleDp * 1.02f).coerceIn(11.2f, 14.2f)
-        val weekdayTextDp = (typo.rowSubtitleDp * 0.84f).coerceIn(8.0f, 9.6f)
+        val dayTextDp = (typo.rowTitleDp * 1.03f).coerceIn(12.2f, 15.2f)
+        val weekdayTextDp = (typo.rowSubtitleDp * 0.86f).coerceIn(8.8f, 10.6f)
 
         runCatching {
             views.setViewVisibility(slot.badgeId, View.GONE)

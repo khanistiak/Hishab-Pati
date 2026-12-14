@@ -348,7 +348,10 @@ fun CalculatorKeypad(
     onDismiss: () -> Unit,
     language: AppLanguage = AppLanguage.ENGLISH,
     currencySymbol: String = "৳",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    applyNavigationBarsPadding: Boolean = true,
+    compactMode: Boolean = false
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val view = LocalView.current
@@ -480,7 +483,7 @@ fun CalculatorKeypad(
     }
 
     val configuration = LocalConfiguration.current
-    val isCompactHeight = configuration.screenHeightDp < 620
+    val isCompactHeight = compactMode || configuration.screenHeightDp < 620
     val buttonElevation = if (isDark) 0.dp else 1.dp
     val buttonShape = RoundedCornerShape(if (isCompactHeight) 14.dp else 16.dp)
     val buttonHeight = if (isCompactHeight) 40.dp else 52.dp
@@ -501,7 +504,7 @@ fun CalculatorKeypad(
                 indication = null
             ) { }
             .testTag("calculator_keypad_sheet"),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = shape,
         color = sheetBg,
         border = BorderStroke(
             width = 1.dp,
@@ -513,8 +516,13 @@ fun CalculatorKeypad(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp)
+                .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = if (compactMode) 12.dp else 14.dp
+                )
         ) {
             // Drag handle (36.dp × 4.dp) & Dismiss Chevron
             Box(

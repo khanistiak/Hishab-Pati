@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -47,10 +46,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -58,7 +54,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,7 +72,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1628,180 +1622,33 @@ fun AccountDetailScreen(
         )
     }
 
-    // Pay Credit Card Bill Dialog
+    // Pay Credit Card Bill Bottom Sheet
     if (showPayBillDialog) {
         val nonCcAccounts = remember(accounts) {
             accounts.filter { it.type != AccountType.CREDIT_CARD && it.isSpendingEligible() }
         }
-        var selectedSourceAccountId by remember {
-            mutableStateOf(nonCcAccounts.firstOrNull()?.id ?: "")
+        val statementDueTarget = if (selectedCycle.remainingDue > CREDIT_CARD_DUE_THRESHOLD) {
+            selectedCycle.remainingDue
+        } else {
+            selectedCycle.billAmount
         }
-        var paymentAmountText by remember {
-            mutableStateOf(outstandingAmount.toString())
-        }
-        var paymentNote by remember {
-            mutableStateOf("Bill payment for ${account.name}")
-        }
-        var sourceExpanded by remember { mutableStateOf(false) }
 
-        AlertDialog(
-            onDismissRequest = { showPayBillDialog = false },
-            containerColor = Color(0xFFF4F6F9),
-            shape = RoundedCornerShape(28.dp),
-            title = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(bottom = 4.dp)
-                    ) {
-                        Text(
-                            text = account.name,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            ),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                    }
-                    Text(
-                        text = "Pay Credit Card Bill",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    )
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.White,
-                        shadowElevation = 1.dp,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "Pay From Account",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-
-                            ExposedDropdownMenuBox(
-                                expanded = sourceExpanded,
-                                onExpandedChange = { sourceExpanded = it }
-                            ) {
-                                val sourceAccount = accounts.firstOrNull { it.id == selectedSourceAccountId }
-                                OutlinedTextField(
-                                    value = sourceAccount?.let { "${it.name} (${CurrencyFormatter.format(it.balance, currencySymbol)})" } ?: "Select Account",
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = sourceExpanded) },
-                                    modifier = Modifier
-                                        .menuAnchor()
-                                        .fillMaxWidth(),
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = sourceExpanded,
-                                    onDismissRequest = { sourceExpanded = false }
-                                ) {
-                                    nonCcAccounts.forEach { acc ->
-                                        DropdownMenuItem(
-                                            text = { Text("${acc.name} — ${CurrencyFormatter.format(acc.balance, currencySymbol)}") },
-                                            onClick = {
-                                                selectedSourceAccountId = acc.id
-                                                sourceExpanded = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(2.dp))
-
-                            Text(
-                                text = "Payment Amount",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-
-                            OutlinedTextField(
-                                value = paymentAmountText,
-                                onValueChange = { paymentAmountText = it },
-                                label = { Text("Enter amount") },
-                                prefix = { Text("$currencySymbol ", fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                            )
-
-                            // Quick amount chips: Full Outstanding vs Statement Bill
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FilterChip(
-                                    selected = paymentAmountText == outstandingAmount.toString(),
-                                    onClick = { paymentAmountText = outstandingAmount.toString() },
-                                    label = { Text("Full (${CurrencyFormatter.format(outstandingAmount, currencySymbol)})") },
-                                    shape = RoundedCornerShape(50)
-                                )
-                                val statementDueTarget = if (selectedCycle.remainingDue > CREDIT_CARD_DUE_THRESHOLD) {
-                                    selectedCycle.remainingDue
-                                } else {
-                                    selectedCycle.billAmount
-                                }
-                                FilterChip(
-                                    selected = paymentAmountText == statementDueTarget.toString(),
-                                    onClick = { paymentAmountText = statementDueTarget.toString() },
-                                    label = { Text("Statement Bill") },
-                                    shape = RoundedCornerShape(50)
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val amount = paymentAmountText.toDoubleOrNull() ?: 0.0
-                        if (amount > 0 && !amount.isNaN() && selectedSourceAccountId.isNotBlank()) {
-                            viewModel.recordCreditCardPayment(
-                                fromAccountId = selectedSourceAccountId,
-                                creditCardId = account.id,
-                                amount = amount,
-                                note = paymentNote
-                            )
-                            showPayBillDialog = false
-                        }
-                    },
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.height(46.dp)
-                ) {
-                    Text("Confirm Payment", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { showPayBillDialog = false },
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.height(46.dp)
-                ) {
-                    Text("Cancel", fontWeight = FontWeight.SemiBold)
-                }
+        PayCreditCardBillSheet(
+            creditCardAccount = account,
+            sourceAccounts = nonCcAccounts,
+            outstandingAmount = outstandingAmount,
+            statementDueTarget = statementDueTarget,
+            currencySymbol = currencySymbol,
+            language = language,
+            onDismiss = { showPayBillDialog = false },
+            onConfirmPayment = { fromAccountId, amount, note ->
+                viewModel.recordCreditCardPayment(
+                    fromAccountId = fromAccountId,
+                    creditCardId = account.id,
+                    amount = amount,
+                    note = note
+                )
+                showPayBillDialog = false
             }
         )
     }
