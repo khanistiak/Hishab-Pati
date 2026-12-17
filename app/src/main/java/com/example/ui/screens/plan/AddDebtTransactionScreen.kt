@@ -1005,31 +1005,13 @@ fun AddDebtTransactionScreen(
                                         .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(badgeShape)
-                                            .background(walletAccent.copy(alpha = if (isDark) 0.24f else 0.14f))
-                                            .border(
-                                                width = 0.75.dp,
-                                                color = walletAccent.copy(alpha = if (isDark) 0.34f else 0.28f),
-                                                shape = badgeShape
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = when (acc.type) {
-                                                AccountType.CREDIT_CARD -> Icons.Default.CreditCard
-                                                AccountType.BANK -> Icons.Default.AccountBalance
-                                                AccountType.CASH -> Icons.Default.Payments
-                                                AccountType.MFS -> Icons.Default.PhoneAndroid
-                                                else -> Icons.Default.Wallet
-                                            },
-                                            contentDescription = acc.name,
-                                            tint = walletAccent,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
+                                    com.example.ui.screens.accounts.HishabPatiMiniAccountCard(
+                                        account = acc,
+                                        currencySymbol = currencySymbol,
+                                        width = 46.dp,
+                                        height = 31.dp,
+                                        cornerRadius = 7.dp
+                                    )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(

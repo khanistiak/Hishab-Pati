@@ -1579,6 +1579,21 @@ internal object FinanceWidgetRenderer {
                 heroExpandedTopBgRes = R.drawable.bg_widget_hero_nordic_slate_top,
                 accentColor = Color.parseColor("#2B4C7E")
             )
+            ThemeColorOption.ROYAL_PLUM -> ThemeVisual(
+                heroCompactBgRes = R.drawable.bg_widget_hero_royal_violet,
+                heroExpandedTopBgRes = R.drawable.bg_widget_hero_royal_violet_top,
+                accentColor = Color.parseColor("#701A75")
+            )
+            ThemeColorOption.COPPER_BRONZE -> ThemeVisual(
+                heroCompactBgRes = R.drawable.bg_widget_hero_warm_terracotta,
+                heroExpandedTopBgRes = R.drawable.bg_widget_hero_warm_terracotta_top,
+                accentColor = Color.parseColor("#9A5523")
+            )
+            ThemeColorOption.COBALT_BLUE -> ThemeVisual(
+                heroCompactBgRes = R.drawable.bg_widget_hero_ocean_blue,
+                heroExpandedTopBgRes = R.drawable.bg_widget_hero_ocean_blue_top,
+                accentColor = Color.parseColor("#2563EB")
+            )
         }
     }
 

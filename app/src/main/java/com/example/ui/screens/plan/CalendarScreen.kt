@@ -1,6 +1,7 @@
 package com.example.ui.screens.plan
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -174,9 +176,14 @@ fun CalendarScreen(
         ) {
             // Segmented Control: Month vs Agenda
             item {
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    color = if (isDark) Color(0xFF1E293B).copy(alpha = 0.92f) else Color(0xFFE6ECF4),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 6.dp)
@@ -185,23 +192,28 @@ fun CalendarScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(4.dp)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val isMonthSelected = viewMode == CalendarViewMode.MONTH
+                        val isAgendaSelected = viewMode == CalendarViewMode.AGENDA
+
                         // Month tab
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = if (viewMode == CalendarViewMode.MONTH) MaterialTheme.colorScheme.surface else Color.Transparent,
+                            color = if (isMonthSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(20.dp))
-                                .clickable { viewMode = CalendarViewMode.MONTH },
-                            shadowElevation = if (viewMode == CalendarViewMode.MONTH) 2.dp else 0.dp
+                                .clickable { viewMode = CalendarViewMode.MONTH }
+                                .testTag("calendar_tab_month"),
+                            shadowElevation = if (isMonthSelected) 2.dp else 0.dp
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                 Text(
                                     text = AppStrings.t("month", language),
-                                    fontWeight = if (viewMode == CalendarViewMode.MONTH) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (viewMode == CalendarViewMode.MONTH) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    fontWeight = if (isMonthSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isMonthSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f),
                                     fontSize = 14.sp
                                 )
                             }
@@ -210,18 +222,19 @@ fun CalendarScreen(
                         // Agenda tab
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = if (viewMode == CalendarViewMode.AGENDA) MaterialTheme.colorScheme.surface else Color.Transparent,
+                            color = if (isAgendaSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(20.dp))
-                                .clickable { viewMode = CalendarViewMode.AGENDA },
-                            shadowElevation = if (viewMode == CalendarViewMode.AGENDA) 2.dp else 0.dp
+                                .clickable { viewMode = CalendarViewMode.AGENDA }
+                                .testTag("calendar_tab_agenda"),
+                            shadowElevation = if (isAgendaSelected) 2.dp else 0.dp
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                 Text(
                                     text = AppStrings.t("agenda", language),
-                                    fontWeight = if (viewMode == CalendarViewMode.AGENDA) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (viewMode == CalendarViewMode.AGENDA) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    fontWeight = if (isAgendaSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isAgendaSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f),
                                     fontSize = 14.sp
                                 )
                             }

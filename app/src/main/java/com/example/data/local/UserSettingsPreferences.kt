@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.isSpendingEligible
+import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.ui.BalanceCardStyle
 import com.example.ui.DEFAULT_HOME_SECTIONS
@@ -67,6 +68,61 @@ enum class AppLockAutoLockOption(
     }
 }
 
+enum class WalletCardDesign(
+    val storageKey: String,
+    val englishLabel: String,
+    val banglaLabel: String
+) {
+    FACETED_GOLD("faceted_gold", "Faceted Gold", "ফ্যাসেটেড গোল্ড"),
+    SILK_RIBBON("silk_ribbon", "Silk Wave", "সিল্ক ওয়েভ"),
+    ORIGAMI_PRISM("origami_prism", "Origami", "অরিগামি"),
+    MINIMAL_MATTE("minimal_matte", "Minimal", "মিনিমাল"),
+    DIAGONAL_CUT("diagonal_cut", "Diagonal Cut", "ডায়াগোনাল কাট"),
+    CONTOUR_DASH("contour_dash", "Contour Dash", "কনট্যুর ড্যাশ"),
+    ROSETTE_LINES("rosette_lines", "Rosette Lines", "রোজেট লাইন"),
+    JAMDANI_HERITAGE("jamdani_heritage", "Jamdani Heritage", "জামদানি ঐতিহ্য"),
+    TITANIUM_CARBON("titanium_carbon", "Titanium Carbon", "টাইটেনিয়াম কার্বন"),
+    AURORA_PRISM("aurora_prism", "Aurora Prism", "অরোরা প্রিজম"),
+    NEON_PRISM("neon_prism", "Neon Prism", "নিয়ন প্রিজম"),
+    TERRACOTTA_WAVE("terracotta_wave", "Terracotta Wave", "টেরাকোটা ওয়েভ"),
+    CARBON_WEAVE("carbon_weave", "Carbon Weave", "কার্বন ওয়েভ"),
+    AURORA_MIST("aurora_mist", "Aurora Mist", "অরোরা মিস্ট"),
+    BRONZE_DUNES("bronze_dunes", "Bronze Dunes", "ব্রোঞ্জ ডিউনস"),
+    INDIGO_GRID("indigo_grid", "Indigo Grid", "ইন্ডিগো গ্রিড");
+
+    fun displayLabel(isBangla: Boolean): String = if (isBangla) banglaLabel else englishLabel
+
+    companion object {
+        fun fromKey(key: String?, fallback: WalletCardDesign): WalletCardDesign {
+            if (key.isNullOrBlank()) return fallback
+            return entries.firstOrNull { it.storageKey.equals(key, ignoreCase = true) } ?: fallback
+        }
+
+        fun defaultFor(type: AccountType): WalletCardDesign = when (type) {
+            AccountType.BANK -> SILK_RIBBON
+            AccountType.CREDIT_CARD -> FACETED_GOLD
+            AccountType.CASH -> MINIMAL_MATTE
+            AccountType.MFS -> ORIGAMI_PRISM
+            AccountType.OTHER -> SILK_RIBBON
+        }
+    }
+}
+
+data class CategoryCardDesigns(
+    val bank: WalletCardDesign = WalletCardDesign.SILK_RIBBON,
+    val creditCard: WalletCardDesign = WalletCardDesign.FACETED_GOLD,
+    val cash: WalletCardDesign = WalletCardDesign.MINIMAL_MATTE,
+    val mfs: WalletCardDesign = WalletCardDesign.ORIGAMI_PRISM
+) {
+    fun forType(type: AccountType): WalletCardDesign = when (type) {
+        AccountType.BANK -> bank
+        AccountType.CREDIT_CARD -> creditCard
+        AccountType.CASH -> cash
+        AccountType.MFS -> mfs
+        AccountType.OTHER -> bank
+    }
+}
+
 data class ExtendedSettingsState(
     // Notification Manager (calm, high-value defaults; Daily Expense Reminder opt-in OFF by default)
     val notificationsEnabled: Boolean = true,
@@ -107,10 +163,24 @@ data class ExtendedSettingsState(
     val appLockAutoLockOption: String = AppLockAutoLockOption.INSTANT.storageKey,
     val hasAppLockPin: Boolean = false,
     val hasSecurityQuestions: Boolean = false,
-    val hapticFeedbackEnabled: Boolean = true
+    val hapticFeedbackEnabled: Boolean = true,
+
+    // Appearance: Text scale & per-category wallet card designs
+    val textScale: Float = 1.0f,
+    val bankCardDesign: String = WalletCardDesign.SILK_RIBBON.storageKey,
+    val creditCardDesign: String = WalletCardDesign.FACETED_GOLD.storageKey,
+    val cashCardDesign: String = WalletCardDesign.MINIMAL_MATTE.storageKey,
+    val mfsCardDesign: String = WalletCardDesign.ORIGAMI_PRISM.storageKey
 ) {
     val effectiveBillingCycleStartDay: Int
         get() = if (useCustomBillingCycle) billingCycleStartDay.coerceIn(1, 31) else 1
+
+    fun categoryCardDesigns(): CategoryCardDesigns = CategoryCardDesigns(
+        bank = WalletCardDesign.fromKey(bankCardDesign, WalletCardDesign.SILK_RIBBON),
+        creditCard = WalletCardDesign.fromKey(creditCardDesign, WalletCardDesign.FACETED_GOLD),
+        cash = WalletCardDesign.fromKey(cashCardDesign, WalletCardDesign.MINIMAL_MATTE),
+        mfs = WalletCardDesign.fromKey(mfsCardDesign, WalletCardDesign.ORIGAMI_PRISM)
+    )
 
     fun withMasterNotificationsToggled(enabled: Boolean): ExtendedSettingsState {
         return if (!enabled) {
@@ -401,7 +471,24 @@ object UserSettingsPreferences {
                 ).storageKey,
                 hasAppLockPin = hasAppLockPin(context),
                 hasSecurityQuestions = hasSecurityQuestions(context),
-                hapticFeedbackEnabled = prefs.getBoolean("hapticFeedbackEnabled", true)
+                hapticFeedbackEnabled = prefs.getBoolean("hapticFeedbackEnabled", true),
+                textScale = prefs.getFloat("appTextScale", 1.0f).coerceIn(0.85f, 1.20f),
+                bankCardDesign = WalletCardDesign.fromKey(
+                    prefs.getString("bankCardDesign", WalletCardDesign.SILK_RIBBON.storageKey),
+                    WalletCardDesign.SILK_RIBBON
+                ).storageKey,
+                creditCardDesign = WalletCardDesign.fromKey(
+                    prefs.getString("creditCardDesign", WalletCardDesign.FACETED_GOLD.storageKey),
+                    WalletCardDesign.FACETED_GOLD
+                ).storageKey,
+                cashCardDesign = WalletCardDesign.fromKey(
+                    prefs.getString("cashCardDesign", WalletCardDesign.MINIMAL_MATTE.storageKey),
+                    WalletCardDesign.MINIMAL_MATTE
+                ).storageKey,
+                mfsCardDesign = WalletCardDesign.fromKey(
+                    prefs.getString("mfsCardDesign", WalletCardDesign.ORIGAMI_PRISM.storageKey),
+                    WalletCardDesign.ORIGAMI_PRISM
+                ).storageKey
             )
         } catch (_: Exception) {
             ExtendedSettingsState()
@@ -443,6 +530,11 @@ object UserSettingsPreferences {
                 .putBoolean("useScreenLock", state.useScreenLock)
                 .putString("appLockAutoLockOption", AppLockAutoLockOption.fromKey(state.appLockAutoLockOption).storageKey)
                 .putBoolean("hapticFeedbackEnabled", state.hapticFeedbackEnabled)
+                .putFloat("appTextScale", state.textScale.coerceIn(0.85f, 1.20f))
+                .putString("bankCardDesign", WalletCardDesign.fromKey(state.bankCardDesign, WalletCardDesign.SILK_RIBBON).storageKey)
+                .putString("creditCardDesign", WalletCardDesign.fromKey(state.creditCardDesign, WalletCardDesign.FACETED_GOLD).storageKey)
+                .putString("cashCardDesign", WalletCardDesign.fromKey(state.cashCardDesign, WalletCardDesign.MINIMAL_MATTE).storageKey)
+                .putString("mfsCardDesign", WalletCardDesign.fromKey(state.mfsCardDesign, WalletCardDesign.ORIGAMI_PRISM).storageKey)
                 .apply()
         } catch (_: Exception) {
             // Safely ignore storage errors so notification toggles never crash
@@ -857,6 +949,11 @@ object UserSettingsPreferences {
             put("useScreenLock", state.useScreenLock)
             put("appLockAutoLockOption", AppLockAutoLockOption.fromKey(state.appLockAutoLockOption).storageKey)
             put("hapticFeedbackEnabled", state.hapticFeedbackEnabled)
+            put("appTextScale", state.textScale.coerceIn(0.85f, 1.20f).toDouble())
+            put("bankCardDesign", WalletCardDesign.fromKey(state.bankCardDesign, WalletCardDesign.SILK_RIBBON).storageKey)
+            put("creditCardDesign", WalletCardDesign.fromKey(state.creditCardDesign, WalletCardDesign.FACETED_GOLD).storageKey)
+            put("cashCardDesign", WalletCardDesign.fromKey(state.cashCardDesign, WalletCardDesign.MINIMAL_MATTE).storageKey)
+            put("mfsCardDesign", WalletCardDesign.fromKey(state.mfsCardDesign, WalletCardDesign.ORIGAMI_PRISM).storageKey)
         }
     }
 
@@ -934,7 +1031,40 @@ object UserSettingsPreferences {
                 ).storageKey,
                 hasAppLockPin = fallback.hasAppLockPin,
                 hasSecurityQuestions = fallback.hasSecurityQuestions,
-                hapticFeedbackEnabled = obj.optBoolean("hapticFeedbackEnabled", fallback.hapticFeedbackEnabled)
+                hapticFeedbackEnabled = obj.optBoolean("hapticFeedbackEnabled", fallback.hapticFeedbackEnabled),
+                textScale = obj.optDouble("appTextScale", fallback.textScale.toDouble()).toFloat().coerceIn(0.85f, 1.20f),
+                bankCardDesign = WalletCardDesign.fromKey(
+                    if (obj.has("bankCardDesign") && !obj.isNull("bankCardDesign")) {
+                        obj.optString("bankCardDesign", fallback.bankCardDesign)
+                    } else {
+                        fallback.bankCardDesign
+                    },
+                    WalletCardDesign.SILK_RIBBON
+                ).storageKey,
+                creditCardDesign = WalletCardDesign.fromKey(
+                    if (obj.has("creditCardDesign") && !obj.isNull("creditCardDesign")) {
+                        obj.optString("creditCardDesign", fallback.creditCardDesign)
+                    } else {
+                        fallback.creditCardDesign
+                    },
+                    WalletCardDesign.FACETED_GOLD
+                ).storageKey,
+                cashCardDesign = WalletCardDesign.fromKey(
+                    if (obj.has("cashCardDesign") && !obj.isNull("cashCardDesign")) {
+                        obj.optString("cashCardDesign", fallback.cashCardDesign)
+                    } else {
+                        fallback.cashCardDesign
+                    },
+                    WalletCardDesign.MINIMAL_MATTE
+                ).storageKey,
+                mfsCardDesign = WalletCardDesign.fromKey(
+                    if (obj.has("mfsCardDesign") && !obj.isNull("mfsCardDesign")) {
+                        obj.optString("mfsCardDesign", fallback.mfsCardDesign)
+                    } else {
+                        fallback.mfsCardDesign
+                    },
+                    WalletCardDesign.ORIGAMI_PRISM
+                ).storageKey
             )
         }.getOrDefault(fallback)
     }

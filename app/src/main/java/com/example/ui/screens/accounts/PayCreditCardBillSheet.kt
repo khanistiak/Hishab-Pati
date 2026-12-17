@@ -950,10 +950,12 @@ private fun PayFromAccountBentoCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                CategoryIcon(
-                    iconName = account.iconName,
-                    colorHex = account.colorHex,
-                    size = 32.dp
+                HishabPatiMiniAccountCard(
+                    account = account,
+                    currencySymbol = currencySymbol,
+                    width = 44.dp,
+                    height = 29.dp,
+                    cornerRadius = 6.5.dp
                 )
 
                 if (isSelected) {

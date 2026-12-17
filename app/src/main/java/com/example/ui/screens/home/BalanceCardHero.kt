@@ -264,14 +264,16 @@ internal fun BalanceCardHero(
             drawRect(
                 brush = Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.00f to Color.White.copy(alpha = 0.24f),
-                        0.38f to Color.White.copy(alpha = 0.12f),
-                        0.48f to Color.White.copy(alpha = 0.02f),
-                        0.52f to Color.Black.copy(alpha = 0.06f),
+                        0.00f to Color.White.copy(alpha = 0.12f),
+                        0.24f to Color.White.copy(alpha = 0.03f),
+                        0.40f to Color.White.copy(alpha = 0.18f),
+                        0.51f to Color.White.copy(alpha = 0.03f),
+                        0.62f to Color.Black.copy(alpha = 0.13f),
+                        0.78f to Color.Black.copy(alpha = 0.055f),
                         1.00f to Color.Transparent
                     ),
-                    start = Offset(0f, 0f),
-                    end = Offset(w * 0.85f, h * 1.15f)
+                    start = Offset(w * 0.06f, 0f),
+                    end = Offset(w * 0.94f, h)
                 )
             )
 

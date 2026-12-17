@@ -1350,31 +1350,13 @@ fun AddDebtScreen(
                                                 .padding(horizontal = 12.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(36.dp)
-                                                    .clip(badgeShape)
-                                                    .background(walletAccent.copy(alpha = if (isDark) 0.24f else 0.14f))
-                                                    .border(
-                                                        width = 0.75.dp,
-                                                        color = walletAccent.copy(alpha = if (isDark) 0.34f else 0.28f),
-                                                        shape = badgeShape
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = when (acc.type) {
-                                                        AccountType.CREDIT_CARD -> Icons.Default.CreditCard
-                                                        AccountType.BANK -> Icons.Default.AccountBalance
-                                                        AccountType.CASH -> Icons.Default.Payments
-                                                        AccountType.MFS -> Icons.Default.PhoneAndroid
-                                                        else -> Icons.Default.Wallet
-                                                    },
-                                                    contentDescription = acc.name,
-                                                    tint = walletAccent,
-                                                    modifier = Modifier.size(19.dp)
-                                                )
-                                            }
+                                            com.example.ui.screens.accounts.HishabPatiMiniAccountCard(
+                                                account = acc,
+                                                currencySymbol = currencySymbol,
+                                                width = 46.dp,
+                                                height = 31.dp,
+                                                cornerRadius = 7.dp
+                                            )
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
@@ -1445,38 +1427,36 @@ private fun DebtTypeGlassSwitcher(
     val borrowedLabel = AppStrings.t("borrowed_tab", language)
     val lentLabel = AppStrings.t("lent_tab", language)
 
-    val borrowedAccent = if (isDark) Color(0xFFF87171) else Color(0xFFDC2626)
-    val lentAccent = if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-    val mutedSlate = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val borrowedFill = if (isDark) Color(0xFFEF4444) else Color(0xFFDC2626)
+    val lentFill = if (isDark) Color(0xFF10B981) else Color(0xFF059669)
+    val unselectedContent = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
 
-    val activeGlow by animateColorAsState(
-        targetValue = if (isPayable) Color(0xFFDC2626) else Color(0xFF059669),
+    val activePillColor by animateColorAsState(
+        targetValue = if (isPayable) borrowedFill else lentFill,
         animationSpec = tween(durationMillis = 220),
-        label = "debtTypeActiveGlow"
+        label = "debtTypeActivePillColor"
     )
     val trackBg = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+        Color(0xFF1E293B).copy(alpha = 0.92f)
     } else {
-        Color.White.copy(alpha = 0.58f)
+        Color(0xFFE6ECF4)
     }
-    val trackBorder = Color.White.copy(alpha = if (isDark) 0.14f else 0.52f)
-    val pillSurface = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
-    val pillRimBrush = if (isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.24f),
-                Color.White.copy(alpha = 0.08f),
-                Color.White.copy(alpha = 0.02f)
-            )
-        )
+    val trackBorder = if (isDark) {
+        Color.White.copy(alpha = 0.12f)
     } else {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.85f),
-                Color.White.copy(alpha = 0.40f)
-            )
-        )
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
+
+    val borrowedContentColor by animateColorAsState(
+        targetValue = if (isPayable) Color.White else unselectedContent,
+        animationSpec = tween(durationMillis = 200),
+        label = "debtTypeBorrowedContentColor"
+    )
+    val lentContentColor by animateColorAsState(
+        targetValue = if (!isPayable) Color.White else unselectedContent,
+        animationSpec = tween(durationMillis = 200),
+        label = "debtTypeLentContentColor"
+    )
 
     Box(
         modifier = Modifier
@@ -1504,14 +1484,13 @@ private fun DebtTypeGlassSwitcher(
                     .width(tabWidth)
                     .fillMaxHeight()
                     .shadow(
-                        elevation = 4.dp,
+                        elevation = if (isDark) 2.dp else 3.dp,
                         shape = CircleShape,
-                        ambientColor = activeGlow.copy(alpha = if (isDark) 0.22f else 0.14f),
-                        spotColor = activeGlow.copy(alpha = if (isDark) 0.30f else 0.22f)
+                        ambientColor = activePillColor.copy(alpha = 0.24f),
+                        spotColor = activePillColor.copy(alpha = 0.34f)
                     )
                     .clip(CircleShape)
-                    .background(pillSurface, CircleShape)
-                    .border(width = 1.dp, brush = pillRimBrush, shape = CircleShape)
+                    .background(activePillColor, CircleShape)
             )
 
             Row(
@@ -1530,7 +1509,7 @@ private fun DebtTypeGlassSwitcher(
                     Icon(
                         imageVector = Icons.Default.ArrowDownward,
                         contentDescription = borrowedLabel,
-                        tint = if (isPayable) borrowedAccent else mutedSlate,
+                        tint = borrowedContentColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1540,7 +1519,7 @@ private fun DebtTypeGlassSwitcher(
                             fontFamily = bilingualFontFamily(borrowedLabel, OutfitFontFamily),
                             fontWeight = if (isPayable) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 14.sp,
-                            color = if (isPayable) MaterialTheme.colorScheme.onSurface else mutedSlate
+                            color = borrowedContentColor
                         )
                     )
                 }
@@ -1557,7 +1536,7 @@ private fun DebtTypeGlassSwitcher(
                     Icon(
                         imageVector = Icons.Default.ArrowUpward,
                         contentDescription = lentLabel,
-                        tint = if (!isPayable) lentAccent else mutedSlate,
+                        tint = lentContentColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1567,7 +1546,7 @@ private fun DebtTypeGlassSwitcher(
                             fontFamily = bilingualFontFamily(lentLabel, OutfitFontFamily),
                             fontWeight = if (!isPayable) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 14.sp,
-                            color = if (!isPayable) MaterialTheme.colorScheme.onSurface else mutedSlate
+                            color = lentContentColor
                         )
                     )
                 }

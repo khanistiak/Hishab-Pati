@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -483,6 +483,12 @@ fun BudgetDetailsScreen(
         periodTransactions.groupBy { tx ->
             DateFormatter.localizeText(sdf.format(Date(tx.timestamp)), language)
         }
+    }
+    val accountsById = remember(accounts) {
+        accounts.associateBy { it.id }
+    }
+    val categoriesByName = remember(categories) {
+        categories.associateBy { it.name.trim().lowercase(Locale.US) }
     }
 
     val statusLabel = when {
@@ -1237,125 +1243,145 @@ fun BudgetDetailsScreen(
             } else {
                 groupedTransactions.forEach { (dateStr, txList) ->
                     val daySum = txList.sumOf { it.amount }
-                    item(key = "date_hdr_$dateStr") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 1.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val dateBadgeAccent = MaterialTheme.colorScheme.primary
-                            Surface(
-                                shape = RoundedCornerShape(7.dp),
-                                color = dateBadgeAccent.copy(alpha = if (isDark) 0.20f else 0.09f)
-                            ) {
-                                Text(
-                                    text = dateStr,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) androidx.compose.ui.graphics.lerp(dateBadgeAccent, Color.White, 0.36f) else dateBadgeAccent,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-
-                            Text(
-                                text = "-${CurrencyFormatter.format(daySum, currencySymbol, language = language)}",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    items(txList, key = { it.id }) { tx ->
-                        val account = remember(tx.accountId, accounts) {
-                            accounts.firstOrNull { it.id == tx.accountId }
-                        }
-                        val accountName = account?.name ?: AppStrings.t("cash", language)
-
-                        TranslucentCard(
-                            cornerRadius = BentoCardDefaults.CompactCornerRadius,
-                            isDarkTheme = isDark,
-                            onClick = { selectedTransactionForDetails = tx },
+                    item(key = "date_group_$dateStr") {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
-                                .testTag("transaction_item_${tx.id}")
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val txCat = remember(categories, tx.category) {
-                                    categories.firstOrNull { it.name.trim().equals(tx.category.trim(), ignoreCase = true) }
-                                }
-                                val txIcon = txCat?.iconName?.ifBlank { null } ?: iconName
-                                val txColor = txCat?.colorHex?.ifBlank { null } ?: colorHex
-                                CategoryIcon(
-                                    iconName = txIcon,
-                                    colorHex = txColor,
-                                    size = 38.dp
-                                )
-
-                                Spacer(modifier = Modifier.width(10.dp))
-
-                                val categoryMeta = buildString {
-                                    append(tx.category)
-                                    if (extendedSettings.enableSubcategories && tx.subcategory.isNotBlank()) {
-                                        append(" • ")
-                                        append(tx.subcategory)
-                                    }
-                                }
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                val dateBadgeAccent = MaterialTheme.colorScheme.primary
+                                Surface(
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = dateBadgeAccent.copy(alpha = if (isDark) 0.20f else 0.09f)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = tx.title.ifBlank { tx.category },
-                                            fontSize = 14.sp,
-                                            lineHeight = 18.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-
-                                        Spacer(modifier = Modifier.width(8.dp))
-
-                                        Text(
-                                            text = "- ${CurrencyFormatter.format(tx.amount, currencySymbol, language = language)}",
-                                            fontSize = 14.sp,
-                                            lineHeight = 18.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = ExpenseRed,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-
-                                    BalancedTwoSlotMetaRow(
-                                        startText = categoryMeta,
-                                        endText = accountName,
-                                        startStyle = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 11.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        endStyle = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        horizontalGap = 8.dp
+                                    Text(
+                                        text = dateStr,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDark) androidx.compose.ui.graphics.lerp(dateBadgeAccent, Color.White, 0.36f) else dateBadgeAccent,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
+                                }
+
+                                Text(
+                                    text = "-${CurrencyFormatter.format(daySum, currencySymbol, language = language)}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            TranslucentCard(
+                                cornerRadius = BentoCardDefaults.CornerRadius,
+                                isDarkTheme = isDark,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("budget_details_date_card_$dateStr")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    txList.forEachIndexed { index, tx ->
+                                        key(tx.id) {
+                                            val account = accountsById[tx.accountId]
+                                            val accountName = account?.name ?: AppStrings.t("cash", language)
+                                            val txCat = categoriesByName[tx.category.trim().lowercase(Locale.US)]
+                                            val txIcon = txCat?.iconName?.ifBlank { null } ?: iconName
+                                            val txColor = txCat?.colorHex?.ifBlank { null } ?: colorHex
+                                            val categoryMeta = buildString {
+                                                append(txCat?.getDisplayName(language) ?: tx.category)
+                                                if (extendedSettings.enableSubcategories && tx.subcategory.isNotBlank()) {
+                                                    append(" • ")
+                                                    append(tx.subcategory)
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { selectedTransactionForDetails = tx }
+                                                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                                                    .testTag("transaction_item_${tx.id}"),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                CategoryIcon(
+                                                    iconName = txIcon,
+                                                    colorHex = txColor,
+                                                    size = 38.dp
+                                                )
+
+                                                Spacer(modifier = Modifier.width(10.dp))
+
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.Top,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text(
+                                                            text = tx.title.ifBlank { txCat?.getDisplayName(language) ?: tx.category },
+                                                            fontSize = 14.sp,
+                                                            lineHeight = 18.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
+                                                        )
+
+                                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                                        Text(
+                                                            text = "- ${CurrencyFormatter.format(tx.amount, currencySymbol, language = language)}",
+                                                            fontSize = 14.sp,
+                                                            lineHeight = 18.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            color = ExpenseRed,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+
+                                                    BalancedTwoSlotMetaRow(
+                                                        startText = categoryMeta,
+                                                        endText = accountName,
+                                                        startStyle = MaterialTheme.typography.bodySmall.copy(
+                                                            fontSize = 11.5.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        ),
+                                                        endStyle = MaterialTheme.typography.bodySmall.copy(
+                                                            fontSize = 11.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        ),
+                                                        horizontalGap = 8.dp
+                                                    )
+                                                }
+                                            }
+
+                                            if (index < txList.lastIndex) {
+                                                HorizontalDivider(
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                                    thickness = 0.8.dp,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

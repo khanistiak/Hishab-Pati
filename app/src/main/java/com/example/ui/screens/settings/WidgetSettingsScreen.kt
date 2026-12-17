@@ -1996,11 +1996,15 @@ private fun WidgetWalletChoiceRow(
         runCatching { Color(AndroidColor.parseColor(account.colorHex)) }.getOrElse { primaryColor }
     }
 
-    val containerColor = when {
-        isSelected && isDark -> primaryColor.copy(alpha = 0.16f)
-        isSelected -> primaryColor.copy(alpha = 0.08f)
-        isDark -> Color(0xFF1E2434)
-        else -> Color(0xFFF8FAFC)
+    val baseRowSurface = if (isDark) Color(0xFF1E2434) else Color(0xFFF8FAFC)
+    val containerColor = if (isSelected) {
+        androidx.compose.ui.graphics.lerp(
+            start = if (isDark) Color(0xFF1E2434) else Color.White,
+            stop = primaryColor,
+            fraction = if (isDark) 0.16f else 0.075f
+        )
+    } else {
+        baseRowSurface
     }
     val borderColor = when {
         isSelected -> primaryColor.copy(alpha = if (isDark) 0.55f else 0.45f)
@@ -2021,8 +2025,9 @@ private fun WidgetWalletChoiceRow(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = containerColor,
-        shadowElevation = if (isSelected) 3.dp else 1.dp,
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = BorderStroke(if (isSelected) 1.25.dp else 1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 54.dp)
@@ -2034,20 +2039,13 @@ private fun WidgetWalletChoiceRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = parsedColor.copy(alpha = if (isDark) 0.24f else 0.14f),
-                modifier = Modifier.size(34.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Wallet,
-                        contentDescription = null,
-                        tint = parsedColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+            com.example.ui.screens.accounts.HishabPatiMiniAccountCard(
+                account = account,
+                currencySymbol = currencySymbol,
+                width = 46.dp,
+                height = 31.dp,
+                cornerRadius = 7.dp
+            )
 
             Spacer(modifier = Modifier.width(10.dp))
 

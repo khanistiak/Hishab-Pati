@@ -286,10 +286,12 @@ private fun WalletCardItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                CategoryIcon(
-                    iconName = account.iconName,
-                    colorHex = account.colorHex,
-                    size = iconSize
+                com.example.ui.screens.accounts.HishabPatiMiniAccountCard(
+                    account = account,
+                    currencySymbol = currencySymbol,
+                    width = (iconSize * 1.48f).coerceIn(40.dp, 46.dp),
+                    height = (iconSize * 0.98f).coerceIn(27.dp, 31.dp),
+                    cornerRadius = 6.dp
                 )
 
                 if (isSelected) {
@@ -547,10 +549,12 @@ fun WalletSelectionBottomSheet(
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                CategoryIcon(
-                                    iconName = acc.iconName,
-                                    colorHex = acc.colorHex,
-                                    size = 40.dp
+                                com.example.ui.screens.accounts.HishabPatiMiniAccountCard(
+                                    account = acc,
+                                    currencySymbol = currencySymbol,
+                                    width = 48.dp,
+                                    height = 32.dp,
+                                    cornerRadius = 7.dp
                                 )
 
                                 Spacer(modifier = Modifier.width(12.dp))

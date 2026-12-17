@@ -112,7 +112,11 @@ data class SavingsInstrument(
                 providerName.contains("bkash", ignoreCase = true) -> "#E2136E"
                 providerName.contains("nagad", ignoreCase = true) -> "#F26522"
                 providerName.contains("rocket", ignoreCase = true) -> "#8C3494"
-                providerName.contains("upay", ignoreCase = true) -> "#005BAC"
+                providerName.contains("upay", ignoreCase = true) -> "#F9D800"
+                providerName.contains("gpay", ignoreCase = true) -> "#2E3583"
+                providerName.contains("ipay", ignoreCase = true) -> "#009886"
+                providerName.contains("d money", ignoreCase = true) || providerName.contains("dmoney", ignoreCase = true) -> "#F38E1D"
+                providerName.contains("pathao", ignoreCase = true) -> "#3A7FD5"
                 else -> "#4F46E5"
             }
         }

@@ -145,6 +145,8 @@ fun AccountDetailScreen(
     viewModel: MainViewModel,
     onBack: () -> Unit,
     onEditAccount: (AccountEntity) -> Unit,
+    initialAccountId: String? = null,
+    enableSharedCardTransition: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val accounts by viewModel.accounts.collectAsState()
@@ -153,7 +155,8 @@ fun AccountDetailScreen(
     val subcategories by viewModel.subcategories.collectAsState()
     val recurringRules by viewModel.recurringRules.collectAsState()
     val savingsInstruments by viewModel.savingsInstruments.collectAsState()
-    val selectedAccountId by viewModel.selectedAccountId.collectAsState()
+    val liveSelectedAccountId by viewModel.selectedAccountId.collectAsState()
+    val currentSubScreen by viewModel.currentSubScreen.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
 
@@ -163,7 +166,20 @@ fun AccountDetailScreen(
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBn = language == AppLanguage.BANGLA
     val incomeColor = semanticIncomeColor(isDark)
-    val account = accounts.firstOrNull { it.id == selectedAccountId } ?: accounts.firstOrNull()
+
+    // Pin the account ID for this composed detail instance so clearing selectedAccountId
+    // on Back never swaps the exiting card to accounts.firstOrNull() mid-transition.
+    var pinnedAccountId by remember(initialAccountId) {
+        mutableStateOf(initialAccountId ?: liveSelectedAccountId)
+    }
+    if (initialAccountId == null && !liveSelectedAccountId.isNullOrBlank()) {
+        pinnedAccountId = liveSelectedAccountId
+    }
+    val effectiveAccountId = initialAccountId ?: pinnedAccountId ?: liveSelectedAccountId
+    val account = remember(accounts, effectiveAccountId) {
+        accounts.firstOrNull { it.id == effectiveAccountId }
+            ?: if (effectiveAccountId.isNullOrBlank()) accounts.firstOrNull() else null
+    }
 
     var selectedFilter by remember { mutableStateOf(AccountTxFilter.ALL) }
     var selectedCycleIndex by remember { mutableStateOf(0) }
@@ -306,12 +322,13 @@ fun AccountDetailScreen(
 
     val navAnimatedScope = LocalNavAnimatedVisibilityScope.current
     val reducedMotion = rememberReducedMotionEnabled()
-    val detailEnterModifier = if (navAnimatedScope != null && !reducedMotion) {
+    val isScreenActive = currentSubScreen == SubScreen.ACCOUNT_DETAIL
+    val detailEnterModifier = if (enableSharedCardTransition && navAnimatedScope != null && !reducedMotion) {
         with(navAnimatedScope) {
             Modifier.animateEnterExit(
-                enter = fadeIn(tween(durationMillis = 280, delayMillis = 60)) +
-                    slideInVertically(tween(durationMillis = 300)) { it / 16 },
-                exit = fadeOut(tween(durationMillis = 150))
+                enter = fadeIn(tween(durationMillis = 240, delayMillis = 40)) +
+                    slideInVertically(tween(durationMillis = 260)) { it / 16 },
+                exit = fadeOut(tween(durationMillis = 200))
             )
         }
     } else {
@@ -330,13 +347,22 @@ fun AccountDetailScreen(
                 .recordFrostedBackdrop(
                     scrollLayout.backdropState,
                     listState,
-                    scrollLayout.contentGraphicsLayer
+                    scrollLayout.contentGraphicsLayer,
+                    isActive = isScreenActive
                 )
                 .testTag("account_detail_lazy_column"),
             contentPadding = scrollLayout.contentPadding
         ) {
-            // 1. Shared-Element Hero Account Card
+            // 1. Shared-Element Hero Account Card (shared bounds only when transitioning with Home)
             item(key = "account_hero_card") {
+                val heroBoundsModifier = if (enableSharedCardTransition) {
+                    Modifier.walletCardSharedBounds(
+                        accountId = account.id,
+                        cornerRadius = 22.dp
+                    )
+                } else {
+                    Modifier
+                }
                 HeroAccountCardContent(
                     account = account,
                     isCreditCard = isCreditCard,
@@ -344,10 +370,7 @@ fun AccountDetailScreen(
                     outstandingAmount = outstandingAmount,
                     currencySymbol = currencySymbol,
                     language = language,
-                    modifier = Modifier.walletCardSharedBounds(
-                        accountId = account.id,
-                        cornerRadius = 22.dp
-                    )
+                    modifier = heroBoundsModifier
                 )
             }
 

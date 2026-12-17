@@ -426,6 +426,12 @@ fun TranslucentCard(
     }
 
     val cardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val lightShadowTint = remember(primaryColor, isRoyalIndigo, themeColor) {
+        lerp(Color(0xFF0F172A), primaryColor, if (isRoyalIndigo) 0.14f else 0.20f)
+    }
+    val darkHighlightTint = remember(primaryColor, isRoyalIndigo, themeColor) {
+        lerp(Color.White, primaryColor, if (isRoyalIndigo) 0.10f else 0.16f)
+    }
     val cardModifier = modifier
         .bentoCardDepth(
             shape = cardShape,
@@ -434,6 +440,49 @@ fun TranslucentCard(
             accentColor = primaryColor,
             isRoyalIndigo = isRoyalIndigo
         )
+        .background(bgColor)
+        .drawWithCache {
+            val w = size.width
+            val h = size.height
+            val sheenBrush = if (w > 4f && h > 4f) {
+                if (isDarkTheme) {
+                    Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.White.copy(alpha = 0.025f),
+                            0.26f to Color.Transparent,
+                            0.41f to darkHighlightTint.copy(alpha = 0.075f),
+                            0.52f to Color.Transparent,
+                            0.64f to Color.Black.copy(alpha = 0.15f),
+                            0.82f to Color.Black.copy(alpha = 0.06f),
+                            1.00f to Color.Transparent
+                        ),
+                        start = Offset(w * 0.08f, 0f),
+                        end = Offset(w * 0.92f, h)
+                    )
+                } else {
+                    Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.White.copy(alpha = 0.24f),
+                            0.26f to Color.Transparent,
+                            0.40f to Color.White.copy(alpha = 0.42f),
+                            0.50f to Color.Transparent,
+                            0.62f to lightShadowTint.copy(alpha = 0.042f),
+                            0.78f to lightShadowTint.copy(alpha = 0.018f),
+                            1.00f to Color.Transparent
+                        ),
+                        start = Offset(w * 0.08f, 0f),
+                        end = Offset(w * 0.92f, h)
+                    )
+                }
+            } else {
+                null
+            }
+            onDrawBehind {
+                if (sheenBrush != null) {
+                    drawRect(brush = sheenBrush)
+                }
+            }
+        }
         .drawWithContent {
             drawContent()
             if (elevation > 0.dp && size.width > 4f && size.height > 4f) {
@@ -460,7 +509,7 @@ fun TranslucentCard(
                 modifier = cardModifier,
                 shape = cardShape,
                 colors = CardDefaults.cardColors(
-                    containerColor = bgColor,
+                    containerColor = Color.Transparent,
                     contentColor = cardContentColor
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -477,7 +526,7 @@ fun TranslucentCard(
                 modifier = cardModifier,
                 shape = cardShape,
                 colors = CardDefaults.cardColors(
-                    containerColor = bgColor,
+                    containerColor = Color.Transparent,
                     contentColor = cardContentColor
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -723,6 +772,94 @@ fun CategoryIcon(
     }
 }
 
+private val GOOGLE_AVATAR_EQ_SIZE_REGEX = Regex("=s\\d+(?:-[a-zA-Z0-9]+)*")
+private val GOOGLE_AVATAR_PATH_SIZE_REGEX = Regex("/s\\d+(?:-c)?/")
+private val GOOGLE_AVATAR_QUERY_SZ_REGEX = Regex("([?&]sz=)\\d+")
+
+/**
+ * Upgrades small Google Account avatar URLs (e.g. `=s96-c`, `/s96-c/`, `?sz=96`)
+ * to crisp high-resolution equivalents (`=s512-c` / `?sz=512`) while preserving
+ * local file/content URIs and non-Google URLs untouched.
+ */
+fun resolveHighResProfilePhotoUrl(
+    rawUrl: String?,
+    targetSizePx: Int = 512
+): String? {
+    val trimmed = rawUrl?.trim().orEmpty()
+    if (trimmed.isBlank()) return null
+
+    val lower = trimmed.lowercase()
+    val isGooglePhotoHost = lower.contains("googleusercontent.com") || lower.contains("ggpht.com")
+    if (!isGooglePhotoHost) return trimmed
+
+    return when {
+        GOOGLE_AVATAR_EQ_SIZE_REGEX.containsMatchIn(trimmed) -> {
+            GOOGLE_AVATAR_EQ_SIZE_REGEX.replace(trimmed, "=s${targetSizePx}-c")
+        }
+        GOOGLE_AVATAR_PATH_SIZE_REGEX.containsMatchIn(trimmed) -> {
+            GOOGLE_AVATAR_PATH_SIZE_REGEX.replace(trimmed, "/s${targetSizePx}-c/")
+        }
+        GOOGLE_AVATAR_QUERY_SZ_REGEX.containsMatchIn(trimmed) -> {
+            GOOGLE_AVATAR_QUERY_SZ_REGEX.replace(trimmed, "$1$targetSizePx")
+        }
+        trimmed.contains("?") -> "$trimmed&sz=$targetSizePx"
+        else -> "$trimmed=s${targetSizePx}-c"
+    }
+}
+
+/**
+ * Resolves the effective profile photo URL across custom picked photos and signed-in Google avatars.
+ * Respects explicitly chosen local photos while upgrading Google account photo URLs to high resolution.
+ */
+fun resolveEffectiveProfilePhotoUrl(
+    googlePhotoUrl: String?,
+    localPhotoUri: String?,
+    avatarType: String?,
+    targetSizePx: Int = 512
+): String? {
+    val cleanLocal = localPhotoUri?.trim()?.takeIf { it.isNotBlank() }
+    if (avatarType == "PHOTO" && cleanLocal != null) {
+        return cleanLocal
+    }
+    val cleanGoogle = googlePhotoUrl?.trim()?.takeIf { it.isNotBlank() }
+    if (cleanGoogle != null) {
+        return resolveHighResProfilePhotoUrl(cleanGoogle, targetSizePx = targetSizePx)
+    }
+    return cleanLocal
+}
+
+/**
+ * Builds a high-quality Coil [coil.request.ImageRequest] for circular profile avatars so
+ * Google photos decode at full high resolution (`Size.ORIGINAL`) and local gallery photos
+ * decode sharply at [localTargetPx] without premature downsampling or OOM risk.
+ */
+@Composable
+fun rememberHighResAvatarImageRequest(
+    photoUrl: String?,
+    localTargetPx: Int = 512
+): coil.request.ImageRequest? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resolvedUrl = remember(photoUrl) {
+        resolveHighResProfilePhotoUrl(photoUrl, targetSizePx = localTargetPx.coerceAtLeast(512))
+    }
+    return remember(context, resolvedUrl, localTargetPx) {
+        resolvedUrl?.let { url ->
+            val builder = coil.request.ImageRequest.Builder(context)
+                .data(url)
+                .crossfade(true)
+            if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+                builder.size(coil.size.Size.ORIGINAL)
+            } else {
+                builder
+                    .size(localTargetPx, localTargetPx)
+                    .scale(coil.size.Scale.FILL)
+                    .precision(coil.size.Precision.EXACT)
+            }
+            builder.build()
+        }
+    }
+}
+
 @Composable
 fun AvatarBadge(
     initials: String,
@@ -734,13 +871,15 @@ fun AvatarBadge(
     onClick: (() -> Unit)? = null
 ) {
     val contentColor = if (backgroundColor.luminance() > 0.55f) Color(0xFF0F172A) else Color.White
+    val avatarRequest = rememberHighResAvatarImageRequest(photoUrl = photoUrl, localTargetPx = 512)
     val badgeContent: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
-            if (!photoUrl.isNullOrBlank()) {
+            if (avatarRequest != null) {
                 coil.compose.AsyncImage(
-                    model = photoUrl,
+                    model = avatarRequest,
                     contentDescription = "Avatar",
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                     modifier = Modifier.size(size)
                 )
             } else if (!symbolName.isNullOrBlank() && symbolName != "initials") {

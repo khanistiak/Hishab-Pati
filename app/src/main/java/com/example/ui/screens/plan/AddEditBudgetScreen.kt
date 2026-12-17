@@ -34,11 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -85,13 +82,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-
-private enum class BudgetRecurrenceOption(val code: String, val stringKey: String) {
-    MONTHLY("MONTHLY", "recurrence_every_month"),
-    WEEKLY("WEEKLY", "recurrence_every_week"),
-    YEARLY("YEARLY", "recurrence_every_year"),
-    ONE_TIME("ONE_TIME", "recurrence_one_time")
-}
 
 private fun defaultStartMillisForMonthKey(monthKey: String?): Long {
     val cal = Calendar.getInstance()
@@ -184,18 +174,6 @@ fun AddEditBudgetScreen(
         )
     }
     var showDatePicker by remember { mutableStateOf(false) }
-
-    var recurrence by remember(initialBudget) {
-        val savedCode = initialBudget?.recurrence ?: "MONTHLY"
-        mutableStateOf(
-            BudgetRecurrenceOption.entries.firstOrNull { it.code.equals(savedCode, ignoreCase = true) }
-                ?: BudgetRecurrenceOption.MONTHLY
-        )
-    }
-
-    var description by remember(initialBudget) {
-        mutableStateOf(initialBudget?.description ?: "")
-    }
 
     var isManualMode by remember(initialBudget, isOverallMode) {
         mutableStateOf(!isOverallMode && (initialBudget?.isManual == true))
@@ -376,18 +354,11 @@ fun AddEditBudgetScreen(
             ""
         }
 
-        val targetMonthYear = if (recurrence == BudgetRecurrenceOption.ONE_TIME) {
-            val cal = Calendar.getInstance().apply { timeInMillis = startDateMillis }
-            String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
-        } else {
-            "ALL"
-        }
-
         viewModel.saveBudget(
             id = initialBudget?.id,
             categoryName = primaryCategory,
             limit = resolvedLimit,
-            monthYear = targetMonthYear,
+            monthYear = "ALL",
             isOverall = isOverallMode,
             rolloverEnabled = initialBudget?.rolloverEnabled ?: false,
             name = finalName,
@@ -396,9 +367,9 @@ fun AddEditBudgetScreen(
             colorHex = effectiveColorHex,
             alertPercentage = initialBudget?.alertPercentage ?: 80,
             isManual = !isOverallMode && isManualMode,
-            recurrence = recurrence.code,
+            recurrence = "MONTHLY",
             startDateMillis = startDateMillis,
-            description = description.trim(),
+            description = "",
             selectedCategories = serializedCategories,
             selectedSubcategories = serializedSubcategories
         )
@@ -525,7 +496,7 @@ fun AddEditBudgetScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(38.dp)
-                                        .clip(RoundedCornerShape(11.dp))
+                                        .clip(CircleShape)
                                         .background(activeBrandPrimary.copy(alpha = 0.2f)),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -584,7 +555,7 @@ fun AddEditBudgetScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(36.dp)
-                                            .clip(RoundedCornerShape(11.dp))
+                                            .clip(CircleShape)
                                             .background(accentColor.copy(alpha = if (isDark) 0.22f else 0.14f)),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -709,7 +680,7 @@ fun AddEditBudgetScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(42.dp)
-                                        .clip(RoundedCornerShape(13.dp))
+                                        .clip(CircleShape)
                                         .background(
                                             Brush.linearGradient(
                                                 listOf(
@@ -732,18 +703,17 @@ fun AddEditBudgetScreen(
                     }
                 }
 
-                // 3. Schedule, Recurrence & Optional Description Bento Card
+                // 3. Monthly Schedule Bento Card (Starting Date only; budgets are always monthly)
                 item {
                     Surface(
                         shape = cardShape,
                         color = cardBg,
                         border = BorderStroke(1.dp, borderCol)
                     ) {
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 15.dp),
-                            verticalArrangement = Arrangement.spacedBy(13.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
                             // Starting Date Pill
                             Row(
@@ -768,7 +738,7 @@ fun AddEditBudgetScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(36.dp)
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(CircleShape)
                                             .background(activeBrandPrimary.copy(alpha = if (isDark) 0.22f else 0.12f)),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -806,105 +776,6 @@ fun AddEditBudgetScreen(
                                     )
                                 }
                             }
-
-                            // Recurrence 2x2 Bento Selector
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Repeat,
-                                        contentDescription = null,
-                                        tint = if (isDark) activeBrandDarkText else activeBrandPrimary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = AppStrings.t("recurrence_field_label", language),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                val rows = BudgetRecurrenceOption.entries.chunked(2)
-                                rows.forEach { rowOptions ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        rowOptions.forEach { option ->
-                                            val selected = recurrence == option
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(44.dp)
-                                                    .clip(RoundedCornerShape(13.dp))
-                                                    .then(
-                                                        if (selected) {
-                                                            Modifier.background(
-                                                                Brush.horizontalGradient(
-                                                                    listOf(activeBrandPrimary, activeBrandSecondary)
-                                                                )
-                                                            )
-                                                        } else {
-                                                            Modifier
-                                                                .background(subtleBg)
-                                                                .border(1.dp, borderCol, RoundedCornerShape(13.dp))
-                                                        }
-                                                    )
-                                                    .clickable {
-                                                        showCalculator = false
-                                                        recurrence = option
-                                                    }
-                                                    .testTag("recurrence_option_${option.code.lowercase(Locale.US)}"),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = AppStrings.t(option.stringKey, language),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Optional Description Field
-                            OutlinedTextField(
-                                value = description,
-                                onValueChange = { description = it },
-                                label = { Text(AppStrings.t("description_optional_label", language)) },
-                                placeholder = {
-                                    Text(
-                                        text = AppStrings.t("description_placeholder", language),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Notes,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                },
-                                maxLines = 2,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = activeBrandPrimary,
-                                    unfocusedBorderColor = borderCol,
-                                    focusedLabelColor = if (isDark) activeBrandDarkText else activeBrandPrimary,
-                                    cursorColor = activeBrandPrimary
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("budget_description_input")
-                            )
                         }
                     }
                 }

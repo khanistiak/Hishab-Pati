@@ -5,8 +5,11 @@ import android.graphics.Typeface
 import android.os.Build
 import androidx.annotation.FontRes
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -24,7 +27,16 @@ val OutfitFontFamily: FontFamily = FontFamily(
     Font(resId = R.font.outfit_regular, weight = FontWeight.Normal),
     Font(resId = R.font.outfit_medium, weight = FontWeight.Medium),
     Font(resId = R.font.outfit_semibold, weight = FontWeight.SemiBold),
-    Font(resId = R.font.outfit_bold, weight = FontWeight.Bold)
+    Font(resId = R.font.outfit_bold, weight = FontWeight.Bold),
+    Font(resId = R.font.outfit_extrabold, weight = FontWeight.ExtraBold),
+    Font(resId = R.font.outfit_black, weight = FontWeight.Black)
+)
+
+val PureNotoSansBengaliFontFamily: FontFamily = FontFamily(
+    Font(resId = R.font.noto_sans_bengali_regular, weight = FontWeight.Normal),
+    Font(resId = R.font.noto_sans_bengali_medium, weight = FontWeight.Medium),
+    Font(resId = R.font.noto_sans_bengali_semibold, weight = FontWeight.SemiBold),
+    Font(resId = R.font.noto_sans_bengali_bold, weight = FontWeight.Bold)
 )
 
 val EnglishFontFamily: FontFamily = OutfitFontFamily
@@ -201,3 +213,84 @@ fun bilingualFontFamily(
     text: String,
     fallback: FontFamily? = null
 ): FontFamily? = if (containsBengaliScript(text)) NotoSansBengaliFontFamily else fallback
+
+private fun isBengaliUnicodeChar(ch: Char): Boolean = ch in '\u0980'..'\u09FF'
+
+private fun isAttachedScriptMark(ch: Char): Boolean =
+    ch == '\u200C' || ch == '\u200D' || Character.getType(ch) == Character.NON_SPACING_MARK.toInt()
+
+/**
+ * Builds an [AnnotatedString] with explicit per-run [FontFamily] spans so that:
+ * - Bengali script & numerals (`U+0980..U+09FF`, preserving ZWJ/ZWNJ conjunct clusters and
+ *   internal spacing/punctuation between Bengali words) always render in [PureNotoSansBengaliFontFamily].
+ * - English/Latin text, ASCII digits, and symbols always render in [OutfitFontFamily].
+ *
+ * This bypasses system fallback ambiguity even for mixed-script strings or across locale switches.
+ */
+fun dualScriptAnnotatedString(text: String): AnnotatedString {
+    if (text.isEmpty()) return AnnotatedString("")
+    var hasBengali = false
+    for (i in text.indices) {
+        if (isBengaliUnicodeChar(text[i])) {
+            hasBengali = true
+            break
+        }
+    }
+    if (!hasBengali) {
+        return buildAnnotatedString {
+            pushStyle(SpanStyle(fontFamily = OutfitFontFamily))
+            append(text)
+            pop()
+        }
+    }
+
+    val n = text.length
+    val isBnRun = BooleanArray(n)
+    // Pass 1: mark Bengali codepoints and combining marks/joiners directly attached to them
+    for (i in 0 until n) {
+        val ch = text[i]
+        isBnRun[i] = when {
+            isBengaliUnicodeChar(ch) -> true
+            isAttachedScriptMark(ch) && i > 0 -> isBnRun[i - 1]
+            else -> false
+        }
+    }
+    // Pass 2: bridge whitespace / punctuation strictly between two Bengali runs so
+    // Bengali phrases stay in a single continuous Noto Sans Bengali span.
+    var i = 0
+    while (i < n) {
+        if (!isBnRun[i] && (text[i].isWhitespace() || text[i] == ',' || text[i] == '।' || text[i] == '-')) {
+            val start = i
+            while (i < n && !isBnRun[i] && (text[i].isWhitespace() || text[i] == ',' || text[i] == '।' || text[i] == '-')) {
+                i++
+            }
+            val prevIsBn = start > 0 && isBnRun[start - 1]
+            val nextIsBn = i < n && isBnRun[i]
+            if (prevIsBn && nextIsBn) {
+                for (k in start until i) {
+                    isBnRun[k] = true
+                }
+            }
+        } else {
+            i++
+        }
+    }
+
+    return buildAnnotatedString {
+        var idx = 0
+        while (idx < n) {
+            val bengali = isBnRun[idx]
+            val runStart = idx
+            while (idx < n && isBnRun[idx] == bengali) {
+                idx++
+            }
+            pushStyle(
+                SpanStyle(
+                    fontFamily = if (bengali) PureNotoSansBengaliFontFamily else OutfitFontFamily
+                )
+            )
+            append(text.substring(runStart, idx))
+            pop()
+        }
+    }
+}

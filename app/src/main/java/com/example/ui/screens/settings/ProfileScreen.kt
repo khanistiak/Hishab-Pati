@@ -46,6 +46,8 @@ import com.example.ui.screens.accounts.BankInstitutionPickerSheet
 import com.example.ui.screens.accounts.MfsProviderInfo
 import com.example.ui.screens.accounts.MfsProviderPickerSheet
 import com.example.ui.screens.accounts.PopularBanks
+import com.example.ui.screens.accounts.filterBanksAndInstitutions
+import com.example.ui.screens.accounts.filterMfsProviders
 import com.example.ui.util.CurrencyFormatter
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -90,9 +93,16 @@ import androidx.credentials.CredentialManager
 import com.example.ui.auth.AuthManager
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.getIconForName
+import com.example.ui.components.rememberHighResAvatarImageRequest
+import com.example.ui.components.resolveEffectiveProfilePhotoUrl
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.resolveThemeAwareAvatarColor
 import com.example.ui.util.AppStrings
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val AVATAR_PALETTE = listOf(
     "#4F46E5", "#2563EB", "#06B6D4", "#10B981", "#F59E0B",
@@ -134,11 +144,16 @@ fun ProfileScreen(
         settings?.userName?.takeIf { it.isNotBlank() } ?: "Guest User"
     }
 
-    val effectivePhotoUrl = if (firebaseUser != null && !firebaseUser?.photoUrl?.toString().isNullOrBlank()) {
-        firebaseUser?.photoUrl.toString()
-    } else {
-        settings?.profilePhotoUri?.takeIf { it.isNotBlank() }
-    }
+    val effectivePhotoUrl = resolveEffectiveProfilePhotoUrl(
+        googlePhotoUrl = firebaseUser?.photoUrl?.toString(),
+        localPhotoUri = settings?.profilePhotoUri,
+        avatarType = settings?.profileAvatarType,
+        targetSizePx = 512
+    )
+    val highResAvatarRequest = rememberHighResAvatarImageRequest(
+        photoUrl = effectivePhotoUrl,
+        localTargetPx = 640
+    )
 
     val avatarType = settings?.profileAvatarType ?: "INITIALS"
     val avatarColorHex = settings?.profileAvatarColorHex ?: "#4F46E5"
@@ -156,9 +171,29 @@ fun ProfileScreen(
         .ifEmpty { "U" }
         .uppercase()
 
+    val allAccounts by viewModel.accounts.collectAsState()
+    val customBankInstitutions = remember(allAccounts) {
+        allAccounts
+            .filter { it.type == AccountType.BANK || it.type == AccountType.CREDIT_CARD }
+            .map { it.institution.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+    val customMfsProviders = remember(allAccounts) {
+        allAccounts
+            .filter { it.type == AccountType.MFS && it.institution.isNotBlank() }
+            .map { MfsProviderInfo(it.institution.trim(), it.colorHex) }
+            .distinctBy { it.name.lowercase() }
+    }
+    val bankDirectoryCount = remember(customBankInstitutions) {
+        filterBanksAndInstitutions("", customBankInstitutions).size
+    }
+    val mfsDirectoryCount = remember(customMfsProviders) {
+        filterMfsProviders("", customMfsProviders).size
+    }
+
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showAvatarBottomSheet by remember { mutableStateOf(false) }
-    var isCheckingBankDb by remember { mutableStateOf(false) }
     var showBankDirectorySheet by remember { mutableStateOf(false) }
     var showMfsDirectorySheet by remember { mutableStateOf(false) }
 
@@ -234,16 +269,18 @@ fun ProfileScreen(
                         modifier = Modifier.size(112.dp),
                         shape = CircleShape,
                         color = avatarBgColor,
-                        shadowElevation = 4.dp
+                        shadowElevation = 4.dp,
+                        border = BorderStroke(2.dp, if (isDark) Color(0x33FFFFFF) else Color.White)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            if (!effectivePhotoUrl.isNullOrBlank()) {
+                            if (highResAvatarRequest != null) {
                                 AsyncImage(
-                                    model = effectivePhotoUrl,
+                                    model = highResAvatarRequest,
                                     contentDescription = "User Photo",
                                     contentScale = ContentScale.Crop,
+                                    filterQuality = FilterQuality.High,
                                     modifier = Modifier
-                                        .size(112.dp)
+                                        .fillMaxSize()
                                         .clip(CircleShape)
                                         .testTag("profile_avatar_image")
                                 )
@@ -562,13 +599,15 @@ fun ProfileScreen(
             }
         }
 
-        // 4. Bank & MFS Database Section
+        // 4. Bank & MFS Database Section (Bundled Offline Directories + Saved Custom Entries)
         item {
             TranslucentCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    val dbSectionHeader = if (isBangla) "ব্যাংক ও এমএফএস ডাটাবেস" else "BANK & MFS DATABASE"
                     Text(
-                        text = if (isBangla) "ব্যাংক ও এমএফএস ডাটাবেস" else "BANK & MFS DATABASE",
+                        text = dbSectionHeader,
                         style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = bilingualFontFamily(dbSectionHeader, OutfitFontFamily),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                             letterSpacing = 1.sp
@@ -576,12 +615,15 @@ fun ProfileScreen(
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
 
+                    val browseLabel = if (isBangla) "ব্রাউজ" else "Browse"
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { showBankDirectorySheet = true }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 4.dp)
+                            .testTag("profile_bank_directory_row"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
@@ -602,54 +644,44 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.width(14.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
+                            val bankDirTitle = if (isBangla) "স্থানীয় ব্যাংক ডিরেক্টরি" else "Local Bank Directory"
                             Text(
-                                text = if (isBangla) "স্থানীয় ব্যাংক ডিরেক্টরি" else "Local Bank Directory",
+                                text = bankDirTitle,
+                                fontFamily = bilingualFontFamily(bankDirTitle, OutfitFontFamily),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            val bankCount = PopularBanks.size
-                            val bankCountBn = CurrencyFormatter.convertToBanglaDigits(bankCount.toString())
+                            val bankCountBn = CurrencyFormatter.convertToBanglaDigits(bankDirectoryCount.toString())
+                            val bankDirSubtitle = if (isBangla) {
+                                "সংস্করণ ২০২৬.১১ · ${bankCountBn}টি ব্যাংক"
+                            } else {
+                                "Version 2026.11 · $bankDirectoryCount Banks"
+                            }
                             Text(
-                                text = if (isBangla) "সংস্করণ ২০২৬.১১ · ${bankCountBn}টি ব্যাংক" else "Version 2026.11 · $bankCount Banks",
+                                text = bankDirSubtitle,
+                                fontFamily = bilingualFontFamily(bankDirSubtitle, OutfitFontFamily),
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
                         Button(
-                            onClick = {
-                                isCheckingBankDb = true
-                                coroutineScope.launch {
-                                    kotlinx.coroutines.delay(600)
-                                    isCheckingBankDb = false
-                                    viewModel.userNotificationMessage.value = if (isBangla)
-                                        "ব্যাংক ডাটাবেস সম্পূর্ণ আপডেট আছে"
-                                    else
-                                        "Bank directory is up to date"
-                                }
-                            },
-                            enabled = !isCheckingBankDb,
+                            onClick = { showBankDirectorySheet = true },
                             shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                            ),
+                            modifier = Modifier.testTag("profile_browse_banks_button")
                         ) {
-                            if (isCheckingBankDb) {
-                                Text(
-                                    text = if (isBangla) "যাচাই..." else "Checking...",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            } else {
-                                Text(
-                                    text = if (isBangla) "আপডেট দেখুন" else "Check updates",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                            Text(
+                                text = browseLabel,
+                                fontFamily = bilingualFontFamily(browseLabel, OutfitFontFamily),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
 
@@ -663,7 +695,8 @@ fun ProfileScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { showMfsDirectorySheet = true }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 4.dp)
+                            .testTag("profile_mfs_directory_row"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
@@ -684,28 +717,45 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.width(14.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
+                            val mfsDirTitle = if (isBangla) "এমএফএস প্রোভাইডার ডিরেক্টরি" else "MFS Provider Directory"
                             Text(
-                                text = if (isBangla) "এমএফএস প্রোভাইডার ডিরেক্টরি" else "MFS Provider Directory",
+                                text = mfsDirTitle,
+                                fontFamily = bilingualFontFamily(mfsDirTitle, OutfitFontFamily),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            val mfsCount = AllConfigurableMfsProviders.size
-                            val mfsCountBn = CurrencyFormatter.convertToBanglaDigits(mfsCount.toString())
+                            val mfsCountBn = CurrencyFormatter.convertToBanglaDigits(mfsDirectoryCount.toString())
+                            val mfsDirSubtitle = if (isBangla) {
+                                "সংস্করণ ২০২৬.১১ · ${mfsCountBn}টি প্রোভাইডার"
+                            } else {
+                                "Version 2026.11 · $mfsDirectoryCount Providers"
+                            }
                             Text(
-                                text = if (isBangla) "সংস্করণ ২০২৬.১১ · ${mfsCountBn}টি প্রোভাইডার" else "Version 2026.11 · $mfsCount Providers",
+                                text = mfsDirSubtitle,
+                                fontFamily = bilingualFontFamily(mfsDirSubtitle, OutfitFontFamily),
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
-                        Text(
-                            text = if (isBangla) "ব্রাউজ করুন" else "Browse",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 4.dp)
-                        )
+                        Button(
+                            onClick = { showMfsDirectorySheet = true },
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            modifier = Modifier.testTag("profile_browse_mfs_button")
+                        ) {
+                            Text(
+                                text = browseLabel,
+                                fontFamily = bilingualFontFamily(browseLabel, OutfitFontFamily),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -795,25 +845,15 @@ fun ProfileScreen(
     }
 
     if (showBankDirectorySheet) {
-        val allAccounts by viewModel.accounts.collectAsState()
-        val customInstitutions = remember(allAccounts) {
-            allAccounts.map { it.institution.trim() }.filter { it.isNotEmpty() }.distinct()
-        }
         BankInstitutionPickerSheet(
             currentInstitution = "",
-            customInstitutions = customInstitutions,
+            customInstitutions = customBankInstitutions,
             onSelectBank = { showBankDirectorySheet = false },
             onDismiss = { showBankDirectorySheet = false }
         )
     }
 
     if (showMfsDirectorySheet) {
-        val allAccounts by viewModel.accounts.collectAsState()
-        val customMfsProviders = remember(allAccounts) {
-            allAccounts.filter { it.type == AccountType.MFS && it.institution.isNotBlank() }
-                .map { MfsProviderInfo(it.institution.trim(), it.colorHex) }
-                .distinctBy { it.name.lowercase() }
-        }
         MfsProviderPickerSheet(
             currentProviderName = "",
             customProviders = customMfsProviders,
@@ -836,18 +876,36 @@ private fun ProfilePictureBottomSheet(
     onDismiss: () -> Unit,
     onSave: (type: String, colorHex: String, symbol: String, photoUri: String?) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableStateOf(if (currentType == "SYMBOL") "Symbol" else "Initials") }
     var selectedColorHex by remember { mutableStateOf(currentColorHex) }
     var selectedSymbol by remember { mutableStateOf(currentSymbol) }
-    var selectedPhotoUri by remember { mutableStateOf<String?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            selectedPhotoUri = uri.toString()
-            onSave("PHOTO", selectedColorHex, selectedSymbol, uri.toString())
+            scope.launch {
+                val persistedUri = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.filesDir.listFiles { file ->
+                            file.name.startsWith("profile_avatar_") && file.name.endsWith(".img")
+                        }?.forEach { it.delete() }
+                        val targetFile = File(context.filesDir, "profile_avatar_${System.currentTimeMillis()}.img")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            targetFile.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        if (targetFile.exists() && targetFile.length() > 0L) {
+                            Uri.fromFile(targetFile).toString()
+                        } else {
+                            uri.toString()
+                        }
+                    }.getOrElse { uri.toString() }
+                }
+                onSave("PHOTO", selectedColorHex, selectedSymbol, persistedUri)
+            }
         }
     }
 
@@ -946,20 +1004,28 @@ private fun ProfilePictureBottomSheet(
             // Tab switch: Initials vs Symbol
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = if (isDark) Color(0xFF262B3D) else Color(0xFFEFF2F6),
+                color = if (isDark) Color(0xFF1E293B).copy(alpha = 0.92f) else Color(0xFFE6ECF4),
+                border = BorderStroke(
+                    1.dp,
+                    if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(42.dp)
             ) {
-                Row(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
                     val isInitials = selectedTab == "Initials"
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = if (isInitials) (if (isDark) Color(0xFF1E2230) else Color.White) else Color.Transparent,
+                        color = if (isInitials) MaterialTheme.colorScheme.primary else Color.Transparent,
                         shadowElevation = if (isInitials) 2.dp else 0.dp,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(3.dp)
                             .fillMaxSize(),
                         onClick = { selectedTab = "Initials" }
                     ) {
@@ -968,7 +1034,7 @@ private fun ProfilePictureBottomSheet(
                                 text = if (isBangla) "আদ্যক্ষর (Initials)" else "Initials",
                                 fontWeight = if (isInitials) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
-                                color = if (isInitials) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isInitials) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
                             )
                         }
                     }
@@ -976,11 +1042,10 @@ private fun ProfilePictureBottomSheet(
                     val isSymbol = selectedTab == "Symbol"
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = if (isSymbol) (if (isDark) Color(0xFF1E2230) else Color.White) else Color.Transparent,
+                        color = if (isSymbol) MaterialTheme.colorScheme.primary else Color.Transparent,
                         shadowElevation = if (isSymbol) 2.dp else 0.dp,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(3.dp)
                             .fillMaxSize(),
                         onClick = { selectedTab = "Symbol" }
                     ) {
@@ -989,7 +1054,7 @@ private fun ProfilePictureBottomSheet(
                                 text = if (isBangla) "প্রতীক (Symbol)" else "Symbol",
                                 fontWeight = if (isSymbol) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
-                                color = if (isSymbol) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isSymbol) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
                             )
                         }
                     }

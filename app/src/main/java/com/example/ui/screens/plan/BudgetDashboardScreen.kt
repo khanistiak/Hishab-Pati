@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -443,7 +444,7 @@ fun BudgetDashboardScreen(
         listState = listState,
         defaultHeaderHeight = 60.dp,
         extraTopGap = 4.dp,
-        bottomNavClearance = 88.dp
+        bottomNavClearance = 96.dp
     )
 
     Box(
@@ -999,39 +1000,23 @@ fun BudgetDashboardScreen(
             }
         }
 
-        // Bottom-right circular + FAB matching active theme gradient
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 16.dp)
-                .shadow(
-                    elevation = 8.dp,
-                    shape = CircleShape,
-                    ambientColor = themePrimary,
-                    spotColor = themeSecondary
-                )
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(themePrimary, themeSecondary)
-                    )
-                )
-                .clickable {
+        // Bottom-right circular + FAB matching the Home screen's Liquid Glass quick-add FAB
+        CompositionLocalProvider(
+            com.example.ui.components.LocalFrostedBackdropState provides scrollLayout.backdropState
+        ) {
+            com.example.ui.components.LiquidGlassAddFab(
+                onClick = {
                     viewModel.openAddBudget(
                         budget = null,
                         defaultMonthKey = selectedMonthKey
                     )
-                }
-                .testTag("add_budget_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
+                },
                 contentDescription = AppStrings.t("add_budget_btn", language),
-                tint = Color.White,
-                modifier = Modifier.size(26.dp)
+                testTag = "add_budget_button",
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = 16.dp)
             )
         }
     }

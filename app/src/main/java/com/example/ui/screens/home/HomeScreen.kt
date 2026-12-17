@@ -354,11 +354,12 @@ fun HomeScreen(
         val sName = settings?.userName
         if (!sName.isNullOrBlank()) sName else "Guest User"
     }
-    val photoUrl = if (user != null && user.photoUrl != null) {
-        user.photoUrl.toString()
-    } else {
-        settings?.profilePhotoUri?.takeIf { it.isNotBlank() }
-    }
+    val photoUrl = com.example.ui.components.resolveEffectiveProfilePhotoUrl(
+        googlePhotoUrl = user?.photoUrl?.toString(),
+        localPhotoUri = settings?.profilePhotoUri,
+        avatarType = settings?.profileAvatarType,
+        targetSizePx = 512
+    )
     val symbol = if (settings?.profileAvatarType == "SYMBOL") settings?.profileAvatarSymbol else null
     val avatarColor = resolveThemeAwareAvatarColor(
         colorHex = settings?.profileAvatarColorHex,

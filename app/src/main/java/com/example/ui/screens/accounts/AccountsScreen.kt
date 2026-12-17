@@ -100,6 +100,8 @@ fun AccountsScreen(
     val sortOption by viewModel.accountSortOption.collectAsState()
     val groupByType by viewModel.accountGroupByType.collectAsState()
     val debts by viewModel.debts.collectAsState()
+    val currentSubScreen by viewModel.currentSubScreen.collectAsState()
+    val isScreenActive = currentSubScreen == com.example.ui.SubScreen.ACCOUNTS_MANAGEMENT
 
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
@@ -187,7 +189,8 @@ fun AccountsScreen(
                 .recordFrostedBackdrop(
                     scrollLayout.backdropState,
                     listState,
-                    scrollLayout.contentGraphicsLayer
+                    scrollLayout.contentGraphicsLayer,
+                    isActive = isScreenActive
                 )
                 .testTag("accounts_lazy_column"),
             contentPadding = PaddingValues(
@@ -1129,22 +1132,24 @@ private fun AccountSectionBentoBlock(
                     .padding(horizontal = 16.dp)
             ) {
                 accounts.forEachIndexed { index, acc ->
-                    AccountRowItem(
-                        acc = acc,
-                        currencySymbol = currencySymbol,
-                        language = language,
-                        emeraldColor = emeraldColor,
-                        coralColor = coralColor,
-                        isDark = isDark,
-                        onClick = { onAccountClick(acc) }
-                    )
-                    if (index < accounts.lastIndex) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(0.6.dp)
-                                .background(dividerColor)
+                    androidx.compose.runtime.key(acc.id) {
+                        AccountRowItem(
+                            acc = acc,
+                            currencySymbol = currencySymbol,
+                            language = language,
+                            emeraldColor = emeraldColor,
+                            coralColor = coralColor,
+                            isDark = isDark,
+                            onClick = { onAccountClick(acc) }
                         )
+                        if (index < accounts.lastIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(0.6.dp)
+                                    .background(dividerColor)
+                            )
+                        }
                     }
                 }
             }

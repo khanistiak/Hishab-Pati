@@ -447,11 +447,12 @@ fun SettingsScreen(
                 .ifEmpty { "U" }
                 .uppercase()
 
-            val avatarPhoto = if (user != null && !user.photoUrl.toString().isNullOrBlank()) {
-                user.photoUrl.toString()
-            } else {
-                settings?.profilePhotoUri?.takeIf { it.isNotBlank() }
-            }
+            val avatarPhoto = com.example.ui.components.resolveEffectiveProfilePhotoUrl(
+                googlePhotoUrl = user?.photoUrl?.toString(),
+                localPhotoUri = settings?.profilePhotoUri,
+                avatarType = settings?.profileAvatarType,
+                targetSizePx = 512
+            )
             val avatarSymbol = if (settings?.profileAvatarType == "SYMBOL") settings?.profileAvatarSymbol else null
             val avatarBgColor = resolveThemeAwareAvatarColor(
                 colorHex = settings?.profileAvatarColorHex,

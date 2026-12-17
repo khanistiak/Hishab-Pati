@@ -620,22 +620,31 @@ internal fun TransactionTypeSegmentedTabs(
         else -> 0
     }
 
-    val expenseAccent = semanticExpenseColor(isDark)
-    val incomeAccent = semanticIncomeColor(isDark)
-    val transferAccent = semanticTransferColor(isDark)
-    val mutedSlate = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val expenseFill = semanticExpenseButtonColor(isDark)
+    val incomeFill = semanticIncomeButtonColor(isDark)
+    val transferFill = semanticTransferColor(isDark)
+    val mutedSlate = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
 
     val trackBg = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+        Color(0xFF1E293B).copy(alpha = 0.92f)
     } else {
-        Color.White.copy(alpha = 0.55f)
+        Color(0xFFE6ECF4)
+    }
+    val trackBorder = if (isDark) {
+        Color.White.copy(alpha = 0.10f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
 
-    val pillSurface = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        Color.White
-    }
+    val activePillColor by animateColorAsState(
+        targetValue = when (selectedIndex) {
+            0 -> expenseFill
+            1 -> incomeFill
+            else -> transferFill
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "txTypeActivePillColor"
+    )
 
     Box(
         modifier = modifier
@@ -643,6 +652,7 @@ internal fun TransactionTypeSegmentedTabs(
             .height(height)
             .clip(CircleShape)
             .background(trackBg, CircleShape)
+            .border(width = 1.dp, color = trackBorder, shape = CircleShape)
             .padding(3.dp)
             .testTag("tx_type_segmented_tabs")
     ) {
@@ -657,14 +667,14 @@ internal fun TransactionTypeSegmentedTabs(
                 label = "tabIndicatorOffset"
             )
 
-            // Single clean sliding underlay capsule pill (no shadow or border clutter)
+            // Single clean sliding underlay capsule pill with rich semantic contrast
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(tabWidth)
                     .fillMaxHeight()
                     .clip(CircleShape)
-                    .background(pillSurface, CircleShape)
+                    .background(activePillColor, CircleShape)
             )
 
             // Three foreground tab items with synchronized icon + label tint crossfade
@@ -676,7 +686,7 @@ internal fun TransactionTypeSegmentedTabs(
                     label = AppStrings.t("expense", language),
                     icon = Icons.Default.ArrowDownward,
                     isSelected = selectedIndex == 0,
-                    selectedColor = expenseAccent,
+                    selectedColor = Color.White,
                     unselectedColor = mutedSlate,
                     onClick = { onSelectType(TransactionType.EXPENSE) },
                     testTag = "tx_type_tab_expense",
@@ -688,7 +698,7 @@ internal fun TransactionTypeSegmentedTabs(
                     label = AppStrings.t("income", language),
                     icon = Icons.Default.ArrowUpward,
                     isSelected = selectedIndex == 1,
-                    selectedColor = incomeAccent,
+                    selectedColor = Color.White,
                     unselectedColor = mutedSlate,
                     onClick = { onSelectType(TransactionType.INCOME) },
                     testTag = "tx_type_tab_income",
@@ -700,7 +710,7 @@ internal fun TransactionTypeSegmentedTabs(
                     label = AppStrings.t("transfer_label", language),
                     icon = Icons.AutoMirrored.Filled.CompareArrows,
                     isSelected = selectedIndex == 2,
-                    selectedColor = transferAccent,
+                    selectedColor = Color.White,
                     unselectedColor = mutedSlate,
                     onClick = { onSelectType(TransactionType.TRANSFER) },
                     testTag = "tx_type_tab_transfer",

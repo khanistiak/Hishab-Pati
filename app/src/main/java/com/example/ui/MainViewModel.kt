@@ -140,6 +140,7 @@ enum class SubScreen {
     SETTINGS,
     PROFILE_SETTINGS,
     THEME_SETTINGS,
+    CARD_DESIGN_SETTINGS,
     CATEGORIES_MANAGEMENT,
     ACCOUNT_DETAIL,
     EDIT_ACCOUNT,
@@ -736,6 +737,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHapticFeedbackEnabled(enabled: Boolean) {
         updateExtendedSettings { it.copy(hapticFeedbackEnabled = enabled) }
+    }
+
+    fun setTextScale(scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.20f)
+        val rounded = (kotlin.math.round(clamped * 20f) / 20f).coerceIn(0.85f, 1.20f)
+        updateExtendedSettings { it.copy(textScale = rounded) }
+    }
+
+    fun setCategoryCardDesign(
+        type: AccountType,
+        design: com.example.data.local.WalletCardDesign
+    ) {
+        updateExtendedSettings { current ->
+            when (type) {
+                AccountType.BANK -> current.copy(bankCardDesign = design.storageKey)
+                AccountType.CREDIT_CARD -> current.copy(creditCardDesign = design.storageKey)
+                AccountType.CASH -> current.copy(cashCardDesign = design.storageKey)
+                AccountType.MFS -> current.copy(mfsCardDesign = design.storageKey)
+                AccountType.OTHER -> current.copy(bankCardDesign = design.storageKey)
+            }
+        }
     }
 
     val isVoiceDialogVisible = MutableStateFlow(false)
@@ -1835,6 +1857,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         _currentSubScreen.value = screen
     }
+
+    fun hasActiveSubScreenParent(): Boolean = _subScreenStack.isNotEmpty()
 
     fun openAccountDetail(accountId: String) {
         selectedAccountId.value = accountId

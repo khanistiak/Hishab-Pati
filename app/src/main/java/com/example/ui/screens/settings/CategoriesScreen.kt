@@ -122,6 +122,8 @@ import com.example.ui.screens.transaction.SheetHeaderCircleActionButton
 import com.example.data.local.CategorySortType
 import com.example.data.local.loadCategorySortType
 import com.example.data.local.saveCategorySortType
+import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalPrimaryCtaGradient
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
@@ -608,23 +610,29 @@ fun CategoriesScreen(
                 // Segmented Tabs Pill Bar: Expense · N | Income · N | Transfer · N
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = if (isDark) Color(0xFF222638) else Color(0xFFEFF2F6),
+                    color = if (isDark) Color(0xFF1E293B).copy(alpha = 0.92f) else Color(0xFFE6ECF4),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val isExp = selectedTab == 0
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isExp) (if (isDark) Color(0xFF1E2230) else Color.White) else Color.Transparent,
+                            color = if (isExp) ExpenseRed else Color.Transparent,
                             shadowElevation = if (isExp) 2.dp else 0.dp,
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(3.dp)
                                 .fillMaxSize(),
                             onClick = { selectedTab = 0 }
                         ) {
@@ -634,7 +642,7 @@ fun CategoriesScreen(
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = if (isExp) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 13.sp,
-                                        color = if (isExp) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isExp) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
                                     )
                                 )
                             }
@@ -643,11 +651,10 @@ fun CategoriesScreen(
                         val isInc = selectedTab == 1
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isInc) (if (isDark) Color(0xFF1E2230) else Color.White) else Color.Transparent,
+                            color = if (isInc) IncomeGreen else Color.Transparent,
                             shadowElevation = if (isInc) 2.dp else 0.dp,
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(3.dp)
                                 .fillMaxSize(),
                             onClick = { selectedTab = 1 }
                         ) {
@@ -657,7 +664,7 @@ fun CategoriesScreen(
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = if (isInc) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 13.sp,
-                                        color = if (isInc) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isInc) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
                                     )
                                 )
                             }
@@ -666,11 +673,10 @@ fun CategoriesScreen(
                         val isTrf = selectedTab == 2
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isTrf) (if (isDark) Color(0xFF1E2230) else Color.White) else Color.Transparent,
+                            color = if (isTrf) MaterialTheme.colorScheme.primary else Color.Transparent,
                             shadowElevation = if (isTrf) 2.dp else 0.dp,
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(3.dp)
                                 .fillMaxSize(),
                             onClick = { selectedTab = 2 }
                         ) {
@@ -680,7 +686,7 @@ fun CategoriesScreen(
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = if (isTrf) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 13.sp,
-                                        color = if (isTrf) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isTrf) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
                                     )
                                 )
                             }
@@ -1353,7 +1359,11 @@ fun AddEditCategoryPanel(
             // Segmented Type Selector: Income | Expense | Transfer
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = if (isDark) Color(0xFF222638) else Color(0xFFEFF2F6),
+                color = if (isDark) Color(0xFF1E293B).copy(alpha = 0.92f) else Color(0xFFE6ECF4),
+                border = BorderStroke(
+                    1.dp,
+                    if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
@@ -1374,8 +1384,16 @@ fun AddEditCategoryPanel(
                         label = "new_category_type_sliding_pill_offset"
                     )
                     val pillShape = RoundedCornerShape(20.dp)
-                    val activeAccentColor = MaterialTheme.colorScheme.primary
-                    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    val activePillBg by animateColorAsState(
+                        targetValue = when (clampedTabIndex) {
+                            0 -> IncomeGreen
+                            1 -> ExpenseRed
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        animationSpec = tween(durationMillis = 220),
+                        label = "new_category_type_sliding_pill_color"
+                    )
+                    val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
 
                     // Single shared sliding capsule pill underlay behind the 3 tabs
                     Box(
@@ -1383,9 +1401,8 @@ fun AddEditCategoryPanel(
                             .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
                             .width(tabWidth)
                             .fillMaxHeight()
-                            .shadow(elevation = 2.dp, shape = pillShape)
                             .clip(pillShape)
-                            .background(if (isDark) Color(0xFF1E2230) else Color.White)
+                            .background(activePillBg)
                     )
 
                     Row(
@@ -1395,7 +1412,7 @@ fun AddEditCategoryPanel(
                         // Income Tab
                         val isInc = selectedTypeIndex == 0
                         val incomeTint by animateColorAsState(
-                            targetValue = if (isInc) activeAccentColor else inactiveColor,
+                            targetValue = if (isInc) Color.White else inactiveColor,
                             animationSpec = tween(durationMillis = 220),
                             label = "new_category_income_tab_tint"
                         )
@@ -1432,7 +1449,7 @@ fun AddEditCategoryPanel(
                         // Expense Tab
                         val isExp = selectedTypeIndex == 1
                         val expenseTint by animateColorAsState(
-                            targetValue = if (isExp) activeAccentColor else inactiveColor,
+                            targetValue = if (isExp) Color.White else inactiveColor,
                             animationSpec = tween(durationMillis = 220),
                             label = "new_category_expense_tab_tint"
                         )
@@ -1469,7 +1486,7 @@ fun AddEditCategoryPanel(
                         // Transfer Tab
                         val isTrf = selectedTypeIndex == 2
                         val transferTint by animateColorAsState(
-                            targetValue = if (isTrf) activeAccentColor else inactiveColor,
+                            targetValue = if (isTrf) MaterialTheme.colorScheme.onPrimary else inactiveColor,
                             animationSpec = tween(durationMillis = 220),
                             label = "new_category_transfer_tab_tint"
                         )

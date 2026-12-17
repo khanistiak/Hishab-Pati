@@ -22,9 +22,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.example.data.local.CategoryCardDesigns
 import com.example.data.model.AppLanguage
 import com.example.data.model.BackgroundTextureOption
 import com.example.data.model.ThemeColorOption
@@ -43,6 +46,8 @@ val LocalIsDarkTheme = staticCompositionLocalOf<Boolean?> { null }
 val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.ENGLISH }
 
 val LocalThemeColorOption = compositionLocalOf { ThemeColorOption.ROYAL_INDIGO }
+
+val LocalCategoryCardDesigns = compositionLocalOf { CategoryCardDesigns() }
 
 fun ThemeColorOption.isRoyalIndigoSignature(): Boolean =
     this == ThemeColorOption.ROYAL_INDIGO || this == ThemeColorOption.INDIGO_NIGHT
@@ -661,6 +666,111 @@ fun ThemeColorOption.ambientPalette(): ThemeAmbientPalette = when (this) {
         darkSurface = Color(0xFF132718),
         darkSurfaceVariant = Color(0xFF1F3D27)
     )
+
+    // Royal Plum: deep velvet aubergine to soft orchid-plum mist
+    ThemeColorOption.ROYAL_PLUM -> ThemeAmbientPalette(
+        lightAuroraStops = listOf(
+            Color(0xFFF3DCF5),
+            Color(0xFFF8E8FA),
+            Color(0xFFFCF2FD),
+            Color(0xFFFAF8FB)
+        ),
+        lightWaveStops = listOf(
+            Color(0xFFF5D0FE),
+            Color(0xFFFAE8FF),
+            Color(0xFFFDF4FF)
+        ),
+        lightTopLeftBloom = listOf(
+            Color(0xFF701A75),
+            Color(0xFFA21CAF),
+            Color(0xFFF5D0FE)
+        ),
+        lightTopRightBloom = listOf(
+            Color(0xFF86198F),
+            Color(0xFFC026D3),
+            Color(0xFFFAE8FF)
+        ),
+        lightCanvas = Color(0xFFFAF8FB),
+        lightSurfaceVariant = Color(0xFFF4ECF6),
+        darkGradientStops = listOf(
+            Color(0xFF140716),
+            Color(0xFF210C24),
+            Color(0xFF19091B)
+        ),
+        darkBackground = Color(0xFF19091B),
+        darkSurface = Color(0xFF27122B),
+        darkSurfaceVariant = Color(0xFF3D1E42)
+    )
+
+    // Copper Bronze: burnished metallic bronze to warm parchment sandstone
+    ThemeColorOption.COPPER_BRONZE -> ThemeAmbientPalette(
+        lightAuroraStops = listOf(
+            Color(0xFFF5E2D0),
+            Color(0xFFFAEDE0),
+            Color(0xFFFDF5EE),
+            Color(0xFFFCF9F6)
+        ),
+        lightWaveStops = listOf(
+            Color(0xFFF4D9BE),
+            Color(0xFFFBE9D7),
+            Color(0xFFFEF7F0)
+        ),
+        lightTopLeftBloom = listOf(
+            Color(0xFF9A5523),
+            Color(0xFFC97D3E),
+            Color(0xFFF4D9BE)
+        ),
+        lightTopRightBloom = listOf(
+            Color(0xFF78350F),
+            Color(0xFFB46930),
+            Color(0xFFFBE9D7)
+        ),
+        lightCanvas = Color(0xFFFCF9F6),
+        lightSurfaceVariant = Color(0xFFF5EEE7),
+        darkGradientStops = listOf(
+            Color(0xFF140D08),
+            Color(0xFF21150D),
+            Color(0xFF1A110A)
+        ),
+        darkBackground = Color(0xFF1A110A),
+        darkSurface = Color(0xFF2A1C12),
+        darkSurfaceVariant = Color(0xFF402C1E)
+    )
+
+    // Cobalt Blue: crisp electric sapphire to clear glacial azure mist
+    ThemeColorOption.COBALT_BLUE -> ThemeAmbientPalette(
+        lightAuroraStops = listOf(
+            Color(0xFFD6E6FE),
+            Color(0xFFE4F0FF),
+            Color(0xFFF0F6FF),
+            Color(0xFFF7FAFE)
+        ),
+        lightWaveStops = listOf(
+            Color(0xFFBFDBFE),
+            Color(0xFFDBEAFE),
+            Color(0xFFEFF6FF)
+        ),
+        lightTopLeftBloom = listOf(
+            Color(0xFF1D4ED8),
+            Color(0xFF2563EB),
+            Color(0xFFBFDBFE)
+        ),
+        lightTopRightBloom = listOf(
+            Color(0xFF2563EB),
+            Color(0xFF60A5FA),
+            Color(0xFFDBEAFE)
+        ),
+        lightCanvas = Color(0xFFF7FAFE),
+        lightSurfaceVariant = Color(0xFFEAEEF8),
+        darkGradientStops = listOf(
+            Color(0xFF07101E),
+            Color(0xFF0D1B33),
+            Color(0xFF0A1528)
+        ),
+        darkBackground = Color(0xFF0A1528),
+        darkSurface = Color(0xFF142542),
+        darkSurfaceVariant = Color(0xFF223A61)
+    )
 }
 
 /**
@@ -685,6 +795,8 @@ fun MyWalletTheme(
     themeMode: ThemeMode = ThemeMode.AUTO,
     themeColor: ThemeColorOption = ThemeColorOption.ROYAL_INDIGO,
     language: AppLanguage = AppLanguage.ENGLISH,
+    textScale: Float = 1.0f,
+    categoryCardDesigns: CategoryCardDesigns = CategoryCardDesigns(),
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -802,18 +914,30 @@ fun MyWalletTheme(
         )
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = appTypography(language)
+    val baseDensity = LocalDensity.current
+    val clampedUserScale = textScale.coerceIn(0.85f, 1.20f)
+    val effectiveFontScale = (baseDensity.fontScale * clampedUserScale).coerceIn(0.80f, 1.45f)
+    val scaledDensity = remember(baseDensity.density, effectiveFontScale) {
+        Density(density = baseDensity.density, fontScale = effectiveFontScale)
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalDensity provides scaledDensity
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.material3.LocalContentColor provides colorScheme.onBackground,
-            LocalPrimaryCtaGradient provides primaryCtaGradient,
-            LocalIsDarkTheme provides isDark,
-            LocalAppLanguage provides language,
-            LocalThemeColorOption provides themeColor
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = appTypography(language)
         ) {
-            content()
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides colorScheme.onBackground,
+                LocalPrimaryCtaGradient provides primaryCtaGradient,
+                LocalIsDarkTheme provides isDark,
+                LocalAppLanguage provides language,
+                LocalThemeColorOption provides themeColor,
+                LocalCategoryCardDesigns provides categoryCardDesigns
+            ) {
+                content()
+            }
         }
     }
 }

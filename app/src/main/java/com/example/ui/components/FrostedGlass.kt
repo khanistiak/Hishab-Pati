@@ -2,11 +2,17 @@ package com.example.ui.components
 
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,12 +21,18 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -53,8 +66,10 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
@@ -70,9 +85,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.util.AppHaptics
+import com.example.ui.util.LocalHapticsEnabled
 
 @Composable
 fun rememberReducedMotionEnabled(): Boolean {
@@ -657,5 +675,243 @@ fun FrostedGlassSurface(
         }
 
         content()
+    }
+}
+
+/**
+ * Shared circular 56.dp "+" Liquid Glass FAB matching the Home screen's quick-add button:
+ * scroll-beneath translucent glass blur, dynamic theme gradient core, specular Fresnel rim arcs,
+ * spring press physics, and adaptive contrast icon tint.
+ */
+@Composable
+fun LiquidGlassAddFab(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+    val view = LocalView.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val reducedMotion = rememberReducedMotionEnabled()
+    val supportsRenderEffectBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val fabInteractionSource = remember { MutableInteractionSource() }
+    val isFabPressed by fabInteractionSource.collectIsPressedAsState()
+    val fabScale by animateFloatAsState(
+        targetValue = if (isFabPressed && !reducedMotion) 0.92f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.65f,
+            stiffness = 500f
+        ),
+        label = "liquid_glass_add_fab_press_scale"
+    )
+    val fabColorSpec = remember(reducedMotion) {
+        if (reducedMotion) snap<Color>() else tween<Color>(durationMillis = 260)
+    }
+    val animatedFabPrimary by animateColorAsState(
+        targetValue = primary,
+        animationSpec = fabColorSpec,
+        label = "liquid_glass_add_fab_primary"
+    )
+    val animatedFabSecondary by animateColorAsState(
+        targetValue = secondary,
+        animationSpec = fabColorSpec,
+        label = "liquid_glass_add_fab_secondary"
+    )
+    val fabTopColor = lerp(lerp(animatedFabPrimary, animatedFabSecondary, 0.24f), Color.White, 0.10f)
+    val fabCoreColor = animatedFabPrimary
+    val fabDeepColor = lerp(animatedFabPrimary, Color.Black, 0.34f)
+    val fabHighlightTint = lerp(animatedFabSecondary, Color.White, 0.44f)
+    val isLightFabCore = fabCoreColor.luminance() > 0.58f
+    val fabIconTint by animateColorAsState(
+        targetValue = if (isLightFabCore) Color(0xFF0F172A) else Color.White,
+        animationSpec = fabColorSpec,
+        label = "liquid_glass_add_fab_icon_tint"
+    )
+    val fabGlassOverlayBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.0f to fabTopColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.70f else 0.68f) else 0.90f),
+            0.48f to fabCoreColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.60f else 0.58f) else 0.86f),
+            1.0f to fabDeepColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.76f else 0.74f) else 0.92f)
+        )
+    )
+    val fabRimBorder = BorderStroke(
+        width = 0.95.dp,
+        brush = Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (isDark) 0.72f else 0.92f),
+                0.34f to fabHighlightTint.copy(alpha = if (isDark) 0.36f else 0.44f),
+                0.70f to lerp(fabDeepColor, Color.Black, 0.25f).copy(
+                    alpha = if (isDark) 0.32f else (if (isLightFabCore) 0.28f else 0.22f)
+                ),
+                1.0f to Color.White.copy(alpha = if (isDark) 0.38f else 0.62f)
+            )
+        )
+    )
+    val fabOuterShadowColor = fabDeepColor.copy(alpha = if (isDark) 0.38f else 0.26f)
+
+    FrostedGlassSurface(
+        modifier = modifier
+            .size(56.dp)
+            .graphicsLayer {
+                scaleX = fabScale
+                scaleY = fabScale
+            }
+            .crystalOuterShadow(
+                shape = CircleShape,
+                color = fabOuterShadowColor,
+                blurSpread = 12.dp,
+                offsetY = 4.dp
+            )
+            .clickable(
+                interactionSource = fabInteractionSource,
+                indication = ripple(bounded = true, color = fabIconTint),
+                onClick = {
+                    AppHaptics.performTap(view, hapticsEnabled)
+                    onClick()
+                }
+            )
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+        shape = CircleShape,
+        baseBackgroundColor = fabCoreColor.copy(alpha = if (isDark) 0.42f else 0.38f),
+        overlayBrush = fabGlassOverlayBrush,
+        restingTintBrush = fabGlassOverlayBrush,
+        blurRadius = 5.5.dp,
+        glassProgressOverride = 1f,
+        border = fabRimBorder
+    ) {
+        // Matching liquid-glass circular rim reflections: rich core + inner rim sheen + crisp upper-left catchlight
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithContent {
+                    val minDim = size.minDimension
+                    if (minDim > 0f) {
+                        // 1. Subtle curved-lens upper-left dome & lower-right caustic glow
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isDark) 0.22f else 0.28f),
+                                    fabHighlightTint.copy(alpha = if (isDark) 0.10f else 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.26f, size.height * 0.18f),
+                                radius = minDim * 0.48f
+                            )
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    fabHighlightTint.copy(alpha = if (isDark) 0.20f else 0.24f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.76f, size.height * 0.84f),
+                                radius = minDim * 0.42f
+                            )
+                        )
+
+                        // 2. Soft inner-rim Fresnel sheen ring just inside the circular wall
+                        val innerBandInset = 2.2.dp.toPx()
+                        drawCircle(
+                            brush = Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (isDark) 0.28f else 0.38f),
+                                    0.28f to fabHighlightTint.copy(alpha = if (isDark) 0.12f else 0.18f),
+                                    0.52f to Color.Transparent,
+                                    0.76f to fabHighlightTint.copy(alpha = if (isDark) 0.10f else 0.14f),
+                                    1.0f to Color.White.copy(alpha = if (isDark) 0.18f else 0.26f)
+                                ),
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height)
+                            ),
+                            radius = ((minDim / 2f) - innerBandInset).coerceAtLeast(0f),
+                            style = Stroke(width = 2.4.dp.toPx())
+                        )
+                    }
+
+                    drawContent()
+
+                    if (minDim > 0f) {
+                        // 3. Crisp primary top / upper-left circular specular catchlight arc
+                        val outerArcInset = 0.65.dp.toPx()
+                        val outerArcDiameter = (minDim - outerArcInset * 2f).coerceAtLeast(0f)
+                        drawArc(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (isDark) 0.92f else 0.98f),
+                                    0.45f to lerp(Color.White, fabHighlightTint, 0.24f).copy(
+                                        alpha = if (isDark) 0.50f else 0.64f
+                                    ),
+                                    0.82f to Color.White.copy(alpha = if (isDark) 0.12f else 0.20f),
+                                    1.0f to Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.26f, size.height * 0.10f),
+                                radius = minDim * 0.58f
+                            ),
+                            startAngle = 160f,
+                            sweepAngle = 185f,
+                            useCenter = false,
+                            topLeft = Offset(outerArcInset, outerArcInset),
+                            size = Size(outerArcDiameter, outerArcDiameter),
+                            style = Stroke(width = 1.45.dp.toPx(), cap = StrokeCap.Round)
+                        )
+
+                        // 4. Delicate recessed inner-rim meniscus catchlight filament along upper-left curve
+                        val innerArcInset = 1.95.dp.toPx()
+                        val innerArcDiameter = (minDim - innerArcInset * 2f).coerceAtLeast(0f)
+                        drawArc(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (isDark) 0.44f else 0.58f),
+                                    0.55f to fabHighlightTint.copy(alpha = if (isDark) 0.16f else 0.24f),
+                                    1.0f to Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.26f, size.height * 0.14f),
+                                radius = minDim * 0.52f
+                            ),
+                            startAngle = 192f,
+                            sweepAngle = 128f,
+                            useCenter = false,
+                            topLeft = Offset(innerArcInset, innerArcInset),
+                            size = Size(innerArcDiameter, innerArcDiameter),
+                            style = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round)
+                        )
+
+                        // 5. Reflected lower-right circular rim bounce arc completing 3D glass refraction
+                        val bounceArcInset = 0.75.dp.toPx()
+                        val bounceArcDiameter = (minDim - bounceArcInset * 2f).coerceAtLeast(0f)
+                        drawArc(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.0f to lerp(Color.White, fabHighlightTint, 0.35f).copy(
+                                        alpha = if (isDark) 0.52f else 0.66f
+                                    ),
+                                    0.55f to fabHighlightTint.copy(alpha = if (isDark) 0.20f else 0.28f),
+                                    1.0f to Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.76f, size.height * 0.88f),
+                                radius = minDim * 0.48f
+                            ),
+                            startAngle = -4f,
+                            sweepAngle = 136f,
+                            useCenter = false,
+                            topLeft = Offset(bounceArcInset, bounceArcInset),
+                            size = Size(bounceArcDiameter, bounceArcDiameter),
+                            style = Stroke(width = 1.05.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = contentDescription,
+                tint = fabIconTint,
+                modifier = Modifier.size(27.dp)
+            )
+        }
     }
 }

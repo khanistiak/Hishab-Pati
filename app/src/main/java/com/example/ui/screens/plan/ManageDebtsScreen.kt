@@ -716,38 +716,20 @@ private fun DebtSegmentedTabPill(
     val selectedIndex = if (selectedType == DebtType.BORROWED) 0 else 1
 
     val trackColor = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+        Color(0xFF1E293B).copy(alpha = 0.92f)
     } else {
-        Color.White.copy(alpha = 0.72f)
+        Color(0xFFE6ECF4)
     }
     val trackBorderColor = if (isDark) {
-        Color.White.copy(alpha = 0.14f)
+        Color.White.copy(alpha = 0.12f)
     } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
-    val activePillColor = if (isDark) CardBackgroundDark else CardBackgroundLight
-    val activeAccent by animateColorAsState(
+    val activePillColor by animateColorAsState(
         targetValue = if (selectedIndex == 0) ExpenseRed else IncomeGreen,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "debt_tab_active_accent"
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "debt_tab_active_pill_color"
     )
-    val pillRimBrush = remember(isDark, activeAccent) {
-        if (isDark) {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.20f),
-                    Color.White.copy(alpha = 0.06f)
-                )
-            )
-        } else {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White,
-                    activeAccent.copy(alpha = 0.16f)
-                )
-            )
-        }
-    }
 
     Box(
         modifier = modifier
@@ -768,18 +750,18 @@ private fun DebtSegmentedTabPill(
                 label = "debt_tab_pill_offset"
             )
 
-            // Single sliding active pill with crisp border and no stale hardware shadow/ripple
+            // Single sliding active pill with rich semantic contrast and subtle accent glow
             val pillBaseModifier = Modifier
                 .offset { IntOffset(indicatorOffsetPx.roundToInt(), 0) }
                 .width(tabWidth)
                 .fillMaxHeight()
             val pillStyledModifier = if (!isDark) {
                 pillBaseModifier.shadow(
-                    elevation = 1.5.dp,
+                    elevation = 2.dp,
                     shape = CircleShape,
                     clip = false,
-                    ambientColor = activeAccent.copy(alpha = 0.10f),
-                    spotColor = activeAccent.copy(alpha = 0.16f)
+                    ambientColor = activePillColor.copy(alpha = 0.20f),
+                    spotColor = activePillColor.copy(alpha = 0.30f)
                 )
             } else {
                 pillBaseModifier
@@ -789,7 +771,6 @@ private fun DebtSegmentedTabPill(
                 modifier = pillStyledModifier
                     .clip(CircleShape)
                     .background(activePillColor, CircleShape)
-                    .border(width = 1.dp, brush = pillRimBrush, shape = CircleShape)
             )
 
             Row(modifier = Modifier.fillMaxSize()) {
@@ -802,26 +783,16 @@ private fun DebtSegmentedTabPill(
 
                 val borrowedSelected = selectedIndex == 0
                 val lentSelected = selectedIndex == 1
-                val unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-                val borrowedIconTint by animateColorAsState(
-                    targetValue = if (borrowedSelected) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                val unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
+                val borrowedContentColor by animateColorAsState(
+                    targetValue = if (borrowedSelected) Color.White else unselectedTextColor,
                     animationSpec = tween(durationMillis = 180),
-                    label = "debt_borrowed_icon_tint"
+                    label = "debt_borrowed_content_color"
                 )
-                val borrowedTextColor by animateColorAsState(
-                    targetValue = if (borrowedSelected) MaterialTheme.colorScheme.onSurface else unselectedTextColor,
+                val lentContentColor by animateColorAsState(
+                    targetValue = if (lentSelected) Color.White else unselectedTextColor,
                     animationSpec = tween(durationMillis = 180),
-                    label = "debt_borrowed_text_color"
-                )
-                val lentIconTint by animateColorAsState(
-                    targetValue = if (lentSelected) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(durationMillis = 180),
-                    label = "debt_lent_icon_tint"
-                )
-                val lentTextColor by animateColorAsState(
-                    targetValue = if (lentSelected) MaterialTheme.colorScheme.onSurface else unselectedTextColor,
-                    animationSpec = tween(durationMillis = 180),
-                    label = "debt_lent_text_color"
+                    label = "debt_lent_content_color"
                 )
 
                 // Borrowed Tab
@@ -841,7 +812,7 @@ private fun DebtSegmentedTabPill(
                         Icon(
                             imageVector = Icons.Default.ArrowDownward,
                             contentDescription = null,
-                            tint = borrowedIconTint,
+                            tint = borrowedContentColor,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -849,7 +820,7 @@ private fun DebtSegmentedTabPill(
                             text = if (isBn) "ধার নেওয়া ($borrowedCountStr)" else "Borrowed ($borrowedCountStr)",
                             fontWeight = if (borrowedSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 13.5.sp,
-                            color = borrowedTextColor,
+                            color = borrowedContentColor,
                             maxLines = 1
                         )
                     }
@@ -872,7 +843,7 @@ private fun DebtSegmentedTabPill(
                         Icon(
                             imageVector = Icons.Default.ArrowUpward,
                             contentDescription = null,
-                            tint = lentIconTint,
+                            tint = lentContentColor,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -880,7 +851,7 @@ private fun DebtSegmentedTabPill(
                             text = if (isBn) "ধার দেওয়া ($lentCountStr)" else "Lent ($lentCountStr)",
                             fontWeight = if (lentSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 13.5.sp,
-                            color = lentTextColor,
+                            color = lentContentColor,
                             maxLines = 1
                         )
                     }

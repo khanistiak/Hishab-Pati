@@ -305,10 +305,19 @@ class MainActivity : ComponentActivity() {
             }
 
             val settings by mainViewModel.settings.collectAsState()
+            val extendedSettings by mainViewModel.extendedSettings.collectAsState()
             val themeMode = settings?.themeMode ?: ThemeMode.AUTO
             val themeColor = settings?.themeColor ?: ThemeColorOption.ROYAL_INDIGO
             val backgroundTexture = settings?.backgroundTexture ?: BackgroundTextureOption.AURORA
             val language = settings?.language ?: AppLanguage.ENGLISH
+            val categoryCardDesigns = remember(
+                extendedSettings.bankCardDesign,
+                extendedSettings.creditCardDesign,
+                extendedSettings.cashCardDesign,
+                extendedSettings.mfsCardDesign
+            ) {
+                extendedSettings.categoryCardDesigns()
+            }
             val isDark = when (themeMode) {
                 ThemeMode.AUTO -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -335,7 +344,9 @@ class MainActivity : ComponentActivity() {
             MyWalletTheme(
                 themeMode = themeMode,
                 themeColor = themeColor,
-                language = language
+                language = language,
+                textScale = extendedSettings.textScale,
+                categoryCardDesigns = categoryCardDesigns
             ) {
                 AnimatedContent(
                     targetState = showSplash,
@@ -757,9 +768,9 @@ fun MyWalletApp(viewModel: MainViewModel) {
                     AnimatedContent(
                         targetState = rootHostKey,
                         transitionSpec = {
-                            val isAccountDetailTransition =
-                                targetState.contains(SubScreen.ACCOUNT_DETAIL.name) ||
-                                    initialState.contains(SubScreen.ACCOUNT_DETAIL.name)
+                            val isHomeAccountDetailTransition =
+                                (targetState.contains(SubScreen.ACCOUNT_DETAIL.name) && initialState == "MAIN_TABS") ||
+                                    (initialState.contains(SubScreen.ACCOUNT_DETAIL.name) && targetState == "MAIN_TABS")
                             if (reducedMotion) {
                                 ContentTransform(
                                     targetContentEnter = fadeIn(tween(1)),
@@ -767,16 +778,16 @@ fun MyWalletApp(viewModel: MainViewModel) {
                                     targetContentZIndex = 1f,
                                     sizeTransform = null
                                 )
-                            } else if (isAccountDetailTransition) {
+                            } else if (isHomeAccountDetailTransition) {
                                 (fadeIn(tween(durationMillis = 220)) togetherWith
-                                    fadeOut(tween(durationMillis = 180))) using SizeTransform(clip = false)
+                                    fadeOut(tween(durationMillis = 220))) using SizeTransform(clip = false)
                             } else {
                                 ContentTransform(
                                     targetContentEnter = fadeIn(
-                                        animationSpec = tween(durationMillis = 200)
+                                        animationSpec = tween(durationMillis = 180)
                                     ),
                                     initialContentExit = fadeOut(
-                                        animationSpec = tween(durationMillis = 200)
+                                        animationSpec = tween(durationMillis = 180)
                                     ),
                                     targetContentZIndex = 1f,
                                     sizeTransform = null
@@ -855,16 +866,31 @@ fun MyWalletApp(viewModel: MainViewModel) {
                         onBack = { viewModel.closeSubScreen() }
                     )
                 }
+                SubScreen.CARD_DESIGN_SETTINGS -> {
+                    com.example.ui.screens.settings.CardDesignSettingsScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen() }
+                    )
+                }
                 SubScreen.CATEGORIES_MANAGEMENT -> {
                     CategoriesScreen(
                         viewModel = viewModel
                     )
                 }
                 SubScreen.ACCOUNT_DETAIL -> {
+                    val detailAccountId = remember(hostKey) {
+                        hostKey.substringAfter(":${SubScreen.ACCOUNT_DETAIL.name}:", "")
+                            .takeIf { it.isNotBlank() && it != "default" }
+                    }
+                    val enableSharedCardTransition = remember(hostKey) {
+                        !viewModel.hasActiveSubScreenParent()
+                    }
                     AccountDetailScreen(
                         viewModel = viewModel,
                         onBack = { viewModel.closeSubScreen() },
-                        onEditAccount = { acc -> viewModel.openEditAccount(acc) }
+                        onEditAccount = { acc -> viewModel.openEditAccount(acc) },
+                        initialAccountId = detailAccountId,
+                        enableSharedCardTransition = enableSharedCardTransition
                     )
                 }
                 SubScreen.EDIT_ACCOUNT -> {
@@ -1802,221 +1828,10 @@ internal fun MyWalletBottomNavigationBar(
         Spacer(modifier = Modifier.width(12.dp))
 
         // Circular 56.dp "+" quick-add FAB with matching scroll-beneath translucent Liquid Glass treatment
-        val fabInteractionSource = remember { MutableInteractionSource() }
-        val isFabPressed by fabInteractionSource.collectIsPressedAsState()
-        val fabScale by animateFloatAsState(
-            targetValue = if (isFabPressed && !reducedMotion) 0.92f else 1f,
-            animationSpec = spring(
-                dampingRatio = 0.65f,
-                stiffness = 500f
-            ),
-            label = "quick_add_fab_press_scale"
+        com.example.ui.components.LiquidGlassAddFab(
+            onClick = onAddClick,
+            contentDescription = "Add Transaction",
+            testTag = "floating_add_transaction_button"
         )
-        val fabColorSpec = remember(reducedMotion) {
-            if (reducedMotion) snap<Color>() else tween<Color>(durationMillis = 260)
-        }
-        val animatedFabPrimary by animateColorAsState(
-            targetValue = primary,
-            animationSpec = fabColorSpec,
-            label = "quick_add_fab_primary"
-        )
-        val animatedFabSecondary by animateColorAsState(
-            targetValue = secondary,
-            animationSpec = fabColorSpec,
-            label = "quick_add_fab_secondary"
-        )
-        val fabTopColor = lerp(lerp(animatedFabPrimary, animatedFabSecondary, 0.24f), Color.White, 0.10f)
-        val fabCoreColor = animatedFabPrimary
-        val fabDeepColor = lerp(animatedFabPrimary, Color.Black, 0.34f)
-        val fabHighlightTint = lerp(animatedFabSecondary, Color.White, 0.44f)
-        val isLightFabCore = fabCoreColor.luminance() > 0.58f
-        val fabIconTint by animateColorAsState(
-            targetValue = if (isLightFabCore) Color(0xFF0F172A) else Color.White,
-            animationSpec = fabColorSpec,
-            label = "quick_add_fab_icon_tint"
-        )
-        val fabGlassOverlayBrush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to fabTopColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.70f else 0.68f) else 0.90f),
-                0.48f to fabCoreColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.60f else 0.58f) else 0.86f),
-                1.0f to fabDeepColor.copy(alpha = if (supportsRenderEffectBlur) (if (isDark) 0.76f else 0.74f) else 0.92f)
-            )
-        )
-        val fabRimBorder = BorderStroke(
-            width = 0.95.dp,
-            brush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.72f else 0.92f),
-                    0.34f to fabHighlightTint.copy(alpha = if (isDark) 0.36f else 0.44f),
-                    0.70f to lerp(fabDeepColor, Color.Black, 0.25f).copy(
-                        alpha = if (isDark) 0.32f else (if (isLightFabCore) 0.28f else 0.22f)
-                    ),
-                    1.0f to Color.White.copy(alpha = if (isDark) 0.38f else 0.62f)
-                )
-            )
-        )
-        val fabOuterShadowColor = fabDeepColor.copy(alpha = if (isDark) 0.38f else 0.26f)
-
-        FrostedGlassSurface(
-            modifier = Modifier
-                .size(56.dp)
-                .graphicsLayer {
-                    scaleX = fabScale
-                    scaleY = fabScale
-                }
-                .crystalOuterShadow(
-                    shape = CircleShape,
-                    color = fabOuterShadowColor,
-                    blurSpread = 12.dp,
-                    offsetY = 4.dp
-                )
-                .clickable(
-                    interactionSource = fabInteractionSource,
-                    indication = ripple(bounded = true, color = fabIconTint),
-                    onClick = {
-                        AppHaptics.performTap(view, hapticsEnabled)
-                        onAddClick()
-                    }
-                )
-                .testTag("floating_add_transaction_button"),
-            shape = CircleShape,
-            baseBackgroundColor = fabCoreColor.copy(alpha = if (isDark) 0.42f else 0.38f),
-            overlayBrush = fabGlassOverlayBrush,
-            restingTintBrush = fabGlassOverlayBrush,
-            blurRadius = 5.5.dp,
-            glassProgressOverride = 1f,
-            border = fabRimBorder
-        ) {
-            // Matching liquid-glass circular rim reflections: rich core + inner rim sheen + crisp upper-left catchlight
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawWithContent {
-                        val minDim = size.minDimension
-                        if (minDim > 0f) {
-                            // 1. Subtle curved-lens upper-left dome & lower-right caustic glow (preserves rich vibrant center)
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.22f else 0.28f),
-                                        fabHighlightTint.copy(alpha = if (isDark) 0.10f else 0.14f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.26f, size.height * 0.18f),
-                                    radius = minDim * 0.48f
-                                )
-                            )
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        fabHighlightTint.copy(alpha = if (isDark) 0.20f else 0.24f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.76f, size.height * 0.84f),
-                                    radius = minDim * 0.42f
-                                )
-                            )
-
-                            // 2. Soft inner-rim Fresnel sheen ring just inside the circular wall
-                            val innerBandInset = 2.2.dp.toPx()
-                            drawCircle(
-                                brush = Brush.linearGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.28f else 0.38f),
-                                        0.28f to fabHighlightTint.copy(alpha = if (isDark) 0.12f else 0.18f),
-                                        0.52f to Color.Transparent,
-                                        0.76f to fabHighlightTint.copy(alpha = if (isDark) 0.10f else 0.14f),
-                                        1.0f to Color.White.copy(alpha = if (isDark) 0.18f else 0.26f)
-                                    ),
-                                    start = Offset.Zero,
-                                    end = Offset(size.width, size.height)
-                                ),
-                                radius = ((minDim / 2f) - innerBandInset).coerceAtLeast(0f),
-                                style = Stroke(width = 2.4.dp.toPx())
-                            )
-                        }
-
-                        drawContent()
-
-                        if (minDim > 0f) {
-                            // 3. Crisp primary top / upper-left circular specular catchlight arc (seamless radial falloff)
-                            val outerArcInset = 0.65.dp.toPx()
-                            val outerArcDiameter = (minDim - outerArcInset * 2f).coerceAtLeast(0f)
-                            drawArc(
-                                brush = Brush.radialGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.92f else 0.98f),
-                                        0.45f to lerp(Color.White, fabHighlightTint, 0.24f).copy(
-                                            alpha = if (isDark) 0.50f else 0.64f
-                                        ),
-                                        0.82f to Color.White.copy(alpha = if (isDark) 0.12f else 0.20f),
-                                        1.0f to Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.26f, size.height * 0.10f),
-                                    radius = minDim * 0.58f
-                                ),
-                                startAngle = 160f,
-                                sweepAngle = 185f,
-                                useCenter = false,
-                                topLeft = Offset(outerArcInset, outerArcInset),
-                                size = Size(outerArcDiameter, outerArcDiameter),
-                                style = Stroke(width = 1.45.dp.toPx(), cap = StrokeCap.Round)
-                            )
-
-                            // 4. Delicate recessed inner-rim meniscus catchlight filament along upper-left curve
-                            val innerArcInset = 1.95.dp.toPx()
-                            val innerArcDiameter = (minDim - innerArcInset * 2f).coerceAtLeast(0f)
-                            drawArc(
-                                brush = Brush.radialGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.44f else 0.58f),
-                                        0.55f to fabHighlightTint.copy(alpha = if (isDark) 0.16f else 0.24f),
-                                        1.0f to Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.26f, size.height * 0.14f),
-                                    radius = minDim * 0.52f
-                                ),
-                                startAngle = 192f,
-                                sweepAngle = 128f,
-                                useCenter = false,
-                                topLeft = Offset(innerArcInset, innerArcInset),
-                                size = Size(innerArcDiameter, innerArcDiameter),
-                                style = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round)
-                            )
-
-                            // 5. Reflected lower-right circular rim bounce arc completing 3D glass refraction
-                            val bounceArcInset = 0.75.dp.toPx()
-                            val bounceArcDiameter = (minDim - bounceArcInset * 2f).coerceAtLeast(0f)
-                            drawArc(
-                                brush = Brush.radialGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to lerp(Color.White, fabHighlightTint, 0.35f).copy(
-                                            alpha = if (isDark) 0.52f else 0.66f
-                                        ),
-                                        0.55f to fabHighlightTint.copy(alpha = if (isDark) 0.20f else 0.28f),
-                                        1.0f to Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.76f, size.height * 0.88f),
-                                    radius = minDim * 0.48f
-                                ),
-                                startAngle = -4f,
-                                sweepAngle = 136f,
-                                useCenter = false,
-                                topLeft = Offset(bounceArcInset, bounceArcInset),
-                                size = Size(bounceArcDiameter, bounceArcDiameter),
-                                style = Stroke(width = 1.05.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Add Transaction",
-                    tint = fabIconTint,
-                    modifier = Modifier.size(27.dp)
-                )
-            }
-        }
     }
 }

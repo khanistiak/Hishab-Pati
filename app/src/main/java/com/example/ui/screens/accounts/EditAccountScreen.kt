@@ -128,6 +128,13 @@ data class CardColorPreset(
 )
 
 val CardColorPresets = listOf(
+    CardColorPreset("Imperial Gold", "#C89B1E"),
+    CardColorPreset("Amber Bronze", "#B4691E"),
+    CardColorPreset("Obsidian Charcoal", "#1E2229"),
+    CardColorPreset("Tangerine Blaze", "#E85D1A"),
+    CardColorPreset("Sapphire Cobalt", "#153E90"),
+    CardColorPreset("Pearl Silver", "#D8DCE2"),
+    CardColorPreset("Bronze Copper", "#A65324"),
     CardColorPreset("Burnt Orange", "#EA580C"),
     CardColorPreset("Sapphire Blue", "#2563EB"),
     CardColorPreset("Royal Violet", "#7C3AED"),
@@ -141,6 +148,13 @@ val CardColorPresets = listOf(
 )
 
 val ComprehensiveColorPalette = listOf(
+    CardColorPreset("Imperial Gold", "#C89B1E"),
+    CardColorPreset("Amber Bronze", "#B4691E"),
+    CardColorPreset("Obsidian Charcoal", "#1E2229"),
+    CardColorPreset("Tangerine Blaze", "#E85D1A"),
+    CardColorPreset("Sapphire Cobalt", "#153E90"),
+    CardColorPreset("Pearl Silver", "#D8DCE2"),
+    CardColorPreset("Bronze Copper", "#A65324"),
     CardColorPreset("Burnt Orange", "#EA580C"),
     CardColorPreset("Sapphire Blue", "#2563EB"),
     CardColorPreset("Royal Violet", "#7C3AED"),
@@ -1652,36 +1666,6 @@ fun EditAccountScreen(
                                                 )
                                             }
                                         }
-                                        item {
-                                            val allProvidersChipLabel = if (isBn) "সব প্রোভাইডার" else "All Providers"
-                                            FilterChip(
-                                                selected = false,
-                                                onClick = {
-                                                    showMfsProviderPicker = true
-                                                },
-                                                label = {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = allProvidersChipLabel,
-                                                            fontFamily = bilingualFontFamily(allProvidersChipLabel, OutfitFontFamily)
-                                                        )
-                                                        Icon(
-                                                            imageVector = Icons.Default.KeyboardArrowDown,
-                                                            contentDescription = "All Providers dropdown",
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
-                                                },
-                                                modifier = Modifier.testTag("mfs_chip_all_providers"),
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                                    selectedLabelColor = Color.White
-                                                )
-                                            )
-                                        }
                                     }
                                 }
 
@@ -1840,22 +1824,41 @@ fun EditAccountScreen(
                             .fillMaxWidth()
                             .padding(16.dp)
                     ) {
+                        val activeCategoryDesign = com.example.ui.theme.LocalCategoryCardDesigns.current.forType(selectedType)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Card Appearance",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onBackground
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = if (isBn) "কার্ডের রঙ ও ডিজাইন" else "Card Appearance",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
                                 )
-                            )
+                                val designBadgeText = if (isBn) {
+                                    "ডিজাইন: ${activeCategoryDesign.displayLabel(true)} · ব্যক্তিগত রঙ"
+                                } else {
+                                    "Design: ${activeCategoryDesign.displayLabel(false)} · Custom color"
+                                }
+                                Text(
+                                    text = designBadgeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = com.example.ui.theme.bilingualFontFamily(designBadgeText, com.example.ui.theme.OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
 
                             Text(
                                 text = currentColorName,
                                 style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = com.example.ui.theme.OutfitFontFamily,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -1876,6 +1879,7 @@ fun EditAccountScreen(
                                 }
                                 val isSelected = selectedColorHex.equals(preset.hex, ignoreCase = true)
 
+                                val isLightSwatch = color.luminance() > 0.48f
                                 Box(
                                     modifier = Modifier
                                         .size(44.dp)
@@ -1883,8 +1887,13 @@ fun EditAccountScreen(
                                         .background(color)
                                         .clickable { selectedColorHex = preset.hex }
                                         .then(
-                                            if (isSelected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onBackground, CircleShape)
-                                            else Modifier
+                                            if (isSelected) {
+                                                Modifier.border(2.5.dp, MaterialTheme.colorScheme.onBackground, CircleShape)
+                                            } else if (isLightSwatch) {
+                                                Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1892,7 +1901,7 @@ fun EditAccountScreen(
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = "Selected",
-                                            tint = Color.White,
+                                            tint = if (isLightSwatch) Color(0xFF0F172A) else Color.White,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -2801,6 +2810,7 @@ fun BankInstitutionPickerSheet(
                                 Text(
                                     text = bank,
                                     style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = bilingualFontFamily(bank, OutfitFontFamily),
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -3040,7 +3050,7 @@ fun MfsProviderPickerSheet(
                                         Icon(
                                             imageVector = Icons.Default.PhoneAndroid,
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = if (brandColor.luminance() > 0.55f) Color(0xFF0C2D57) else Color.White,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -3050,6 +3060,7 @@ fun MfsProviderPickerSheet(
                                     Text(
                                         text = prov.name,
                                         style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontFamily = bilingualFontFamily(prov.name, OutfitFontFamily),
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -3175,10 +3186,22 @@ fun WalletColorPickerDialog(
                         }
                     }
 
+                    val isLightActiveColor = activePreviewColor.luminance() > 0.55f
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = activePreviewColor.copy(alpha = if (isDark) 0.22f else 0.14f),
-                        border = BorderStroke(1.dp, activePreviewColor.copy(alpha = 0.45f))
+                        color = if (isLightActiveColor && !isDark) {
+                            Color(0xFFF1F5F9)
+                        } else {
+                            activePreviewColor.copy(alpha = if (isDark) 0.22f else 0.14f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isLightActiveColor && !isDark) {
+                                Color(0xFF94A3B8).copy(alpha = 0.55f)
+                            } else {
+                                activePreviewColor.copy(alpha = 0.45f)
+                            }
+                        )
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -3190,6 +3213,13 @@ fun WalletColorPickerDialog(
                                     .size(10.dp)
                                     .clip(CircleShape)
                                     .background(activePreviewColor)
+                                    .then(
+                                        if (isLightActiveColor) {
+                                            Modifier.border(0.75.dp, Color(0xFF64748B).copy(alpha = 0.55f), CircleShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             )
                             Text(
                                 text = currentColorName,
@@ -3257,6 +3287,7 @@ fun WalletColorPickerDialog(
                                     .testTag("wallet_color_swatch_${preset.hex}"),
                                 contentAlignment = Alignment.Center
                             ) {
+                                val isLightSwatch = swatchColor.luminance() > 0.48f
                                 Box(
                                     modifier = Modifier
                                         .size(if (isSelected) 38.dp else 44.dp)
@@ -3264,10 +3295,10 @@ fun WalletColorPickerDialog(
                                         .background(swatchColor)
                                         .border(
                                             width = 1.dp,
-                                            color = if (isDark) {
-                                                Color.White.copy(alpha = 0.22f)
-                                            } else {
-                                                Color.Black.copy(alpha = 0.10f)
+                                            color = when {
+                                                isDark -> Color.White.copy(alpha = 0.24f)
+                                                isLightSwatch -> Color.Black.copy(alpha = 0.22f)
+                                                else -> Color.Black.copy(alpha = 0.10f)
                                             },
                                             shape = CircleShape
                                         ),
@@ -3277,7 +3308,7 @@ fun WalletColorPickerDialog(
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = "Selected ${preset.name}",
-                                            tint = Color.White,
+                                            tint = if (isLightSwatch) Color(0xFF0F172A) else Color.White,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }

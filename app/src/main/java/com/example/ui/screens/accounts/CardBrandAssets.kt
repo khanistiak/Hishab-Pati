@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -58,19 +60,25 @@ val SelectableMfsProviders = listOf(
     MfsProviderInfo("bKash", "#E2136E"),
     MfsProviderInfo("Nagad", "#F26522"),
     MfsProviderInfo("Rocket", "#8C3494"),
-    MfsProviderInfo("Upay", "#005BAC"),
-    MfsProviderInfo("GPay", "#1A73E8")
+    MfsProviderInfo("Upay", "#F9D800"),
+    MfsProviderInfo("GPay", "#2E3583"),
+    MfsProviderInfo("iPay", "#009886"),
+    MfsProviderInfo("D Money", "#F38E1D"),
+    MfsProviderInfo("Pathao Pay", "#3A7FD5")
 )
 
 /**
- * Full list of MFS providers displayed in the All Providers bottom sheet picker.
+ * Full list of MFS providers displayed in the All Providers bottom sheet picker (17 providers).
  */
 val AllConfigurableMfsProviders = listOf(
     MfsProviderInfo("bKash", "#E2136E"),
     MfsProviderInfo("Rocket", "#8C3494"),
     MfsProviderInfo("Nagad", "#F26522"),
-    MfsProviderInfo("Upay", "#005BAC"),
-    MfsProviderInfo("GPay", "#1A73E8"),
+    MfsProviderInfo("Upay", "#F9D800"),
+    MfsProviderInfo("GPay", "#2E3583"),
+    MfsProviderInfo("iPay", "#009886"),
+    MfsProviderInfo("D Money", "#F38E1D"),
+    MfsProviderInfo("Pathao Pay", "#3A7FD5"),
     MfsProviderInfo("MYCash", "#00833E"),
     MfsProviderInfo("Islami Bank mCash", "#00843D"),
     MfsProviderInfo("TAP (Trust Axiata Pay)", "#E31B23"),
@@ -103,7 +111,7 @@ val VisibleMfsProviderChoices: List<MfsProviderInfo> = SelectableMfsProviders
 val SupportedCardNetworks = listOf("Visa", "Mastercard", "American Express", "UnionPay")
 
 /**
- * Shared central source of truth for all supported banks in Bangladesh (61 banks).
+ * Shared central source of truth for all supported banks in Bangladesh (62 banks).
  * Stored as a single flat list without category groupings per requirements.
  */
 val PopularBanks = listOf(
@@ -142,6 +150,7 @@ val PopularBanks = listOf(
     "ONE Bank PLC",
     "Padma Bank PLC",
     "Prime Bank PLC",
+    "Prime NOW",
     "Pubali Bank PLC",
     "SBAC Bank PLC",
     "Shimanto Bank PLC",
@@ -195,7 +204,7 @@ fun filterBanksAndInstitutions(
 
 /**
  * Pure helper to build and filter all MFS providers configured in the app
- * (including existing 13 providers plus any custom user MFS provider names).
+ * (including existing 17 providers plus any custom user MFS provider names).
  */
 fun filterMfsProviders(
     query: String,
@@ -447,7 +456,8 @@ private val VisaWhiteEmblem: ImageVector by lazy {
 @Composable
 fun CardNetworkLogo(
     network: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    useDarkInk: Boolean = false
 ) {
     val net = network?.trim()?.lowercase() ?: ""
 
@@ -460,6 +470,7 @@ fun CardNetworkLogo(
                 Image(
                     imageVector = VisaWhiteEmblem,
                     contentDescription = "Visa",
+                    colorFilter = if (useDarkInk) ColorFilter.tint(Color(0xFF1A1F71)) else null,
                     modifier = Modifier.size(width = 40.dp, height = 13.dp),
                     contentScale = ContentScale.Fit
                 )
@@ -499,7 +510,7 @@ fun CardNetworkLogo(
             Icon(
                 imageVector = Icons.Default.CreditCard,
                 contentDescription = "Card",
-                tint = Color.White.copy(alpha = 0.85f),
+                tint = if (useDarkInk) Color(0xFF0F172A).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.85f),
                 modifier = modifier.size(16.dp)
             )
         }
@@ -507,169 +518,113 @@ fun CardNetworkLogo(
 }
 
 /**
- * Clean, flat MFS provider logo for bKash, Nagad, Rocket, Upay, and legacy Tap / CellFin.
- * Free of drop-shadows, elevation, or decorative pill containers.
+ * Clean, flat, backgroundless MFS provider logo/icon for wallet cards.
+ * Normalizes all MFS logos (landscape wordmarks and compact/portrait emblems) into a uniform
+ * bottom-right slot so every provider renders with balanced visual weight and zero clipping.
  */
 @Composable
 fun MfsProviderLogo(
     provider: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    useDarkInk: Boolean = false
 ) {
     val prov = provider?.trim()?.lowercase() ?: ""
 
-    when {
-        prov.contains("bkash") -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = modifier
-            ) {
+    Box(
+        modifier = modifier
+            .widthIn(max = 48.dp)
+            .heightIn(min = 26.dp, max = 28.dp),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        when {
+            prov.contains("bkash") -> {
                 Image(
                     painter = painterResource(id = R.drawable.ic_mfs_bkash),
                     contentDescription = "bKash Logo",
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier
+                        .heightIn(max = 21.dp)
+                        .widthIn(max = 46.dp),
                     contentScale = ContentScale.Fit
                 )
-                Text(
-                    text = "bKash",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        letterSpacing = (-0.5).sp
-                    )
-                )
             }
-        }
-        prov.contains("nagad") -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = modifier
-            ) {
+            prov.contains("nagad") -> {
                 Image(
                     painter = painterResource(id = R.drawable.ic_mfs_nagad),
                     contentDescription = "Nagad Logo",
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier
+                        .heightIn(max = 18.dp)
+                        .widthIn(max = 48.dp),
                     contentScale = ContentScale.Fit
                 )
-                Text(
-                    text = "নগদ",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontSize = 15.sp
-                    )
-                )
             }
-        }
-        prov.contains("rocket") -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = modifier
-            ) {
+            prov.contains("rocket") -> {
                 Image(
                     painter = painterResource(id = R.drawable.ic_mfs_rocket),
                     contentDescription = "Rocket Logo",
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier
+                        .heightIn(max = 22.dp)
+                        .widthIn(max = 36.dp),
                     contentScale = ContentScale.Fit
                 )
-                Text(
-                    text = "Rocket",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontSize = 14.sp
-                    )
+            }
+            prov.contains("upay") -> {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_mfs_upay),
+                    contentDescription = "Upay Logo",
+                    modifier = Modifier
+                        .heightIn(max = 28.dp)
+                        .widthIn(max = 30.dp),
+                    contentScale = ContentScale.Fit
                 )
             }
-        }
-        prov.contains("upay") -> {
-            Image(
-                painter = painterResource(id = R.drawable.ic_mfs_upay),
-                contentDescription = "Upay Logo",
-                modifier = modifier
-                    .height(32.dp)
-                    .widthIn(max = 50.dp),
-                contentScale = ContentScale.Fit
-            )
-        }
-        prov.contains("gpay") -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = modifier
-            ) {
+            prov.contains("gpay") -> {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_mfs_gpay),
+                    contentDescription = "GPay Logo",
+                    modifier = Modifier
+                        .heightIn(max = 28.dp)
+                        .widthIn(max = 28.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
+            prov.contains("ipay") -> {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_mfs_ipay),
+                    contentDescription = "iPay Logo",
+                    colorFilter = ColorFilter.tint(if (useDarkInk) Color(0xFF0F172A) else Color.White),
+                    modifier = Modifier
+                        .heightIn(max = 21.dp)
+                        .widthIn(max = 44.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
+            prov.contains("d money") || prov.contains("dmoney") -> {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_mfs_dmoney),
+                    contentDescription = "D Money Logo",
+                    modifier = Modifier
+                        .heightIn(max = 22.dp)
+                        .widthIn(max = 30.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
+            prov.contains("pathao") -> {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_mfs_pathao_pay),
+                    contentDescription = "Pathao Pay Logo",
+                    modifier = Modifier
+                        .heightIn(max = 19.dp)
+                        .widthIn(max = 46.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
+            else -> {
                 Icon(
                     imageVector = Icons.Default.PhoneAndroid,
-                    contentDescription = "GPay Wallet",
-                    tint = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier.size(18.dp)
+                    contentDescription = provider?.takeIf { it.isNotBlank() }?.let { "$it Logo" } ?: "MFS Wallet",
+                    tint = if (useDarkInk) Color(0xFF0F172A).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.90f),
+                    modifier = Modifier.size(21.dp)
                 )
-                Text(
-                    text = "GPay",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontSize = 15.sp
-                    )
-                )
-            }
-        }
-        prov.contains("tap") -> {
-            // Legacy Tap provider
-            Text(
-                text = "tap",
-                modifier = modifier,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    color = Color.White,
-                    fontSize = 16.sp
-                )
-            )
-        }
-        prov.contains("cellfin") -> {
-            // Legacy CellFin provider
-            Text(
-                text = "CellFin",
-                modifier = modifier,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    fontSize = 14.sp
-                )
-            )
-        }
-        else -> {
-            val rawLabel = provider?.trim().orEmpty()
-            val lowerLabel = rawLabel.lowercase()
-            val label = if (lowerLabel == "physical cash" || lowerLabel == "নগদ টাকা" || lowerLabel == "cash") {
-                ""
-            } else {
-                rawLabel
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = modifier
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PhoneAndroid,
-                    contentDescription = "MFS Wallet",
-                    tint = Color.White.copy(alpha = 0.88f),
-                    modifier = Modifier.size(18.dp)
-                )
-                if (label.isNotBlank()) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 14.sp
-                        )
-                    )
-                }
             }
         }
     }

@@ -38,15 +38,21 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.WalletCardDesign
 import com.example.data.local.entity.AccountEntity
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.ui.screens.home.resolveAccountCardColor
+import com.example.ui.theme.LocalCategoryCardDesigns
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.containsBengaliScript
+import com.example.ui.theme.dualScriptAnnotatedString
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import kotlin.math.abs
@@ -118,8 +124,10 @@ fun HishabPatiAccountCard(
     shadowElevation: Dp = 8.dp,
     peekingHeaderOnly: Boolean = false,
     hideContent: Boolean = false,
+    cardDesignOverride: WalletCardDesign? = null,
     onClick: (() -> Unit)? = null
 ) {
+    val activeCardDesign = cardDesignOverride ?: LocalCategoryCardDesigns.current.forType(model.type)
     val isBangla = language == AppLanguage.BANGLA
     val isCredit = model.type == AccountType.CREDIT_CARD
     val isBank = model.type == AccountType.BANK
@@ -127,8 +135,76 @@ fun HishabPatiAccountCard(
     val isCash = model.type == AccountType.CASH
     val hasHardwareChip = isCredit || isBank
 
-    val gradientColors = remember(model.baseColor, model.type) {
-        buildAccountCardGradient(model.baseColor, model.type)
+    val mfsProviderKey = model.institution.ifBlank { model.name }
+    val isUpayBrand = isUpayBrandCard(model.type, mfsProviderKey, model.baseColor)
+    val isGPayBrand = isGPayBrandCard(model.type, mfsProviderKey, model.baseColor)
+    val isIPayBrand = isIPayBrandCard(model.type, mfsProviderKey, model.baseColor)
+    val isDMoneyBrand = isDMoneyBrandCard(model.type, mfsProviderKey, model.baseColor)
+    val isPathaoPayBrand = isPathaoPayBrandCard(model.type, mfsProviderKey, model.baseColor)
+
+    val gradientColors = remember(
+        model.baseColor,
+        model.type,
+        isUpayBrand,
+        isGPayBrand,
+        isIPayBrand,
+        isDMoneyBrand,
+        isPathaoPayBrand
+    ) {
+        when {
+            isUpayBrand -> buildUpayCardGradient()
+            isGPayBrand -> buildGPayCardGradient()
+            isIPayBrand -> buildIPayCardGradient()
+            isDMoneyBrand -> buildDMoneyCardGradient()
+            isPathaoPayBrand -> buildPathaoPayCardGradient()
+            else -> buildAccountCardGradient(model.baseColor, model.type)
+        }
+    }
+
+    val isLightMetallicSurface = !isUpayBrand && model.baseColor.luminance() > 0.48f
+    val isLightSurface = isUpayBrand || isLightMetallicSurface
+    val darkAccentInkColor = if (isUpayBrand) Color(0xFF104C8E) else Color(0xFF1E293B)
+    val darkShadowTint = if (isUpayBrand) Color(0xFF104C8E) else Color(0xFF334155)
+
+    val primaryInk = when {
+        isUpayBrand -> Color(0xFF0C2D57)
+        isLightMetallicSurface -> Color(0xFF0F172A)
+        else -> Color.White
+    }
+    val secondaryInk = when {
+        isUpayBrand -> Color(0xFF104C8E)
+        isLightMetallicSurface -> Color(0xFF334155)
+        else -> Color.White.copy(alpha = 0.78f)
+    }
+    val peekingLast4Ink = when {
+        isUpayBrand -> Color(0xFF104C8E).copy(alpha = 0.82f)
+        isLightMetallicSurface -> Color(0xFF475569)
+        else -> Color.White.copy(alpha = 0.72f)
+    }
+    val balanceLabelInk = when {
+        isUpayBrand -> Color(0xFF0C2D57).copy(alpha = 0.76f)
+        isLightMetallicSurface -> Color(0xFF334155).copy(alpha = 0.84f)
+        else -> Color.White.copy(alpha = 0.74f)
+    }
+    val bottomDetailInk = when {
+        isUpayBrand -> Color(0xFF0C2D57).copy(alpha = 0.88f)
+        isLightMetallicSurface -> Color(0xFF1E293B).copy(alpha = 0.90f)
+        else -> Color.White.copy(alpha = 0.88f)
+    }
+    val iconBadgeBg = when {
+        isUpayBrand -> Color(0xFF104C8E).copy(alpha = 0.14f)
+        isLightMetallicSurface -> Color(0xFF0F172A).copy(alpha = 0.10f)
+        else -> Color.White.copy(alpha = 0.22f)
+    }
+    val mfsPillBg = when {
+        isUpayBrand -> Color(0xFF104C8E).copy(alpha = 0.14f)
+        isLightMetallicSurface -> Color(0xFF0F172A).copy(alpha = 0.10f)
+        else -> Color.White.copy(alpha = 0.18f)
+    }
+    val mfsPillBorder = when {
+        isUpayBrand -> Color(0xFF104C8E).copy(alpha = 0.28f)
+        isLightMetallicSurface -> Color(0xFF0F172A).copy(alpha = 0.22f)
+        else -> Color.White.copy(alpha = 0.28f)
     }
 
     val cardShape = RoundedCornerShape(cornerRadius)
@@ -164,12 +240,16 @@ fun HishabPatiAccountCard(
         else model.last4
     }
 
-    val shadowColor = model.baseColor.copy(alpha = 0.34f)
+    val shadowColor = when {
+        isUpayBrand -> Color(0xFFC29B00).copy(alpha = 0.30f)
+        isGPayBrand -> Color(0xFF2E3583).copy(alpha = 0.36f)
+        else -> model.baseColor.copy(alpha = 0.34f)
+    }
     val baseGradientBrush = remember(gradientColors) {
         Brush.linearGradient(
             colors = gradientColors,
-            start = Offset(0f, 0f),
-            end = Offset(920f, 640f)
+            start = Offset.Zero,
+            end = Offset.Infinite
         )
     }
     val containerModifier = modifier
@@ -184,15 +264,30 @@ fun HishabPatiAccountCard(
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
 
     Box(modifier = containerModifier) {
-        // 1. Clean static category-specific bespoke artwork (Guilloché / Silk / Origami / Organic)
+        // 0. Bespoke multi-tone brand accent glow for Upay, GPay, iPay, D Money & Pathao Pay
+        MfsBrandAccentOverlay(
+            isUpayBrand = isUpayBrand,
+            isGPayBrand = isGPayBrand,
+            isIPayBrand = isIPayBrand,
+            isDMoneyBrand = isDMoneyBrand,
+            isPathaoPayBrand = isPathaoPayBrand,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // 1. Clean static category-chosen bespoke artwork
         AccountCardPatternCanvas(
             type = model.type,
+            design = activeCardDesign,
             isMini = false,
+            useDarkAccentInk = isLightSurface,
+            darkAccentInkColor = darkAccentInkColor,
             modifier = Modifier.fillMaxSize()
         )
 
         // 2. Realistic 3D studio top-left catch-light glow + bottom-right ambient vignette
         Card3DLightingOverlay(
+            isLightSurface = isLightSurface,
+            darkShadowTint = darkShadowTint,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -228,11 +323,13 @@ fun HishabPatiAccountCard(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(if (peekingHeaderOnly) 7.dp else 10.dp),
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = if (peekingHeaderOnly) 8.dp else 12.dp)
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.22f),
+                            color = iconBadgeBg,
                             modifier = Modifier.size(if (peekingHeaderOnly) 18.dp else 34.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -245,10 +342,20 @@ fun HishabPatiAccountCard(
                                         AccountType.OTHER -> Icons.Default.AccountBalance
                                     },
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = primaryInk,
                                     modifier = Modifier.size(if (peekingHeaderOnly) 11.dp else 18.dp)
                                 )
                             }
+                        }
+
+                        val styledDisplayName = remember(displayName) {
+                            dualScriptAnnotatedString(displayName)
+                        }
+                        val styledTopSubtitle = remember(topSubtitle) {
+                            dualScriptAnnotatedString(topSubtitle)
+                        }
+                        val topSubtitleHasBengali = remember(topSubtitle) {
+                            containsBengaliScript(topSubtitle)
                         }
 
                         if (peekingHeaderOnly) {
@@ -259,32 +366,39 @@ fun HishabPatiAccountCard(
                                     if (isBangla) CurrencyFormatter.convertToBanglaDigits(digits) else digits
                                 }
                             }
+                            val styledPeekingLast4 = remember(peekingLast4) {
+                                if (peekingLast4.isBlank()) null else dualScriptAnnotatedString("••$peekingLast4")
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier.weight(1f, fill = false)
                             ) {
                                 Text(
-                                    text = displayName,
+                                    text = styledDisplayName,
                                     style = MaterialTheme.typography.titleSmall.copy(
-                                        color = Color.White,
+                                        fontFamily = OutfitFontFamily,
+                                        color = primaryInk,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
-                                        lineHeight = 15.sp
+                                        lineHeight = 15.sp,
+                                        letterSpacing = 0.sp
                                     ),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (peekingLast4.isNotBlank()) {
+                                if (styledPeekingLast4 != null) {
                                     Text(
-                                        text = "••$peekingLast4",
+                                        text = styledPeekingLast4,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = Color.White.copy(alpha = 0.72f),
+                                            fontFamily = OutfitFontFamily,
+                                            color = peekingLast4Ink,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 11.sp,
                                             lineHeight = 14.sp,
+                                            letterSpacing = 0.sp,
                                             fontFeatureSettings = "tnum"
                                         ),
                                         maxLines = 1,
@@ -292,25 +406,28 @@ fun HishabPatiAccountCard(
                                     )
                                 }
                             }
-                        } else {
+                        } else if (!isMfs) {
                             Column {
                                 Text(
-                                    text = displayName,
+                                    text = styledDisplayName,
                                     style = MaterialTheme.typography.titleSmall.copy(
-                                        color = Color.White,
+                                        fontFamily = OutfitFontFamily,
+                                        color = primaryInk,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.5.sp,
-                                        lineHeight = 18.sp
+                                        lineHeight = 18.sp,
+                                        letterSpacing = 0.sp
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = topSubtitle,
+                                    text = styledTopSubtitle,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = Color.White.copy(alpha = 0.78f),
+                                        fontFamily = OutfitFontFamily,
+                                        color = secondaryInk,
                                         fontSize = 10.sp,
-                                        letterSpacing = if (hasHardwareChip) 0.7.sp else 0.1.sp,
+                                        letterSpacing = if (topSubtitleHasBengali) 0.sp else if (hasHardwareChip) 0.7.sp else 0.1.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
                                     maxLines = 1,
@@ -321,13 +438,18 @@ fun HishabPatiAccountCard(
                     }
 
                     if (peekingHeaderOnly) {
+                        val styledPeekingBalance = remember(formattedBalance) {
+                            dualScriptAnnotatedString(formattedBalance)
+                        }
                         Text(
-                            text = formattedBalance,
+                            text = styledPeekingBalance,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                color = Color.White,
+                                fontFamily = OutfitFontFamily,
+                                color = primaryInk,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 lineHeight = 15.sp,
+                                letterSpacing = 0.sp,
                                 fontFeatureSettings = "tnum"
                             ),
                             maxLines = 1,
@@ -337,30 +459,19 @@ fun HishabPatiAccountCard(
                     } else {
                     when {
                         hasHardwareChip -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Contactless,
-                                    contentDescription = "Contactless",
-                                    tint = Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                EmvChip(
-                                    width = 34.dp,
-                                    height = 25.dp,
-                                    style = if (isCredit) EmvChipStyle.GOLD else EmvChipStyle.SILVER_GOLD,
-                                    cornerRadius = 5.dp
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Contactless,
+                                contentDescription = "Contactless",
+                                tint = primaryInk.copy(alpha = 0.85f),
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                         isMfs -> {
                             // Clean mobile-wallet badge (NO chip, NO NFC)
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.18f),
-                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.28f))
+                                color = mfsPillBg,
+                                border = BorderStroke(0.6.dp, mfsPillBorder)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -370,15 +481,20 @@ fun HishabPatiAccountCard(
                                     Icon(
                                         imageVector = Icons.Default.PhoneAndroid,
                                         contentDescription = "Mobile Wallet",
-                                        tint = Color.White,
+                                        tint = primaryInk,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     if (model.tier.isNotBlank()) {
+                                        val styledTier = remember(model.tier) {
+                                            dualScriptAnnotatedString(model.tier)
+                                        }
                                         Text(
-                                            text = model.tier,
+                                            text = styledTier,
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                color = Color.White,
+                                                fontFamily = OutfitFontFamily,
+                                                color = primaryInk,
                                                 fontSize = 10.sp,
+                                                letterSpacing = 0.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
                                             maxLines = 1
@@ -391,15 +507,18 @@ fun HishabPatiAccountCard(
                             // Translucent frosted banknote icon pill (NO chip, NO NFC)
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.20f),
-                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.28f)),
+                                color = if (isLightSurface) primaryInk.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.20f),
+                                border = BorderStroke(
+                                    0.6.dp,
+                                    if (isLightSurface) primaryInk.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.28f)
+                                ),
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Payments,
                                         contentDescription = "Cash",
-                                        tint = Color.White,
+                                        tint = primaryInk,
                                         modifier = Modifier.size(17.dp)
                                     )
                                 }
@@ -410,7 +529,12 @@ fun HishabPatiAccountCard(
             }
 
             // MIDDLE ROW: Micro-label + Enlarged Executive Tabular Balance (32.sp)
-            Column(modifier = Modifier.padding(top = 2.dp)) {
+            Column(
+                modifier = Modifier.padding(
+                    top = 2.dp,
+                    end = if (hasHardwareChip) 48.dp else 0.dp
+                )
+            ) {
                 Text(
                     text = if (isCredit) {
                         AppStrings.t("outstanding_caps", language)
@@ -418,7 +542,7 @@ fun HishabPatiAccountCard(
                         AppStrings.t("balance_caps", language)
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = Color.White.copy(alpha = 0.74f),
+                        color = balanceLabelInk,
                         fontSize = 10.sp,
                         letterSpacing = 1.25.sp,
                         fontWeight = FontWeight.Bold
@@ -429,7 +553,7 @@ fun HishabPatiAccountCard(
                 Text(
                     text = formattedBalance,
                     style = MaterialTheme.typography.headlineMedium.copy(
-                        color = Color.White,
+                        color = primaryInk,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = cardBalanceFontSizeSp.sp,
                         lineHeight = (cardBalanceFontSizeSp + 4f).sp,
@@ -484,7 +608,8 @@ fun HishabPatiAccountCard(
                 Text(
                     text = bottomLeftText,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        color = Color.White.copy(alpha = 0.88f),
+                        fontFamily = com.example.ui.theme.bilingualFontFamily(bottomLeftText, com.example.ui.theme.OutfitFontFamily),
+                        color = bottomDetailInk,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         fontFeatureSettings = "tnum"
@@ -493,7 +618,7 @@ fun HishabPatiAccountCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .padding(end = 8.dp)
+                        .padding(end = 10.dp)
                 )
 
                 Row(
@@ -502,17 +627,18 @@ fun HishabPatiAccountCard(
                 ) {
                     when (model.type) {
                         AccountType.CREDIT_CARD -> {
-                            IridescentSecurityFoil()
+                            IridescentSecurityFoil(useDarkInk = isLightSurface)
                             if (model.network.isNotBlank()) {
                                 CardNetworkLogo(
                                     network = model.network,
+                                    useDarkInk = isLightSurface,
                                     modifier = Modifier.height(16.dp)
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.CreditCard,
                                     contentDescription = "Credit Card",
-                                    tint = Color.White.copy(alpha = 0.86f),
+                                    tint = primaryInk.copy(alpha = 0.86f),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -521,33 +647,56 @@ fun HishabPatiAccountCard(
                             Icon(
                                 imageVector = Icons.Default.AccountBalance,
                                 contentDescription = "Bank Crest",
-                                tint = Color.White.copy(alpha = 0.72f),
+                                tint = primaryInk.copy(alpha = 0.74f),
                                 modifier = Modifier.size(15.dp)
                             )
                             if (model.network.isNotBlank()) {
                                 CardNetworkLogo(
                                     network = model.network,
+                                    useDarkInk = isLightSurface,
                                     modifier = Modifier.height(16.dp)
                                 )
                             }
                         }
                         AccountType.MFS -> {
                             val providerName = model.institution.ifBlank { model.name }
-                            MfsProviderLogo(provider = providerName)
+                            MfsProviderLogo(
+                                provider = providerName,
+                                useDarkInk = isLightSurface
+                            )
                         }
                         AccountType.CASH -> {
-                            CashCurrencyWatermarkSeal(symbol = currencySymbol)
+                            CashCurrencyWatermarkSeal(
+                                symbol = currencySymbol,
+                                useDarkInk = isLightSurface
+                            )
                         }
                         AccountType.OTHER -> {
                             Icon(
                                 imageVector = Icons.Default.AccountBalance,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.78f),
+                                tint = primaryInk.copy(alpha = 0.78f),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                     }
+                }
+            }
+
+            // Right-middle EMV chip on large Bank/Credit cards (NFC stays at top-right)
+            if (!peekingHeaderOnly && hasHardwareChip) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 16.dp, top = 16.dp, bottom = 16.dp)
+                ) {
+                    EmvChip(
+                        width = 34.dp,
+                        height = 25.dp,
+                        style = if (isCredit) EmvChipStyle.GOLD else EmvChipStyle.SILVER_GOLD,
+                        cornerRadius = 5.dp
+                    )
                 }
             }
         }
@@ -579,6 +728,7 @@ fun HishabPatiAccountCard(
     shadowElevation: Dp = 8.dp,
     peekingHeaderOnly: Boolean = false,
     hideContent: Boolean = false,
+    cardDesignOverride: WalletCardDesign? = null,
     onClick: (() -> Unit)? = null
 ) {
     val model = remember(account) { account.toCardVisualModel() }
@@ -592,115 +742,184 @@ fun HishabPatiAccountCard(
         shadowElevation = shadowElevation,
         peekingHeaderOnly = peekingHeaderOnly,
         hideContent = hideContent,
+        cardDesignOverride = cardDesignOverride,
         onClick = onClick
     )
 }
 
 /**
- * Compact 54.dp × 36.dp mini bank/wallet thumbnail for the Accounts List screen.
- * Mirrors the exact category textures and user-selected tint:
- * - CREDIT_CARD & BANK show mini EMV chip (Gold vs Silver-Gold)
- * - MFS & CASH strictly omit the EMV chip and show geometric origami / organic linen accents
+ * Compact mini bank/wallet thumbnail synced 1:1 with [HishabPatiAccountCard] active card design,
+ * brand gradient, and subtle diagonal light/shadow sheen — showing only a clean left-aligned
+ * category mark (`৳` for Cash, MFS mark for MFS, metallic EMV chip for Bank/Credit/Savings)
+ * with zero extra provider/brand logos.
  */
 @Composable
 fun HishabPatiMiniAccountCard(
     account: AccountEntity,
     isArchived: Boolean = false,
     currencySymbol: String = "৳",
+    cardDesignOverride: WalletCardDesign? = null,
+    width: Dp = 54.dp,
+    height: Dp = 36.dp,
+    cornerRadius: Dp = 8.dp,
     modifier: Modifier = Modifier
 ) {
+    val activeCardDesign = cardDesignOverride ?: LocalCategoryCardDesigns.current.forType(account.type)
     val baseColor = resolveAccountCardColor(account)
     val effectiveAlpha = if (isArchived) 0.55f else 1f
-    val gradientColors = remember(baseColor, account.type, effectiveAlpha) {
-        buildAccountCardGradient(baseColor, account.type, effectiveAlpha)
+    val mfsProviderKey = account.institution.ifBlank { account.name }
+    val isUpayBrand = isUpayBrandCard(account.type, mfsProviderKey, baseColor)
+    val isGPayBrand = isGPayBrandCard(account.type, mfsProviderKey, baseColor)
+    val isIPayBrand = isIPayBrandCard(account.type, mfsProviderKey, baseColor)
+    val isDMoneyBrand = isDMoneyBrandCard(account.type, mfsProviderKey, baseColor)
+    val isPathaoPayBrand = isPathaoPayBrandCard(account.type, mfsProviderKey, baseColor)
+    val gradientColors = remember(
+        baseColor,
+        account.type,
+        effectiveAlpha,
+        isUpayBrand,
+        isGPayBrand,
+        isIPayBrand,
+        isDMoneyBrand,
+        isPathaoPayBrand
+    ) {
+        when {
+            isUpayBrand -> buildUpayCardGradient(effectiveAlpha)
+            isGPayBrand -> buildGPayCardGradient(effectiveAlpha)
+            isIPayBrand -> buildIPayCardGradient(effectiveAlpha)
+            isDMoneyBrand -> buildDMoneyCardGradient(effectiveAlpha)
+            isPathaoPayBrand -> buildPathaoPayCardGradient(effectiveAlpha)
+            else -> buildAccountCardGradient(baseColor, account.type, effectiveAlpha)
+        }
     }
 
-    val cardShape = RoundedCornerShape(8.dp)
-    val showChip = account.type == AccountType.CREDIT_CARD || account.type == AccountType.BANK
+    val cardShape = RoundedCornerShape(cornerRadius)
     val miniRimBrush = remember { build3DSpecularRimBrush() }
+    val miniGradientBrush = remember(gradientColors) {
+        Brush.linearGradient(
+            colors = gradientColors,
+            start = Offset.Zero,
+            end = Offset.Infinite
+        )
+    }
+    val shadowTint = when {
+        isUpayBrand -> Color(0xFFC29B00)
+        isGPayBrand -> Color(0xFF2E3583)
+        else -> baseColor
+    }
 
     Box(
         modifier = modifier
-            .size(width = 54.dp, height = 36.dp)
+            .size(width = width, height = height)
             .shadow(
-                elevation = 3.dp,
+                elevation = 2.5.dp,
                 shape = cardShape,
-                ambientColor = baseColor.copy(alpha = 0.24f),
-                spotColor = baseColor.copy(alpha = 0.30f)
+                ambientColor = shadowTint.copy(alpha = 0.24f),
+                spotColor = shadowTint.copy(alpha = 0.28f)
             )
             .clip(cardShape)
-            .background(Brush.linearGradient(colors = gradientColors))
-            .border(
-                width = 0.85.dp,
-                brush = miniRimBrush,
-                shape = cardShape
-            )
+            .background(miniGradientBrush)
     ) {
-        // Clean static category-matched miniature Canvas pattern
+        // 0. Multi-tone brand accent glow for Upay, GPay, iPay, D Money & Pathao Pay
+        MfsBrandAccentOverlay(
+            isUpayBrand = isUpayBrand,
+            isGPayBrand = isGPayBrand,
+            isIPayBrand = isIPayBrand,
+            isDMoneyBrand = isDMoneyBrand,
+            isPathaoPayBrand = isPathaoPayBrand,
+            alpha = effectiveAlpha,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // 1. Unified category-chosen miniature Canvas pattern synced 1:1 with large card
+        val isMiniLightMetallic = !isUpayBrand && baseColor.luminance() > 0.48f
+        val isMiniLightSurface = isUpayBrand || isMiniLightMetallic
+        val miniDarkInk = if (isUpayBrand) Color(0xFF104C8E) else Color(0xFF1E293B)
+        val miniDarkShadow = if (isUpayBrand) Color(0xFF104C8E) else Color(0xFF334155)
+
         AccountCardPatternCanvas(
             type = account.type,
+            design = activeCardDesign,
             isMini = true,
+            useDarkAccentInk = isMiniLightSurface,
+            darkAccentInkColor = miniDarkInk,
             modifier = Modifier.fillMaxSize()
         )
 
-        // Realistic 3D top-left studio light catch & subtle bottom-right shadow
+        // 2. Subtle diagonal soft light/shadow sheen & 3D catch-light
         Card3DLightingOverlay(
+            isLightSurface = isMiniLightSurface,
+            darkShadowTint = miniDarkShadow,
             modifier = Modifier.fillMaxSize()
         )
 
-        when {
-            showChip -> {
-                EmvChip(
-                    width = 11.dp,
-                    height = 8.dp,
-                    style = if (account.type == AccountType.CREDIT_CARD) {
-                        EmvChipStyle.GOLD
-                    } else {
-                        EmvChipStyle.SILVER_GOLD
-                    },
-                    cornerRadius = 2.dp,
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 7.dp)
-                )
-                if (account.type == AccountType.CREDIT_CARD) {
-                    // Tiny iridescent foil dot on bottom-right for mini credit cards
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 5.dp, bottom = 5.dp)
-                            .size(width = 6.dp, height = 4.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(Color.White.copy(alpha = 0.45f))
+        // 3. Left-aligned category mark (plain bare ৳ / MFS mark without backdrop, or proportionate EMV chip)
+        val markStartInset = (width * 0.11f).coerceIn(5.dp, 8.dp)
+        val markInk = when {
+            isUpayBrand -> Color(0xFF1E293B).copy(alpha = 0.90f * effectiveAlpha)
+            isMiniLightMetallic -> Color(0xFF0F172A).copy(alpha = 0.90f * effectiveAlpha)
+            else -> Color.White.copy(alpha = 0.94f * effectiveAlpha)
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = markStartInset),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            when (account.type) {
+                AccountType.CASH -> {
+                    val symbol = currencySymbol.ifBlank { "৳" }
+                    val symbolSp = (height.value * 0.34f).coerceIn(11f, 15f)
+                    Text(
+                        text = symbol,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = com.example.ui.theme.bilingualFontFamily(symbol, OutfitFontFamily),
+                            color = markInk,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = symbolSp.sp,
+                            lineHeight = (symbolSp + 1f).sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                AccountType.MFS -> {
+                    Icon(
+                        imageVector = Icons.Default.PhoneAndroid,
+                        contentDescription = "MFS Wallet",
+                        tint = markInk,
+                        modifier = Modifier.size((height * 0.36f).coerceIn(11.dp, 15.dp))
+                    )
+                }
+                AccountType.BANK,
+                AccountType.CREDIT_CARD,
+                AccountType.OTHER -> {
+                    val chipW = (width * 0.18f).coerceIn(8.5.dp, 12.dp)
+                    val chipH = (chipW * 0.72f).coerceIn(6.dp, 8.8.dp)
+                    EmvChip(
+                        width = chipW,
+                        height = chipH,
+                        style = if (account.type == AccountType.CREDIT_CARD) {
+                            EmvChipStyle.GOLD
+                        } else {
+                            EmvChipStyle.SILVER_GOLD
+                        },
+                        cornerRadius = 1.6.dp
                     )
                 }
             }
-            account.type == AccountType.MFS -> {
-                // Clean digital wallet dot/mobile indicator — NO EMV chip
-                Icon(
-                    imageVector = Icons.Default.PhoneAndroid,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 6.dp, bottom = 5.dp)
-                        .size(11.dp)
-                )
-            }
-            account.type == AccountType.CASH -> {
-                // Subtle currency watermark seal — NO EMV chip
-                Text(
-                    text = currencySymbol.ifBlank { "৳" },
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = Color.White.copy(alpha = 0.88f),
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.sp
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 6.dp, bottom = 4.dp)
-                )
-            }
         }
+
+        // 4. Crisp 3D top-left specular perimeter rim on top of lighting & pattern layers
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(
+                    width = 0.85.dp,
+                    brush = miniRimBrush,
+                    shape = cardShape
+                )
+        )
     }
 }

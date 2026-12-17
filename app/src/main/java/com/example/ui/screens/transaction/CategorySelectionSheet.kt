@@ -443,13 +443,52 @@ fun CategorySelectionBottomSheet(
         )
     }
 
-    val filteredList = remember(tabCategories, searchQuery) {
-        if (searchQuery.isBlank()) {
-            tabCategories
+    val subcategoriesByCategoryId = remember(subcategories, enableSubcategories) {
+        if (!enableSubcategories) {
+            emptyMap()
         } else {
-            tabCategories.filter {
-                it.name.contains(searchQuery, ignoreCase = true) ||
-                    it.nameBn.contains(searchQuery, ignoreCase = true)
+            subcategories
+                .groupBy { it.categoryId }
+                .mapValues { (_, list) -> list.sortedBy { it.sortOrder } }
+        }
+    }
+
+    val trimmedQuery = searchQuery.trim()
+    val filteredResults = remember(
+        tabCategories,
+        subcategoriesByCategoryId,
+        trimmedQuery,
+        language,
+        enableSubcategories
+    ) {
+        if (trimmedQuery.isEmpty()) {
+            tabCategories.map { cat ->
+                CategorySearchResult(
+                    category = cat,
+                    parentMatched = false,
+                    allSubcategories = subcategoriesByCategoryId[cat.id].orEmpty(),
+                    matchingSubcategories = emptyList()
+                )
+            }
+        } else {
+            tabCategories.mapNotNull { cat ->
+                val catSubs = subcategoriesByCategoryId[cat.id].orEmpty()
+                val parentMatches = cat.matchesSearchQuery(trimmedQuery, language)
+                val matchedSubs = if (enableSubcategories) {
+                    catSubs.filter { it.matchesSearchQuery(trimmedQuery, language) }
+                } else {
+                    emptyList()
+                }
+                if (parentMatches || matchedSubs.isNotEmpty()) {
+                    CategorySearchResult(
+                        category = cat,
+                        parentMatched = parentMatches,
+                        allSubcategories = catSubs,
+                        matchingSubcategories = matchedSubs
+                    )
+                } else {
+                    null
+                }
             }
         }
     }
@@ -472,6 +511,11 @@ fun CategorySelectionBottomSheet(
         )
     }
 
+    // Allow collapsing an auto-expanded search match without breaking auto-expand on query/tab change
+    var collapsedDuringSearchIds by remember(trimmedQuery, selectedType) {
+        mutableStateOf(emptySet<String>())
+    }
+
     // Sync highlight & expansion when switching transaction type tabs or when external selection changes
     LaunchedEffect(selectedType, selectedCategoryName, enableSubcategories) {
         val matchedId = tabCategories.firstOrNull {
@@ -481,11 +525,11 @@ fun CategorySelectionBottomSheet(
         expandedCategoryId = if (enableSubcategories) matchedId else null
     }
 
-    LaunchedEffect(newlyAddedCategoryName, filteredList.size) {
+    LaunchedEffect(newlyAddedCategoryName, filteredResults.size) {
         if (!newlyAddedCategoryName.isNullOrBlank()) {
-            val idx = filteredList.indexOfFirst { it.name.equals(newlyAddedCategoryName, ignoreCase = true) }
+            val idx = filteredResults.indexOfFirst { it.category.name.equals(newlyAddedCategoryName, ignoreCase = true) }
             if (idx >= 0) {
-                val addedCat = filteredList[idx]
+                val addedCat = filteredResults[idx].category
                 highlightedCategoryId = addedCat.id
                 if (enableSubcategories) {
                     expandedCategoryId = addedCat.id
@@ -558,12 +602,22 @@ fun CategorySelectionBottomSheet(
             }
 
             // Segmented Toggle: Expense / Income / Transfer (3 types)
-            val segmentedTrackBg = if (isDark) Color(0xFF1A1E2F) else Color(0xFFEAEFF7)
-            val segmentedPillBg = neutralCardBg
-            val segmentedPillBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFDDE5F0)
+            val segmentedTrackBg = if (isDark) Color(0xFF1A1E2F) else Color(0xFFE6ECF4)
+            val segmentedTrackBorder = if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            val activeSegmentedPillBg by animateColorAsState(
+                targetValue = when (selectedType) {
+                    TransactionType.EXPENSE -> expenseSemantic
+                    TransactionType.INCOME -> incomeSemantic
+                    TransactionType.TRANSFER -> transferSemantic
+                    else -> expenseSemantic
+                },
+                animationSpec = tween(durationMillis = 220),
+                label = "category_type_sliding_pill_color"
+            )
             Surface(
                 shape = CircleShape,
                 color = segmentedTrackBg,
+                border = BorderStroke(1.dp, segmentedTrackBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
@@ -597,8 +651,7 @@ fun CategorySelectionBottomSheet(
                             .width(tabWidth)
                             .fillMaxHeight()
                             .clip(CircleShape)
-                            .background(segmentedPillBg)
-                            .border(0.8.dp, segmentedPillBorder, CircleShape)
+                            .background(activeSegmentedPillBg)
                     )
 
                     Row(
@@ -606,15 +659,10 @@ fun CategorySelectionBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val isExpense = selectedType == TransactionType.EXPENSE
-                        val expenseIconTint by animateColorAsState(
-                            targetValue = if (isExpense) expenseSemantic else textSecondary,
+                        val expenseContentColor by animateColorAsState(
+                            targetValue = if (isExpense) Color.White else textSecondary,
                             animationSpec = tween(durationMillis = 220),
-                            label = "expense_tab_icon_tint"
-                        )
-                        val expenseTextColor by animateColorAsState(
-                            targetValue = if (isExpense) textPrimary else textSecondary,
-                            animationSpec = tween(durationMillis = 220),
-                            label = "expense_tab_text_color"
+                            label = "expense_tab_content_color"
                         )
                         val expenseLabel = if (language == AppLanguage.BANGLA) "ব্যয়" else "Expense"
                         Row(
@@ -633,7 +681,7 @@ fun CategorySelectionBottomSheet(
                             Icon(
                                 imageVector = Icons.Default.ArrowDownward,
                                 contentDescription = null,
-                                tint = expenseIconTint,
+                                tint = expenseContentColor,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
@@ -642,21 +690,16 @@ fun CategorySelectionBottomSheet(
                                 fontWeight = if (isExpense) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.5.sp,
                                 fontFamily = bilingualFontFamily(expenseLabel, OutfitFontFamily),
-                                color = expenseTextColor,
+                                color = expenseContentColor,
                                 maxLines = 1
                             )
                         }
 
                         val isIncome = selectedType == TransactionType.INCOME
-                        val incomeIconTint by animateColorAsState(
-                            targetValue = if (isIncome) incomeSemantic else textSecondary,
+                        val incomeContentColor by animateColorAsState(
+                            targetValue = if (isIncome) Color.White else textSecondary,
                             animationSpec = tween(durationMillis = 220),
-                            label = "income_tab_icon_tint"
-                        )
-                        val incomeTextColor by animateColorAsState(
-                            targetValue = if (isIncome) textPrimary else textSecondary,
-                            animationSpec = tween(durationMillis = 220),
-                            label = "income_tab_text_color"
+                            label = "income_tab_content_color"
                         )
                         val incomeLabel = if (language == AppLanguage.BANGLA) "আয়" else "Income"
                         Row(
@@ -675,7 +718,7 @@ fun CategorySelectionBottomSheet(
                             Icon(
                                 imageVector = Icons.Default.ArrowUpward,
                                 contentDescription = null,
-                                tint = incomeIconTint,
+                                tint = incomeContentColor,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
@@ -684,21 +727,16 @@ fun CategorySelectionBottomSheet(
                                 fontWeight = if (isIncome) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.5.sp,
                                 fontFamily = bilingualFontFamily(incomeLabel, OutfitFontFamily),
-                                color = incomeTextColor,
+                                color = incomeContentColor,
                                 maxLines = 1
                             )
                         }
 
                         val isTransfer = selectedType == TransactionType.TRANSFER
-                        val transferIconTint by animateColorAsState(
-                            targetValue = if (isTransfer) transferSemantic else textSecondary,
+                        val transferContentColor by animateColorAsState(
+                            targetValue = if (isTransfer) Color.White else textSecondary,
                             animationSpec = tween(durationMillis = 220),
-                            label = "transfer_tab_icon_tint"
-                        )
-                        val transferTextColor by animateColorAsState(
-                            targetValue = if (isTransfer) textPrimary else textSecondary,
-                            animationSpec = tween(durationMillis = 220),
-                            label = "transfer_tab_text_color"
+                            label = "transfer_tab_content_color"
                         )
                         val transferLabel = if (language == AppLanguage.BANGLA) "স্থানান্তর" else "Transfer"
                         Row(
@@ -717,7 +755,7 @@ fun CategorySelectionBottomSheet(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.CompareArrows,
                                 contentDescription = null,
-                                tint = transferIconTint,
+                                tint = transferContentColor,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
@@ -726,7 +764,7 @@ fun CategorySelectionBottomSheet(
                                 fontWeight = if (isTransfer) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.5.sp,
                                 fontFamily = bilingualFontFamily(transferLabel, OutfitFontFamily),
-                                color = transferTextColor,
+                                color = transferContentColor,
                                 maxLines = 1
                             )
                         }
@@ -791,7 +829,7 @@ fun CategorySelectionBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Category Bento List with inline expandable subcategory capsule pills inside each bento card
-            if (filteredList.isEmpty()) {
+            if (filteredResults.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -816,23 +854,40 @@ fun CategorySelectionBottomSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp)
                 ) {
-                    items(filteredList, key = { it.id }) { cat ->
+                    items(filteredResults, key = { it.category.id }) { result ->
+                        val cat = result.category
                         val isHighlighted = highlightedCategoryId == cat.id
                         val isCommittedCategory = selectedCategoryName.equals(cat.name, ignoreCase = true)
-                        val catSubs = remember(cat.id, subcategories, enableSubcategories) {
-                            if (!enableSubcategories) {
-                                emptyList()
-                            } else {
-                                subcategories
-                                    .filter { it.categoryId == cat.id }
-                                    .sortedBy { it.sortOrder }
+                        val hasSubcategoryMatch = trimmedQuery.isNotEmpty() && result.matchingSubcategories.isNotEmpty()
+                        val matchingSubIds = remember(result.matchingSubcategories) {
+                            result.matchingSubcategories.map { it.id }.toSet()
+                        }
+                        val displayedSubs = remember(
+                            result.allSubcategories,
+                            result.matchingSubcategories,
+                            result.parentMatched,
+                            hasSubcategoryMatch,
+                            matchingSubIds
+                        ) {
+                            when {
+                                !hasSubcategoryMatch -> result.allSubcategories
+                                result.parentMatched -> result.matchingSubcategories +
+                                    result.allSubcategories.filterNot { it.id in matchingSubIds }
+                                else -> result.matchingSubcategories
                             }
                         }
-                        val isExpanded = enableSubcategories && expandedCategoryId == cat.id && catSubs.isNotEmpty()
+                        val isExpanded = enableSubcategories && displayedSubs.isNotEmpty() && if (hasSubcategoryMatch) {
+                            cat.id !in collapsedDuringSearchIds
+                        } else {
+                            expandedCategoryId == cat.id
+                        }
 
                         CategoryBentoItemCard(
                             category = cat,
-                            subcategories = catSubs,
+                            subcategories = displayedSubs,
+                            totalSubcategoryCount = result.allSubcategories.size,
+                            matchingSubcategoryIds = matchingSubIds,
+                            prioritizeMatchingSubcategories = hasSubcategoryMatch && !result.parentMatched,
                             enableSubcategories = enableSubcategories,
                             isSelected = isHighlighted,
                             isCommittedCategory = isCommittedCategory,
@@ -849,8 +904,16 @@ fun CategorySelectionBottomSheet(
                             chevronContainerBg = chevronContainerBg,
                             onHeaderClick = {
                                 highlightedCategoryId = cat.id
-                                if (enableSubcategories && catSubs.isNotEmpty()) {
-                                    expandedCategoryId = if (isExpanded) null else cat.id
+                                if (enableSubcategories && result.allSubcategories.isNotEmpty()) {
+                                    if (hasSubcategoryMatch) {
+                                        collapsedDuringSearchIds = if (isExpanded) {
+                                            collapsedDuringSearchIds + cat.id
+                                        } else {
+                                            collapsedDuringSearchIds - cat.id
+                                        }
+                                    } else {
+                                        expandedCategoryId = if (isExpanded) null else cat.id
+                                    }
                                 } else {
                                     commitSelection(cat.name, "")
                                 }
@@ -867,6 +930,25 @@ fun CategorySelectionBottomSheet(
     }
 }
 
+private data class CategorySearchResult(
+    val category: CategoryEntity,
+    val parentMatched: Boolean,
+    val allSubcategories: List<SubcategoryEntity>,
+    val matchingSubcategories: List<SubcategoryEntity>
+)
+
+private fun CategoryEntity.matchesSearchQuery(query: String, language: AppLanguage): Boolean {
+    return name.contains(query, ignoreCase = true) ||
+        nameBn.contains(query, ignoreCase = true) ||
+        getDisplayName(language).contains(query, ignoreCase = true)
+}
+
+private fun SubcategoryEntity.matchesSearchQuery(query: String, language: AppLanguage): Boolean {
+    return name.contains(query, ignoreCase = true) ||
+        nameBn.contains(query, ignoreCase = true) ||
+        getDisplayName(language).contains(query, ignoreCase = true)
+}
+
 /**
  * Cohesive app bento card for a Category with inline expandable horizontal-scrolling
  * capsule subcategory pills inside the exact same card.
@@ -877,6 +959,9 @@ fun CategorySelectionBottomSheet(
 private fun CategoryBentoItemCard(
     category: CategoryEntity,
     subcategories: List<SubcategoryEntity>,
+    totalSubcategoryCount: Int = subcategories.size,
+    matchingSubcategoryIds: Set<String> = emptySet(),
+    prioritizeMatchingSubcategories: Boolean = false,
     enableSubcategories: Boolean,
     isSelected: Boolean,
     isCommittedCategory: Boolean,
@@ -1010,14 +1095,30 @@ private fun CategoryBentoItemCard(
                     )
 
                     if (enableSubcategories) {
+                        val showSearchMatchCount = matchingSubcategoryIds.isNotEmpty()
                         val showCommittedSub = isSelected && isCommittedCategory && committedSubDisplayName.isNotBlank()
                         val subtitle = when {
-                            showCommittedSub -> "• $committedSubDisplayName"
-                            subcategories.isNotEmpty() -> {
+                            showSearchMatchCount -> {
+                                val matchCount = matchingSubcategoryIds.size
                                 val countStr = if (isBn) {
-                                    CurrencyFormatter.convertToBanglaDigits(subcategories.size.toString())
+                                    CurrencyFormatter.convertToBanglaDigits(matchCount.toString())
                                 } else {
-                                    subcategories.size.toString()
+                                    matchCount.toString()
+                                }
+                                if (isBn) {
+                                    "$countStr টি সাবক্যাটাগরি মিলেছে"
+                                } else if (matchCount == 1) {
+                                    "1 matching subcategory"
+                                } else {
+                                    "$countStr matching subcategories"
+                                }
+                            }
+                            showCommittedSub -> "• $committedSubDisplayName"
+                            totalSubcategoryCount > 0 -> {
+                                val countStr = if (isBn) {
+                                    CurrencyFormatter.convertToBanglaDigits(totalSubcategoryCount.toString())
+                                } else {
+                                    totalSubcategoryCount.toString()
                                 }
                                 if (isBn) "$countStr টি সাবক্যাটাগরি" else "$countStr subcategories"
                             }
@@ -1027,8 +1128,9 @@ private fun CategoryBentoItemCard(
                         Text(
                             text = subtitle,
                             fontSize = 12.sp,
+                            fontWeight = if (showSearchMatchCount) FontWeight.Medium else FontWeight.Normal,
                             fontFamily = bilingualFontFamily(subtitle, OutfitFontFamily),
-                            color = if (showCommittedSub) {
+                            color = if (showSearchMatchCount || showCommittedSub) {
                                 categoryAccentText
                             } else {
                                 textSecondary
@@ -1094,6 +1196,8 @@ private fun CategoryBentoItemCard(
                     InlineCategorySubcategoriesCapsuleRow(
                         category = category,
                         subcategories = subcategories,
+                        matchingSubcategoryIds = matchingSubcategoryIds,
+                        prioritizeMatchingSubcategories = prioritizeMatchingSubcategories,
                         isCategorySelected = isSelected && isCommittedCategory,
                         selectedSubcategoryName = selectedSubcategoryName,
                         categoryAccent = categoryAccent,
@@ -1117,6 +1221,8 @@ private fun CategoryBentoItemCard(
 private fun InlineCategorySubcategoriesCapsuleRow(
     category: CategoryEntity,
     subcategories: List<SubcategoryEntity>,
+    matchingSubcategoryIds: Set<String> = emptySet(),
+    prioritizeMatchingSubcategories: Boolean = false,
     isCategorySelected: Boolean,
     selectedSubcategoryName: String,
     categoryAccent: Color,
@@ -1133,6 +1239,8 @@ private fun InlineCategorySubcategoriesCapsuleRow(
     val neutralPillBorder = if (isDark) Color.White.copy(alpha = 0.11f) else Color(0xFFE2E8F0)
     val selectedPillBg = categoryAccent.copy(alpha = if (isDark) 0.24f else 0.14f)
     val selectedPillBorder = categoryAccent.copy(alpha = if (isDark) 0.75f else 0.65f)
+    val matchedPillBg = categoryAccent.copy(alpha = if (isDark) 0.20f else 0.12f)
+    val matchedPillBorder = categoryAccent.copy(alpha = if (isDark) 0.65f else 0.52f)
 
     LazyRow(
         modifier = Modifier
@@ -1141,65 +1249,83 @@ private fun InlineCategorySubcategoriesCapsuleRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 14.dp)
     ) {
-        // "None" capsule option
-        item(key = "none") {
-            val noneLabel = if (isBn) "কোনোটি না" else "None"
-            Surface(
-                onClick = { onSelectSubcategory("") },
-                shape = CircleShape,
-                color = if (isNoneSelected) selectedPillBg else neutralPillBg,
-                border = BorderStroke(
-                    width = if (isNoneSelected) 1.4.dp else 1.dp,
-                    color = if (isNoneSelected) selectedPillBorder else neutralPillBorder
-                ),
-                shadowElevation = 0.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier
-                    .heightIn(min = 36.dp)
-                    .testTag("subcategory_chip_none_${category.name}")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // When browsing normally or parent matched, show "None" capsule option first
+        if (!prioritizeMatchingSubcategories) {
+            item(key = "none") {
+                val noneLabel = if (isBn) "কোনোটি না" else "None"
+                Surface(
+                    onClick = { onSelectSubcategory("") },
+                    shape = CircleShape,
+                    color = if (isNoneSelected) selectedPillBg else neutralPillBg,
+                    border = BorderStroke(
+                        width = if (isNoneSelected) 1.4.dp else 1.dp,
+                        color = if (isNoneSelected) selectedPillBorder else neutralPillBorder
+                    ),
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .testTag("subcategory_chip_none_${category.name}")
                 ) {
-                    if (isNoneSelected) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = categoryAccentText,
-                            modifier = Modifier.size(14.dp)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isNoneSelected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = categoryAccentText,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = noneLabel,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isNoneSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontFamily = bilingualFontFamily(noneLabel, OutfitFontFamily),
+                            color = if (isNoneSelected) categoryAccentText else textPrimary,
+                            maxLines = 1
                         )
                     }
-                    Text(
-                        text = noneLabel,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isNoneSelected) FontWeight.Bold else FontWeight.Medium,
-                        fontFamily = bilingualFontFamily(noneLabel, OutfitFontFamily),
-                        color = if (isNoneSelected) categoryAccentText else textPrimary,
-                        maxLines = 1
-                    )
                 }
             }
         }
 
-        // Subcategory capsule pills
+        // Subcategory capsule pills (matching pills are highlighted cleanly when searching)
         itemsIndexed(subcategories, key = { _, sub -> sub.id }) { index, sub ->
             val isSubSelected = isCategorySelected && selectedSubcategoryName.equals(sub.name, ignoreCase = true)
-            val bulletColor = if (isSubSelected) {
+            val isSearchMatch = sub.id in matchingSubcategoryIds
+            val bulletColor = if (isSubSelected || isSearchMatch) {
                 categoryAccent
             } else {
                 CategorySelectionSheetStyle.subcategoryBulletColor(index, isDark)
             }
             val subLabel = sub.getDisplayName(language)
+            val pillBg = when {
+                isSubSelected -> selectedPillBg
+                isSearchMatch -> matchedPillBg
+                else -> neutralPillBg
+            }
+            val pillBorderWidth = when {
+                isSubSelected -> 1.4.dp
+                isSearchMatch -> 1.3.dp
+                else -> 1.dp
+            }
+            val pillBorderColor = when {
+                isSubSelected -> selectedPillBorder
+                isSearchMatch -> matchedPillBorder
+                else -> neutralPillBorder
+            }
 
             Surface(
                 onClick = { onSelectSubcategory(sub.name) },
                 shape = CircleShape,
-                color = if (isSubSelected) selectedPillBg else neutralPillBg,
+                color = pillBg,
                 border = BorderStroke(
-                    width = if (isSubSelected) 1.4.dp else 1.dp,
-                    color = if (isSubSelected) selectedPillBorder else neutralPillBorder
+                    width = pillBorderWidth,
+                    color = pillBorderColor
                 ),
                 shadowElevation = 0.dp,
                 tonalElevation = 0.dp,
@@ -1221,9 +1347,9 @@ private fun InlineCategorySubcategoriesCapsuleRow(
                     Text(
                         text = subLabel,
                         fontSize = 12.5.sp,
-                        fontWeight = if (isSubSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isSubSelected || isSearchMatch) FontWeight.Bold else FontWeight.Medium,
                         fontFamily = bilingualFontFamily(subLabel, OutfitFontFamily),
-                        color = if (isSubSelected) categoryAccentText else textPrimary,
+                        color = if (isSubSelected || isSearchMatch) categoryAccentText else textPrimary,
                         maxLines = 1
                     )
                     if (isSubSelected) {
@@ -1232,6 +1358,50 @@ private fun InlineCategorySubcategoriesCapsuleRow(
                             contentDescription = null,
                             tint = categoryAccentText,
                             modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Keep "None" available after matched subcategory pills if user searched directly for a subcategory
+        if (prioritizeMatchingSubcategories) {
+            item(key = "none_trailing") {
+                val noneLabel = if (isBn) "কোনোটি না" else "None"
+                Surface(
+                    onClick = { onSelectSubcategory("") },
+                    shape = CircleShape,
+                    color = if (isNoneSelected) selectedPillBg else neutralPillBg,
+                    border = BorderStroke(
+                        width = if (isNoneSelected) 1.4.dp else 1.dp,
+                        color = if (isNoneSelected) selectedPillBorder else neutralPillBorder
+                    ),
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .testTag("subcategory_chip_none_${category.name}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isNoneSelected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = categoryAccentText,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = noneLabel,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isNoneSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontFamily = bilingualFontFamily(noneLabel, OutfitFontFamily),
+                            color = if (isNoneSelected) categoryAccentText else textPrimary,
+                            maxLines = 1
                         )
                     }
                 }

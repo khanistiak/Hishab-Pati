@@ -399,7 +399,7 @@ fun TrackingModeInfoSheet(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(CircleShape)
                             .background(themePrimary.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -443,7 +443,7 @@ fun TrackingModeInfoSheet(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(CircleShape)
                             .background(themeSecondary.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -699,7 +699,7 @@ fun BudgetMultiCategoryPickerCard(
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .clip(RoundedCornerShape(11.dp))
+                                    .clip(CircleShape)
                                     .background(catColor.copy(alpha = if (isDark) 0.22f else 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
