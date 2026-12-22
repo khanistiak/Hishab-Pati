@@ -158,6 +158,8 @@ fun PlanScreen(
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
     val billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay
+    val billingCycleDurationDays = extendedSettings.effectiveBillingCycleDurationDays
+    val billingCycleEndDay = extendedSettings.effectiveBillingCycleEndDay
 
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
@@ -266,7 +268,13 @@ fun PlanScreen(
     }
 
     // Precompute budget & spending totals for smooth scrolling with budgeted vs unbudgeted separation
-    val (totalBudget, totalSpent) = remember(budgets, transactions, billingCycleStartDay) {
+    val (totalBudget, totalSpent) = remember(
+        budgets,
+        transactions,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay
+    ) {
         val (refYear, refMonth) = com.example.data.backup.FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
         val monthKey = com.example.data.backup.FinancialIntegrityValidator.formatYearMonthKey(refYear, refMonth)
         val monthBudgets = com.example.data.backup.FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
@@ -284,17 +292,35 @@ fun PlanScreen(
                 timestamp = tx.timestamp,
                 anchorYear = refYear,
                 anchorMonthZeroBased = refMonth,
-                billingCycleStartDay = billingCycleStartDay
+                billingCycleStartDay = billingCycleStartDay,
+                cycleDurationDays = billingCycleDurationDays,
+                cycleEndDay = billingCycleEndDay
             ) && com.example.data.backup.FinancialIntegrityValidator.isEligibleExpense(tx)
         }
         val spent = if (explicitOverall != null) {
             monthExpenses.sumOf { it.amount }
         } else if (activeCategoryBudgets.isNotEmpty()) {
-            monthExpenses.filter { tx ->
-                activeCategoryBudgets.any { b ->
-                    com.example.data.backup.FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b)
+            val matchedIds = HashSet<String>()
+            var sum = 0.0
+            activeCategoryBudgets.forEach { b ->
+                val window = com.example.data.backup.FinancialIntegrityValidator.resolveBudgetDateWindow(
+                    budget = b,
+                    fallbackAnchorYear = refYear,
+                    fallbackAnchorMonthZeroBased = refMonth,
+                    fallbackBillingCycleStartDay = billingCycleStartDay,
+                    useFallbackCycleWhenNoCustomEnd = false
+                )
+                transactions.forEach { tx ->
+                    if (com.example.data.backup.FinancialIntegrityValidator.isEligibleExpense(tx) &&
+                        com.example.data.backup.FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window) &&
+                        com.example.data.backup.FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b) &&
+                        matchedIds.add(tx.id)
+                    ) {
+                        sum += tx.amount
+                    }
                 }
-            }.sumOf { it.amount }
+            }
+            sum
         } else {
             monthExpenses.sumOf { it.amount }
         }

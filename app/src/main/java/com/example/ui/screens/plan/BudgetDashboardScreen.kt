@@ -78,6 +78,8 @@ import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -119,7 +121,12 @@ data class CategoryBudgetUiModel(
     val isOverBudget: Boolean,
     val isNearLimit: Boolean,
     val hasDefinedBudget: Boolean,
-    val isSubcategory: Boolean = false
+    val isSubcategory: Boolean = false,
+    val dateRangeLabel: String = "",
+    val daysRemaining: Int? = null,
+    val hasCustomEndDate: Boolean = false,
+    val totalDays: Int = 30,
+    val isUpcoming: Boolean = false
 ) {
     val uniqueKey: String
         get() = when {
@@ -158,6 +165,8 @@ fun BudgetDashboardScreen(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val enableSubcategories = extendedSettings.enableSubcategories
     val billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay
+    val billingCycleDurationDays = extendedSettings.effectiveBillingCycleDurationDays
+    val billingCycleEndDay = extendedSettings.effectiveBillingCycleEndDay
 
     val (activeCycleYear, activeCycleMonth) = remember(currentSubScreen, billingCycleStartDay) {
         FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
@@ -181,11 +190,19 @@ fun BudgetDashboardScreen(
         FinancialIntegrityValidator.formatYearMonthKey(selectedYear, selectedMonth)
     }
 
-    val selectedCyclePeriod = remember(selectedYear, selectedMonth, billingCycleStartDay) {
+    val selectedCyclePeriod = remember(
+        selectedYear,
+        selectedMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay
+    ) {
         FinancialIntegrityValidator.getBillingCyclePeriod(
             anchorYear = selectedYear,
             anchorMonthZeroBased = selectedMonth,
-            billingCycleStartDay = billingCycleStartDay
+            billingCycleStartDay = billingCycleStartDay,
+            cycleDurationDays = billingCycleDurationDays,
+            cycleEndDay = billingCycleEndDay
         )
     }
 
@@ -210,13 +227,22 @@ fun BudgetDashboardScreen(
         FinancialIntegrityValidator.daysRemainingInBillingCycle(selectedCyclePeriod)
     }
 
-    val monthExpenses = remember(transactions, selectedYear, selectedMonth, billingCycleStartDay) {
+    val monthExpenses = remember(
+        transactions,
+        selectedYear,
+        selectedMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay
+    ) {
         transactions.filter { tx ->
             FinancialIntegrityValidator.isInBillingCycle(
                 timestamp = tx.timestamp,
                 anchorYear = selectedYear,
                 anchorMonthZeroBased = selectedMonth,
-                billingCycleStartDay = billingCycleStartDay
+                billingCycleStartDay = billingCycleStartDay,
+                cycleDurationDays = billingCycleDurationDays,
+                cycleEndDay = billingCycleEndDay
             ) && FinancialIntegrityValidator.isEligibleExpense(tx)
         }
     }
@@ -254,36 +280,96 @@ fun BudgetDashboardScreen(
         }
     }
 
+    val isViewingHistoricalCycle = selectedYear != todayYear || selectedMonth != todayMonth
+
+    val budgetWindowsById = remember(
+        activeCategoryBudgets,
+        selectedYear,
+        selectedMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay,
+        isViewingHistoricalCycle
+    ) {
+        activeCategoryBudgets.associate { b ->
+            b.id to FinancialIntegrityValidator.resolveBudgetDateWindow(
+                budget = b,
+                fallbackAnchorYear = selectedYear,
+                fallbackAnchorMonthZeroBased = selectedMonth,
+                fallbackBillingCycleStartDay = billingCycleStartDay,
+                useFallbackCycleWhenNoCustomEnd = isViewingHistoricalCycle,
+                fallbackBillingCycleDurationDays = billingCycleDurationDays,
+                fallbackBillingCycleEndDay = billingCycleEndDay
+            )
+        }
+    }
+
+    val eligibleExpensesAll = remember(transactions) {
+        transactions.filter { FinancialIntegrityValidator.isEligibleExpense(it) }
+    }
+
     // Separate Budgeted vs Unbudgeted Math:
-    // Calculate Budgeted Spent strictly from active tracked budgets so unbudgeted spend
-    // never falsely marks an on-track budget as overspent.
-    val budgetedSpent = remember(monthExpenses, activeCategoryBudgets) {
+    // Calculate Budgeted Spent strictly from active tracked budgets within their own date windows
+    // so unbudgeted spend never falsely marks an on-track budget as overspent.
+    val budgetedSpent = remember(monthExpenses, eligibleExpensesAll, activeCategoryBudgets, budgetWindowsById) {
         if (activeCategoryBudgets.isNotEmpty()) {
-            monthExpenses.filter { tx ->
-                activeCategoryBudgets.any { b ->
-                    FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b)
+            val matchedIds = HashSet<String>()
+            var sum = 0.0
+            activeCategoryBudgets.forEach { b ->
+                val window = budgetWindowsById[b.id]
+                val pool = if (window != null) eligibleExpensesAll else monthExpenses
+                pool.forEach { tx ->
+                    if ((window == null || FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window)) &&
+                        FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b) &&
+                        matchedIds.add(tx.id)
+                    ) {
+                        sum += tx.amount
+                    }
                 }
-            }.sumOf { it.amount }
+            }
+            sum
         } else {
             monthExpenses.sumOf { it.amount }
         }
     }
 
-    val unbudgetedSpent = remember(totalMonthSpent, budgetedSpent, activeCategoryBudgets) {
+    val unbudgetedSpent = remember(totalMonthSpent, monthExpenses, activeCategoryBudgets, budgetWindowsById) {
         if (activeCategoryBudgets.isNotEmpty()) {
-            (totalMonthSpent - budgetedSpent).coerceAtLeast(0.0)
+            monthExpenses.filter { tx ->
+                activeCategoryBudgets.none { b ->
+                    val window = budgetWindowsById[b.id]
+                    (window == null || FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window)) &&
+                        FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b)
+                }
+            }.sumOf { it.amount }
         } else {
             0.0
         }
     }
 
-    val activeBudgetModels = remember(activeCategoryBudgets, categories, monthExpenses, language, pinnedBudgetKeys, enableSubcategories) {
+    val todayDayStartMillis = remember(currentSubScreen) {
+        FinancialIntegrityValidator.normalizeDayStartMillis(System.currentTimeMillis())
+    }
+
+    val activeBudgetModels = remember(
+        activeCategoryBudgets,
+        categories,
+        eligibleExpensesAll,
+        budgetWindowsById,
+        todayDayStartMillis,
+        isBn,
+        language,
+        pinnedBudgetKeys,
+        enableSubcategories
+    ) {
         val catMap = categories.associateBy { it.name.trim().lowercase(Locale.ENGLISH) }
         activeCategoryBudgets
             .map { b ->
+                val window = budgetWindowsById[b.id]
                 val cat = catMap[b.categoryName.trim().lowercase(Locale.ENGLISH)]
-                val matchingTxs = monthExpenses.filter { tx ->
-                    FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b)
+                val matchingTxs = eligibleExpensesAll.filter { tx ->
+                    (window == null || FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window)) &&
+                        FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b)
                 }
                 val spent = matchingTxs.sumOf { it.amount }
                 val limit = b.monthlyLimit.coerceAtLeast(0.0)
@@ -297,6 +383,17 @@ fun BudgetDashboardScreen(
                     enableSubcategories && resolvedSubName.isNotBlank() -> "$catDisplay • $resolvedSubName"
                     else -> catDisplay
                 }
+                val rangeLabel = window?.let {
+                    FinancialIntegrityValidator.formatBudgetDateWindowRange(
+                        window = it,
+                        isBangla = isBn,
+                        includeYear = it.startYear != it.endYear
+                    )
+                }.orEmpty()
+                val remDays = window?.let {
+                    FinancialIntegrityValidator.daysRemainingInBudgetWindow(it)
+                }
+                val isUpcoming = window != null && todayDayStartMillis < window.startMillis
                 CategoryBudgetUiModel(
                     budget = b,
                     categoryName = b.categoryName,
@@ -313,7 +410,12 @@ fun BudgetDashboardScreen(
                     isOverBudget = spent > limit,
                     isNearLimit = pct >= 80f && spent <= limit,
                     hasDefinedBudget = true,
-                    isSubcategory = enableSubcategories && resolvedSubName.isNotBlank()
+                    isSubcategory = enableSubcategories && resolvedSubName.isNotBlank(),
+                    dateRangeLabel = rangeLabel,
+                    daysRemaining = remDays,
+                    hasCustomEndDate = window?.hasCustomEndDate == true,
+                    totalDays = window?.totalDays ?: 30,
+                    isUpcoming = isUpcoming
                 )
             }
             .sortedWith(
@@ -1504,7 +1606,39 @@ private fun ActiveBudgetBentoTile(
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            if (model.dateRangeLabel.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                val remDays = model.daysRemaining
+                val remLabel = when {
+                    model.isUpcoming -> AppStrings.t("budget_upcoming_period", language)
+                    remDays == null -> ""
+                    remDays <= 0 -> AppStrings.t("period_ended", language)
+                    else -> {
+                        val dStr = if (isBn) CurrencyFormatter.convertToBanglaDigits(remDays.toString()) else remDays.toString()
+                        val unit = AppStrings.t("days_short_left", language)
+                        if (isBn) "$dStr $unit" else "$dStr$unit"
+                    }
+                }
+                val metaLine = if (remLabel.isNotBlank()) "${model.dateRangeLabel} · $remLabel" else model.dateRangeLabel
+                val metaColor = when {
+                    remDays == 0 -> BudgetCoralRose.copy(alpha = 0.88f)
+                    model.hasCustomEndDate -> if (isDark) Color(0xFFC7D2FE) else themePrimary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
+                }
+                Text(
+                    text = metaLine,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(metaLine, OutfitFontFamily),
+                        fontSize = 10.sp,
+                        fontWeight = if (model.hasCustomEndDate || remDays == 0) FontWeight.SemiBold else FontWeight.Medium,
+                        color = metaColor
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Color-Coded Progress Bar
             LinearProgressIndicator(

@@ -379,7 +379,7 @@ fun AllSavingsGoalsScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = CircleShape,
                                     color = primary.copy(alpha = 0.12f),
                                     modifier = Modifier.size(48.dp)
                                 ) {
@@ -577,7 +577,7 @@ fun AllSavingsGoalCardItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
                     color = accentColor.copy(alpha = if (isDark) 0.20f else 0.14f),
                     modifier = Modifier.size(40.dp)
                 ) {

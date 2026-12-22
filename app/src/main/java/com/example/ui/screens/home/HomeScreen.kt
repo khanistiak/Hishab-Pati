@@ -246,7 +246,6 @@ fun HomeScreen(
         viewModel.setWidgetHideBalance(isBalanceVisible)
     }
     var isSpentTodayMode by remember { mutableStateOf(true) }
-    var showSpendingStreakSheet by remember { mutableStateOf(false) }
 
     val netWorth = remember(accounts, debts, savingsInstruments) {
         viewModel.calculateNetWorth(accounts, debts, savingsInstruments)
@@ -557,6 +556,7 @@ fun HomeScreen(
                             HomeCardStyle.STACK -> {
                                 StackedAccountCards(
                                     accounts = accounts,
+                                    defaultWalletId = extendedSettings.defaultWalletId,
                                     isBalanceVisible = isBalanceVisible,
                                     currencySymbol = currencySymbol,
                                     isBangla = isBangla,
@@ -770,7 +770,7 @@ fun HomeScreen(
                                 isBalanceVisible = isBalanceVisible,
                                 isBangla = isBangla,
                                 isDarkTheme = isDarkTheme,
-                                onDetailsClick = { showSpendingStreakSheet = true }
+                                onDetailsClick = { viewModel.openSubScreen(SubScreen.SPENDING_STREAK) }
                             )
                         }
                     }
@@ -826,23 +826,6 @@ fun HomeScreen(
                 onThemeToggle = { viewModel.toggleThemeModeQuick() },
                 onSearchClick = { viewModel.setTab(MainTab.ACTIVITY) },
                 onNotificationClick = { viewModel.openSubScreen(SubScreen.NOTIFICATIONS) }
-            )
-        }
-
-        if (showSpendingStreakSheet) {
-            SpendingStreakBottomSheet(
-                transactions = transactions,
-                budgets = budgets,
-                currencySymbol = currencySymbol,
-                isBalanceVisible = isBalanceVisible,
-                language = lang,
-                isBangla = isBangla,
-                isDarkTheme = isDarkTheme,
-                onDismiss = { showSpendingStreakSheet = false },
-                onViewFullInsights = {
-                    showSpendingStreakSheet = false
-                    viewModel.setTab(MainTab.INSIGHTS)
-                }
             )
         }
     }
@@ -1508,7 +1491,9 @@ private fun AccountCardsCarousel(
         if (visibleAccounts.isNotEmpty()) {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val cardWidth = (maxWidth - 32.dp).coerceAtLeast(260.dp)
-                val cardShape = RoundedCornerShape(22.dp)
+                val cardHeight = com.example.ui.screens.accounts.resolveLargePaymentCardHeight(cardWidth)
+                val cardCornerRadius = 22.dp
+                val cardShape = RoundedCornerShape(cardCornerRadius)
                 LazyRow(
                     state = carouselListState,
                     flingBehavior = snapFlingBehavior,
@@ -1522,12 +1507,12 @@ private fun AccountCardsCarousel(
                             currencySymbol = currencySymbol,
                             isBalanceVisible = isBalanceVisible,
                             language = language,
-                            cornerRadius = 22.dp,
+                            cornerRadius = cardCornerRadius,
                             shadowElevation = 0.dp,
                             onClick = { onAccountClick(acc) },
                             modifier = Modifier
                                 .width(cardWidth)
-                                .height(180.dp)
+                                .height(cardHeight)
                                 .bentoCardDepth(
                                     shape = cardShape,
                                     isDarkTheme = isDarkTheme,
@@ -1537,7 +1522,7 @@ private fun AccountCardsCarousel(
                                 )
                                 .walletCardSharedBounds(
                                     accountId = acc.id,
-                                    cornerRadius = 22.dp
+                                    cornerRadius = cardCornerRadius
                                 )
                         )
                     }
@@ -2688,9 +2673,27 @@ private fun MonthlyBudgetSection(
     } else {
         val catBudgets = monthBudgets.filter { !it.isOverall && !it.categoryName.equals("Overall", ignoreCase = true) }
         if (catBudgets.isNotEmpty()) {
-            monthExpenseTransactions.filter { tx ->
-                catBudgets.any { b -> FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b) }
-            }.sumOf { it.amount }
+            val matchedIds = HashSet<String>()
+            var sum = 0.0
+            catBudgets.forEach { b ->
+                val window = FinancialIntegrityValidator.resolveBudgetDateWindow(
+                    budget = b,
+                    fallbackAnchorYear = refYear,
+                    fallbackAnchorMonthZeroBased = refMonth,
+                    fallbackBillingCycleStartDay = billingCycleStartDay,
+                    useFallbackCycleWhenNoCustomEnd = false
+                )
+                transactions.forEach { tx ->
+                    if (FinancialIntegrityValidator.isEligibleExpense(tx) &&
+                        FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window) &&
+                        FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b) &&
+                        matchedIds.add(tx.id)
+                    ) {
+                        sum += tx.amount
+                    }
+                }
+            }
+            sum
         } else {
             monthExpenseTransactions.sumOf { it.amount }
         }
@@ -2880,8 +2883,19 @@ private fun MonthlyBudgetSection(
                 val categoryBudgetsWithSpent = monthBudgets
                     .filter { !it.isOverall && !it.categoryName.equals("Overall", ignoreCase = true) && it.monthlyLimit > 0.0 }
                     .map { catBgt ->
-                        val catSpent = monthExpenseTransactions
-                            .filter { FinancialIntegrityValidator.isMatchingBudgetTransaction(it, catBgt) }
+                        val catWindow = FinancialIntegrityValidator.resolveBudgetDateWindow(
+                            budget = catBgt,
+                            fallbackAnchorYear = refYear,
+                            fallbackAnchorMonthZeroBased = refMonth,
+                            fallbackBillingCycleStartDay = billingCycleStartDay,
+                            useFallbackCycleWhenNoCustomEnd = false
+                        )
+                        val catSpent = transactions
+                            .filter {
+                                FinancialIntegrityValidator.isEligibleExpense(it) &&
+                                    FinancialIntegrityValidator.isInBudgetDateWindow(it.timestamp, catWindow) &&
+                                    FinancialIntegrityValidator.isMatchingBudgetTransaction(it, catBgt)
+                            }
                             .sumOf { it.amount }
                         val ratio = if (catBgt.monthlyLimit > 0.0) catSpent / catBgt.monthlyLimit else 0.0
                         Triple(catBgt, catSpent, ratio)

@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,10 +14,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -62,6 +68,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -73,8 +80,11 @@ import com.example.ui.components.CalculatorKeypad
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.formatCalculatorDisplayExpression
+import com.example.ui.components.pill3DActive
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
@@ -499,56 +509,83 @@ fun EmiCalculatorScreen(
                             testTag = "emi_rate_input"
                         )
 
-                        // Tenure Unit Segmented Toggle (Months / Years)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        // Tenure Unit 3D Sliding Segmented Toggle (Months / Years)
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .background(segmentedTrackBackground(isDark), RoundedCornerShape(15.dp))
+                                .border(1.dp, segmentedTrackBorder(isDark), RoundedCornerShape(15.dp))
+                                .padding(4.dp)
                         ) {
-                            listOf(
-                                EmiTenureUnit.MONTHS to (if (isBn) "মাস" else "Months"),
-                                EmiTenureUnit.YEARS to (if (isBn) "বছর" else "Years")
-                            ).forEach { (unit, label) ->
-                                val selected = tenureUnit == unit
-                                Surface(
-                                    onClick = {
-                                        if (tenureUnit != unit) {
-                                            if (activeCalcField == EmiCalcField.TENURE) {
-                                                commitAndCloseCalculator()
-                                            }
-                                            val currentVal = CalculatorEvaluator.evaluate(tenureExpr).coerceAtLeast(0.0)
-                                            tenureUnit = unit
-                                            if (currentVal > 0.0) {
-                                                val converted = if (unit == EmiTenureUnit.YEARS) {
-                                                    (currentVal / 12.0).coerceIn(0.5, 50.0)
-                                                } else {
-                                                    (currentVal * 12.0).roundToInt().coerceIn(1, 600).toDouble()
-                                                }
-                                                tenureExpr = formatPlannerNumericInput(converted)
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 42.dp)
-                                        .testTag("emi_tenure_unit_${unit.name.lowercase(Locale.US)}"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) {
-                                        tealAccent.copy(alpha = if (isDark) 0.22f else 0.14f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.36f else 0.50f)
-                                    },
-                                    border = BorderStroke(
-                                        width = if (selected) 1.2.dp else 0.8.dp,
-                                        color = if (selected) tealAccent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            val tabWidth = maxWidth / 2f
+                            val isYearsSelected = tenureUnit == EmiTenureUnit.YEARS
+                            val indicatorOffsetX by animateDpAsState(
+                                targetValue = if (isYearsSelected) tabWidth else 0.dp,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "emi_tenure_unit_pill_offset"
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                                    .width(tabWidth)
+                                    .fillMaxHeight()
+                                    .pill3DActive(
+                                        baseColor = tealAccent,
+                                        cornerRadius = 11.dp,
+                                        isDark = isDark
                                     )
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                            )
+
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                listOf(
+                                    EmiTenureUnit.MONTHS to (if (isBn) "মাস" else "Months"),
+                                    EmiTenureUnit.YEARS to (if (isBn) "বছর" else "Years")
+                                ).forEach { (unit, label) ->
+                                    val selected = tenureUnit == unit
+                                    val textColor by animateColorAsState(
+                                        targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                        animationSpec = tween(durationMillis = 200),
+                                        label = "emi_tenure_text_${unit.name}"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
+                                                if (tenureUnit != unit) {
+                                                    if (activeCalcField == EmiCalcField.TENURE) {
+                                                        commitAndCloseCalculator()
+                                                    }
+                                                    val currentVal = CalculatorEvaluator.evaluate(tenureExpr).coerceAtLeast(0.0)
+                                                    tenureUnit = unit
+                                                    if (currentVal > 0.0) {
+                                                        val converted = if (unit == EmiTenureUnit.YEARS) {
+                                                            (currentVal / 12.0).coerceIn(0.5, 50.0)
+                                                        } else {
+                                                            (currentVal * 12.0).roundToInt().coerceIn(1, 600).toDouble()
+                                                        }
+                                                        tenureExpr = formatPlannerNumericInput(converted)
+                                                    }
+                                                }
+                                            }
+                                            .testTag("emi_tenure_unit_${unit.name.lowercase(Locale.US)}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontFamily = bilingualFontFamily(label, OutfitFontFamily),
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) tealAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                                color = textColor
                                             )
                                         )
                                     }

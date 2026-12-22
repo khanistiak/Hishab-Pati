@@ -11,10 +11,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1907,20 +1909,24 @@ private fun HeroAccountCardContent(
             balance = if (isCreditCard) outstandingAmount else account.balance
         )
     }
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
     ) {
+        val cardWidth = maxWidth.coerceAtMost(380.dp)
+        val cardHeight = resolveLargePaymentCardHeight(cardWidth)
         HishabPatiAccountCard(
             model = model,
             currencySymbol = currencySymbol,
             language = language,
             cornerRadius = 22.dp,
             shadowElevation = 6.dp,
+            cardDesignOverride = account.cardDesignOverride(),
             modifier = Modifier
-                .fillMaxWidth()
-                .height(186.dp)
+                .width(cardWidth)
+                .height(cardHeight)
         )
     }
 }

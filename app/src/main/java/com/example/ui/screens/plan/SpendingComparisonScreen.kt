@@ -1181,7 +1181,7 @@ private fun ComparisonCategoryBentoCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = iconTint.copy(alpha = 0.14f),
                         modifier = Modifier.size(40.dp)
                     ) {

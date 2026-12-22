@@ -169,13 +169,13 @@ fun BudgetIconColorPickerSheet(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
                                     listOf(accentColor.copy(alpha = 0.22f), accentColor.copy(alpha = 0.10f))
                                 )
                             )
-                            .border(1.5.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                            .border(1.5.dp, accentColor.copy(alpha = 0.45f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -299,7 +299,7 @@ fun BudgetIconColorPickerSheet(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(CircleShape)
                                     .background(
                                         if (isSelected) accentColor.copy(alpha = 0.22f)
                                         else if (isDark) Color.White.copy(alpha = 0.04f)
@@ -308,7 +308,7 @@ fun BudgetIconColorPickerSheet(
                                     .border(
                                         width = if (isSelected) 1.5.dp else 1.dp,
                                         color = if (isSelected) accentColor else borderCol,
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = CircleShape
                                     )
                                     .clickable { onSelectIcon(iconKey) }
                                     .testTag("budget_icon_option_$iconKey"),

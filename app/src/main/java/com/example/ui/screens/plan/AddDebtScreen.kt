@@ -1,16 +1,24 @@
 package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +26,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,9 +39,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,21 +52,21 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Wallet
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,10 +83,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.ui.components.pill3DActive
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -90,20 +105,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.UserSettingsPreferences
 import com.example.data.local.entity.DebtEntity
-import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.DebtType
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import com.example.ui.components.BentoCardDefaults
+import com.example.ui.components.CalculatorEvaluator
+import com.example.ui.components.CalculatorKeypad
 import com.example.ui.components.HishabPatiDatePickerDialog
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.formatCalculatorDisplayExpression
 import com.example.ui.screens.home.resolveAccountCardColor
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
@@ -113,12 +131,12 @@ import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 
 enum class DebtDurationPreset(val label: String, val months: Int, val years: Int = 0) {
     M1("1M", months = 1),
@@ -129,54 +147,9 @@ enum class DebtDurationPreset(val label: String, val months: Int, val years: Int
     CUSTOM("Custom Date", months = 0)
 }
 
-private fun sanitizeAddDebtAmountInput(raw: String): String {
-    val ascii = raw.map { ch ->
-        when (ch) {
-            '০' -> '0'
-            '১' -> '1'
-            '২' -> '2'
-            '৩' -> '3'
-            '৪' -> '4'
-            '৫' -> '5'
-            '৬' -> '6'
-            '৭' -> '7'
-            '৮' -> '8'
-            '৯' -> '9'
-            else -> ch
-        }
-    }.joinToString("")
-
-    val cleaned = StringBuilder()
-    var hasDot = false
-    var decimalDigits = 0
-    var integerDigits = 0
-
-    for (ch in ascii) {
-        when {
-            ch.isDigit() -> {
-                if (hasDot) {
-                    if (decimalDigits < 2) {
-                        cleaned.append(ch)
-                        decimalDigits++
-                    }
-                } else {
-                    if (integerDigits < 12) {
-                        cleaned.append(ch)
-                        integerDigits++
-                    }
-                }
-            }
-            ch == '.' && !hasDot -> {
-                if (cleaned.isEmpty()) {
-                    cleaned.append('0')
-                    integerDigits = 1
-                }
-                cleaned.append('.')
-                hasDot = true
-            }
-        }
-    }
-    return cleaned.toString()
+private enum class ActiveDebtCalcField {
+    AMOUNT,
+    FEE
 }
 
 private fun formatInitialDebtAmountForInput(amount: Double): String {
@@ -199,6 +172,12 @@ private fun localizedPresetLabel(preset: DebtDurationPreset, isBn: Boolean): Str
     }
 }
 
+private fun evalNonNegative(expr: String): Double {
+    if (expr.isBlank()) return 0.0
+    val evaluated = CalculatorEvaluator.evaluate(expr)
+    return if (evaluated.isNaN() || evaluated.isInfinite() || evaluated < 0.0) 0.0 else evaluated
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddDebtScreen(
@@ -207,11 +186,6 @@ fun AddDebtScreen(
     modifier: Modifier = Modifier
 ) {
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
-    BackHandler(
-        enabled = currentSubScreen == SubScreen.ADD_DEBT,
-        onBack = onBack
-    )
-
     val debtToEdit by viewModel.debtToEdit.collectAsState()
     val initialType by viewModel.debtFilterType.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
@@ -221,6 +195,43 @@ fun AddDebtScreen(
     val isBn = language == AppLanguage.BANGLA
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+
+    val editKey = debtToEdit?.id ?: "new"
+    var debtType by remember(editKey) { mutableStateOf(debtToEdit?.type ?: initialType) }
+    var personName by remember(editKey) { mutableStateOf(debtToEdit?.personName ?: "") }
+    var reason by remember(editKey) { mutableStateOf(debtToEdit?.reason ?: "") }
+
+    var amountExpression by remember(editKey) {
+        mutableStateOf(debtToEdit?.let { formatInitialDebtAmountForInput(it.totalAmount) } ?: "")
+    }
+    var isFeePercentMode by remember(editKey) {
+        mutableStateOf(debtToEdit?.type == DebtType.BORROWED && debtToEdit?.isProcessingFeePercent == true)
+    }
+    var feeExpression by remember(editKey) {
+        mutableStateOf(
+            debtToEdit?.takeIf { it.type == DebtType.BORROWED }?.let { d ->
+                val raw = if (d.isProcessingFeePercent) d.processingFeeRate else d.processingFee
+                formatInitialDebtAmountForInput(raw)
+            } ?: ""
+        )
+    }
+    var activeCalcField by remember(editKey) { mutableStateOf<ActiveDebtCalcField?>(null) }
+    var amountError by remember(editKey) { mutableStateOf<String?>(null) }
+    var feeError by remember(editKey) { mutableStateOf<String?>(null) }
+
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    // First back press closes the embedded calculator; second back press exits Add Debt.
+    BackHandler(enabled = currentSubScreen == SubScreen.ADD_DEBT) {
+        if (activeCalcField != null) {
+            activeCalcField = null
+            runCatching { focusManager.clearFocus() }
+            keyboardController?.hide()
+        } else {
+            onBack()
+        }
+    }
 
     val visibleAccounts = remember(accounts, debtToEdit?.accountId) {
         val nonHidden = accounts.filter { !it.isHidden }.ifEmpty { accounts }
@@ -238,17 +249,6 @@ fun AddDebtScreen(
             ?: visibleAccounts.firstOrNull()
     }
 
-    val editKey = debtToEdit?.id ?: "new"
-    var debtType by remember(editKey) { mutableStateOf(debtToEdit?.type ?: initialType) }
-    var personName by remember(editKey) { mutableStateOf(debtToEdit?.personName ?: "") }
-    var reason by remember(editKey) { mutableStateOf(debtToEdit?.reason ?: "") }
-    var initialAmountStr by remember(editKey) {
-        mutableStateOf(
-            debtToEdit?.let { formatInitialDebtAmountForInput(it.totalAmount) } ?: ""
-        )
-    }
-    var amountError by remember(editKey) { mutableStateOf<String?>(null) }
-
     var selectedWalletId by remember(editKey) {
         val initialWallet = debtToEdit?.accountId?.takeIf { it.isNotBlank() }
             ?: defaultWallet?.id
@@ -265,17 +265,66 @@ fun AddDebtScreen(
 
     val colorOptions = remember {
         listOf(
-            Color(0xFF3B82F6) to "#3B82F6",
-            Color(0xFF8B5CF6) to "#8B5CF6",
-            Color(0xFFEC4899) to "#EC4899",
-            Color(0xFFEF4444) to "#EF4444",
-            Color(0xFFF97316) to "#F97316",
-            Color(0xFFF59E0B) to "#F59E0B"
+            Color(0xFF2E3FA8) to "#2E3FA8", // Royal Indigo (Default)
+            Color(0xFF7C3AED) to "#7C3AED", // Violet
+            Color(0xFFDB2777) to "#DB2777", // Magenta Pink
+            Color(0xFFEF4444) to "#EF4444", // Coral Red
+            Color(0xFFEA580C) to "#EA580C", // Sunset Orange
+            Color(0xFFF59E0B) to "#F59E0B", // Warm Amber
+            Color(0xFFCA8A04) to "#CA8A04", // Gold
+            Color(0xFF65A30D) to "#65A30D", // Olive Moss
+            Color(0xFF10B981) to "#10B981", // Emerald
+            Color(0xFF0D9488) to "#0D9488", // Teal
+            Color(0xFF06B6D4) to "#06B6D4", // Cyan
+            Color(0xFF0284C7) to "#0284C7", // Sky Blue
+            Color(0xFF9D174D) to "#9D174D", // Berry
+            Color(0xFF6B21A8) to "#6B21A8", // Deep Plum
+            Color(0xFF475569) to "#475569", // Slate
+            Color(0xFF1E293B) to "#1E293B"  // Charcoal
+        )
+    }
+    val colorAccessibilityNames = remember(isBn) {
+        if (isBn) {
+            listOf(
+                "রয়্যাল ইন্ডিগো", "ভায়োলেট", "ম্যাজেন্টা", "কোরাল রেড",
+                "কমলা", "অ্যাম্বার", "সোনালি", "অলিভ",
+                "এমেরাল্ড", "টিল", "সায়ান", "স্কাই ব্লু",
+                "বেরি", "ডিপ প্লাম", "স্লেট", "চারকোল"
+            )
+        } else {
+            listOf(
+                "Royal Indigo", "Violet", "Magenta", "Coral Red",
+                "Orange", "Amber", "Gold", "Olive",
+                "Emerald", "Teal", "Cyan", "Sky Blue",
+                "Berry", "Deep Plum", "Slate", "Charcoal"
+            )
+        }
+    }
+    val legacyColorMap = remember {
+        mapOf(
+            "#3B82F6" to "#2E3FA8",
+            "#8B5CF6" to "#7C3AED",
+            "#EC4899" to "#DB2777",
+            "#FB7185" to "#EF4444",
+            "#F97316" to "#EA580C",
+            "#7E22CE" to "#6B21A8",
+            "#334155" to "#1E293B"
         )
     }
     var selectedColorIndex by remember(editKey) {
-        val idx = colorOptions.indexOfFirst { it.second.equals(debtToEdit?.colorHex, ignoreCase = true) }
-        mutableIntStateOf(if (idx >= 0) idx else 0)
+        val savedHex = debtToEdit?.colorHex?.trim()?.uppercase()
+        val directIdx = colorOptions.indexOfFirst { it.second.equals(savedHex, ignoreCase = true) }
+        val resolvedIdx = if (directIdx >= 0) directIdx else {
+            val mappedHex = savedHex?.let { legacyColorMap[it] }
+            colorOptions.indexOfFirst { it.second.equals(mappedHex, ignoreCase = true) }
+        }
+        mutableIntStateOf(if (resolvedIdx >= 0) resolvedIdx else 0)
+    }
+    val colorListState = rememberLazyListState()
+    LaunchedEffect(editKey) {
+        if (selectedColorIndex > 3) {
+            colorListState.scrollToItem((selectedColorIndex - 1).coerceAtLeast(0))
+        }
     }
 
     val dateFormatter = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
@@ -290,23 +339,21 @@ fun AddDebtScreen(
     }
 
     fun startOfDayMillis(millis: Long): Long {
-        val cal = Calendar.getInstance().apply {
+        return Calendar.getInstance().apply {
             timeInMillis = millis
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-        }
-        return cal.timeInMillis
+        }.timeInMillis
     }
 
     fun calculateClosing(startMillis: Long, preset: DebtDurationPreset): Long {
-        val cal = Calendar.getInstance().apply {
+        return Calendar.getInstance().apply {
             timeInMillis = startMillis
             if (preset.years > 0) add(Calendar.YEAR, preset.years)
             else if (preset.months > 0) add(Calendar.MONTH, preset.months)
-        }
-        return cal.timeInMillis
+        }.timeInMillis
     }
 
     var activePreset by remember(editKey) {
@@ -314,8 +361,7 @@ fun AddDebtScreen(
         val initialPreset: DebtDurationPreset? = if (resolvedClose != null) {
             val start = debtToEdit?.createdAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
             val matching = DebtDurationPreset.entries.filter { it != DebtDurationPreset.CUSTOM }.find {
-                val expected = calculateClosing(start, it)
-                kotlin.math.abs(expected - resolvedClose) <= 86400000L * 2
+                abs(calculateClosing(start, it) - resolvedClose) <= 86400000L * 2
             }
             matching ?: DebtDurationPreset.CUSTOM
         } else null
@@ -325,20 +371,11 @@ fun AddDebtScreen(
     var showCreatedDatePicker by remember { mutableStateOf(false) }
     var showTentativeDatePicker by remember { mutableStateOf(false) }
 
-    var isAmountFocused by remember { mutableStateOf(false) }
     var isPersonFocused by remember { mutableStateOf(false) }
     var isReasonFocused by remember { mutableStateOf(false) }
 
-    val amountFocusRequester = remember { FocusRequester() }
     val personFocusRequester = remember { FocusRequester() }
     val reasonFocusRequester = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val coroutineScope = rememberCoroutineScope()
-    val listState = viewModel.rememberScreenLazyListState(
-        subKey = debtToEdit?.id ?: "new",
-        screenOverride = SubScreen.ADD_DEBT
-    )
 
     val isPayable = debtType == DebtType.BORROWED
     val activeFlowAccent = if (isPayable) ExpenseRed else IncomeGreen
@@ -349,10 +386,60 @@ fun AddDebtScreen(
     }
     val activeColor = colorOptions[selectedColorIndex].first
     val activeColorHex = colorOptions[selectedColorIndex].second
-    val parsedAmount = initialAmountStr.toDoubleOrNull() ?: 0.0
     val cardBg = BentoCardDefaults.containerColor(isDark)
 
-    // Start Date Picker (Theme-matched Liquid Glass Dialog)
+    val parsedAmount = remember(amountExpression) { evalNonNegative(amountExpression) }
+    val rawFeeValue = remember(feeExpression) { evalNonNegative(feeExpression) }
+    val computedFeeAmount = remember(isPayable, parsedAmount, rawFeeValue, isFeePercentMode) {
+        if (!isPayable || rawFeeValue <= 0.0) {
+            0.0
+        } else if (isFeePercentMode) {
+            (parsedAmount * (rawFeeValue / 100.0)).coerceAtLeast(0.0)
+        } else {
+            rawFeeValue
+        }
+    }
+    val netDisbursedAmount = remember(isPayable, parsedAmount, computedFeeAmount) {
+        if (isPayable) (parsedAmount - computedFeeAmount).coerceAtLeast(0.0) else parsedAmount
+    }
+    val isFeeOverLimit = isPayable && (
+        (isFeePercentMode && rawFeeValue > 100.0) ||
+            (!isFeePercentMode && parsedAmount > 0.0 && rawFeeValue > parsedAmount)
+        )
+
+    LaunchedEffect(isPayable) {
+        if (!isPayable && activeCalcField == ActiveDebtCalcField.FEE) {
+            activeCalcField = null
+        }
+        if (!isPayable) {
+            feeError = null
+        }
+    }
+
+    val openCalculator: (ActiveDebtCalcField) -> Unit = { target ->
+        runCatching { focusManager.clearFocus() }
+        keyboardController?.hide()
+        isPersonFocused = false
+        isReasonFocused = false
+        activeCalcField = target
+    }
+
+    val finalizeCalculatorField: (ActiveDebtCalcField, Double) -> Unit = { target, evaluated ->
+        val safeVal = if (evaluated.isNaN() || evaluated.isInfinite() || evaluated < 0.0) 0.0 else evaluated
+        when (target) {
+            ActiveDebtCalcField.AMOUNT -> {
+                amountExpression = formatInitialDebtAmountForInput(safeVal)
+                if (safeVal > 0.0) amountError = null
+            }
+            ActiveDebtCalcField.FEE -> {
+                feeExpression = formatInitialDebtAmountForInput(safeVal)
+                feeError = null
+            }
+        }
+        activeCalcField = null
+    }
+
+    // Start Date Picker
     if (showCreatedDatePicker) {
         HishabPatiDatePickerDialog(
             initialSelectedDateMillis = createdDateMillis,
@@ -377,7 +464,7 @@ fun AddDebtScreen(
         )
     }
 
-    // Due / Target Date Picker (Theme-matched Liquid Glass Dialog)
+    // Due / Target Date Picker
     if (showTentativeDatePicker) {
         HishabPatiDatePickerDialog(
             initialSelectedDateMillis = tentativeCloseMillis ?: createdDateMillis,
@@ -399,87 +486,113 @@ fun AddDebtScreen(
     }
 
     val submitDebt: () -> Unit = {
-        val amt = initialAmountStr.toDoubleOrNull() ?: 0.0
-        if (amt <= 0.0) {
-            amountError = AppStrings.t("invalid_amount_error", language)
-            coroutineScope.launch {
-                listState.animateScrollToItem(1)
-                runCatching { amountFocusRequester.requestFocus() }
-                keyboardController?.show()
-            }
-        } else {
-            amountError = null
-            runCatching { focusManager.clearFocus() }
-            keyboardController?.hide()
+        val amt = evalNonNegative(amountExpression)
+        val feeInput = evalNonNegative(feeExpression)
+        val finalFeeAmount = when {
+            !isPayable || feeInput <= 0.0 -> 0.0
+            isFeePercentMode -> amt * (feeInput / 100.0)
+            else -> feeInput
+        }
 
-            val fallbackName = if (isBn) "অজানা" else "Unknown"
-            val name = if (personName.isBlank()) fallbackName else personName.trim()
-            val createdStr = dateFormatter.format(Date(createdDateMillis))
-            val tentativeStr = tentativeCloseMillis?.let { dateFormatter.format(Date(it)) } ?: ""
-            val resolvedAccountId = if (accounts.any { it.id == selectedWalletId }) {
-                selectedWalletId
-            } else {
-                defaultWallet?.id ?: visibleAccounts.firstOrNull()?.id ?: ""
+        when {
+            amt <= 0.0 -> {
+                amountError = AppStrings.t("invalid_amount_error", language)
+                openCalculator(ActiveDebtCalcField.AMOUNT)
             }
-            val shouldBindWallet = resolvedAccountId.isNotBlank()
+            isPayable && isFeePercentMode && feeInput > 100.0 -> {
+                feeError = if (isBn) "ফি ১০০%-এর বেশি হতে পারবে না" else "Fee cannot exceed 100%"
+                openCalculator(ActiveDebtCalcField.FEE)
+            }
+            isPayable && !isFeePercentMode && feeInput > amt -> {
+                feeError = if (isBn) "ফি মূল টাকার বেশি হতে পারবে না" else "Fee cannot exceed borrowed amount"
+                openCalculator(ActiveDebtCalcField.FEE)
+            }
+            else -> {
+                amountError = null
+                feeError = null
+                activeCalcField = null
+                runCatching { focusManager.clearFocus() }
+                keyboardController?.hide()
 
-            val newDebt = if (debtToEdit != null) {
-                val newRemaining = (amt - debtToEdit!!.paidAmount).coerceAtLeast(0.0)
-                debtToEdit!!.copy(
-                    personName = name,
-                    amount = newRemaining,
-                    totalAmount = amt,
-                    isSettled = amt > 0.0 && newRemaining <= 0.001,
-                    type = debtType,
-                    reason = reason.trim(),
-                    dueDate = tentativeStr,
-                    colorHex = activeColorHex,
-                    createdAt = createdDateMillis,
-                    createdDateStr = createdStr,
-                    tentativeCloseDate = tentativeCloseMillis,
-                    tentativeCloseDateStr = tentativeStr,
-                    notes = debtToEdit?.notes ?: "",
-                    tags = debtToEdit?.tags ?: "",
-                    includeInBalance = true,
-                    bindToWallet = shouldBindWallet,
-                    accountId = resolvedAccountId
-                )
-            } else {
-                DebtEntity(
-                    id = "debt_${UUID.randomUUID().toString().take(8)}",
-                    personName = name,
-                    amount = amt,
-                    totalAmount = amt,
-                    paidAmount = 0.0,
-                    type = debtType,
-                    reason = reason.trim(),
-                    dueDate = tentativeStr,
-                    colorHex = activeColorHex,
-                    createdAt = createdDateMillis,
-                    createdDateStr = createdStr,
-                    tentativeCloseDate = tentativeCloseMillis,
-                    tentativeCloseDateStr = tentativeStr,
-                    notes = "",
-                    tags = "",
-                    includeInBalance = true,
-                    bindToWallet = shouldBindWallet,
-                    accountId = resolvedAccountId,
-                    isSettled = false
-                )
-            }
+                val fallbackName = if (isBn) "অজানা" else "Unknown"
+                val name = if (personName.isBlank()) fallbackName else personName.trim()
+                val createdStr = dateFormatter.format(Date(createdDateMillis))
+                val tentativeStr = tentativeCloseMillis?.let { dateFormatter.format(Date(it)) } ?: ""
+                val resolvedAccountId = if (accounts.any { it.id == selectedWalletId }) {
+                    selectedWalletId
+                } else {
+                    defaultWallet?.id ?: visibleAccounts.firstOrNull()?.id ?: ""
+                }
+                val shouldBindWallet = resolvedAccountId.isNotBlank()
+                val savedFee = if (isPayable) finalFeeAmount.coerceIn(0.0, amt) else 0.0
+                val savedIsPercent = isPayable && isFeePercentMode
+                val savedFeeRate = if (savedIsPercent) feeInput.coerceIn(0.0, 100.0) else 0.0
 
-            if (debtToEdit != null) {
-                viewModel.updateDebt(newDebt)
-            } else {
-                viewModel.insertDebt(newDebt)
+                val newDebt = if (debtToEdit != null) {
+                    val newRemaining = (amt - debtToEdit!!.paidAmount).coerceAtLeast(0.0)
+                    debtToEdit!!.copy(
+                        personName = name,
+                        amount = newRemaining,
+                        totalAmount = amt,
+                        isSettled = amt > 0.0 && newRemaining <= 0.001,
+                        type = debtType,
+                        reason = reason.trim(),
+                        dueDate = tentativeStr,
+                        colorHex = activeColorHex,
+                        createdAt = createdDateMillis,
+                        createdDateStr = createdStr,
+                        tentativeCloseDate = tentativeCloseMillis,
+                        tentativeCloseDateStr = tentativeStr,
+                        notes = debtToEdit?.notes ?: "",
+                        tags = debtToEdit?.tags ?: "",
+                        includeInBalance = true,
+                        bindToWallet = shouldBindWallet,
+                        accountId = resolvedAccountId,
+                        processingFee = savedFee,
+                        processingFeeRate = savedFeeRate,
+                        isProcessingFeePercent = savedIsPercent
+                    )
+                } else {
+                    DebtEntity(
+                        id = "debt_${UUID.randomUUID().toString().take(8)}",
+                        personName = name,
+                        amount = amt,
+                        totalAmount = amt,
+                        paidAmount = 0.0,
+                        type = debtType,
+                        reason = reason.trim(),
+                        dueDate = tentativeStr,
+                        colorHex = activeColorHex,
+                        createdAt = createdDateMillis,
+                        createdDateStr = createdStr,
+                        tentativeCloseDate = tentativeCloseMillis,
+                        tentativeCloseDateStr = tentativeStr,
+                        notes = "",
+                        tags = "",
+                        includeInBalance = true,
+                        bindToWallet = shouldBindWallet,
+                        accountId = resolvedAccountId,
+                        isSettled = false,
+                        processingFee = savedFee,
+                        processingFeeRate = savedFeeRate,
+                        isProcessingFeePercent = savedIsPercent
+                    )
+                }
+
+                if (debtToEdit != null) {
+                    viewModel.updateDebt(newDebt)
+                } else {
+                    viewModel.insertDebt(newDebt)
+                }
+                onBack()
             }
-            onBack()
         }
     }
 
     Scaffold(
         containerColor = Color.Transparent,
-        modifier = modifier.imePadding(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = modifier,
         topBar = {
             val headerTitle = if (debtToEdit != null) {
                 if (isBn) "ঋণ সম্পাদনা" else "Edit Debt"
@@ -490,7 +603,7 @@ fun AddDebtScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
@@ -500,8 +613,9 @@ fun AddDebtScreen(
                         1.dp,
                         if (isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.72f)
                     ),
-                    modifier = Modifier.size(42.dp),
+                    modifier = Modifier.size(40.dp),
                     onClick = {
+                        activeCalcField = null
                         runCatching { focusManager.clearFocus() }
                         keyboardController?.hide()
                         onBack()
@@ -512,113 +626,353 @@ fun AddDebtScreen(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = AppStrings.t("back", language),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Text(
                     text = headerTitle,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = bilingualFontFamily(headerTitle, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                 )
             }
         },
         bottomBar = {
-            val primaryColor = MaterialTheme.colorScheme.primary
-            val primaryDeep = lerp(primaryColor, Color(0xFF0F172A), 0.24f)
-            val ctaGradient = Brush.horizontalGradient(
-                colors = listOf(primaryColor, primaryDeep)
-            )
-            val saveLabel = if (debtToEdit != null) {
-                if (isBn) "ঋণ আপডেট করুন" else "Update Debt"
+            if (activeCalcField != null) {
+                val target = activeCalcField!!
+                val activeExpr = if (target == ActiveDebtCalcField.AMOUNT) amountExpression else feeExpression
+                val activeUnit = if (target == ActiveDebtCalcField.FEE && isFeePercentMode) "%" else currencySymbol
+                val targetLabel = when (target) {
+                    ActiveDebtCalcField.AMOUNT -> if (isPayable) {
+                        if (isBn) "ধার নেওয়ার পরিমাণ" else "Amount Borrowed"
+                    } else {
+                        if (isBn) "ধার দেওয়ার পরিমাণ" else "Amount Lent"
+                    }
+                    ActiveDebtCalcField.FEE -> {
+                        if (isBn) "প্রসেসিং ফি / সুদ" else "Processing Fee / Interest"
+                    }
+                }
+                val accent = if (target == ActiveDebtCalcField.AMOUNT) activeFlowAccentTint else MaterialTheme.colorScheme.primary
+
+                AnimatedVisibility(
+                    visible = true,
+                    enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
+                    exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(150))
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            color = accent.copy(alpha = if (isDark) 0.16f else 0.11f),
+                            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                            border = BorderStroke(0.75.dp, accent.copy(alpha = if (isDark) 0.30f else 0.24f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .testTag("debt_calculator_target_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Calculate,
+                                        contentDescription = targetLabel,
+                                        tint = accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isBn) "সম্পাদনা: $targetLabel" else "Editing: $targetLabel",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = bilingualFontFamily(targetLabel, OutfitFontFamily),
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = accent
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isPayable && target == ActiveDebtCalcField.FEE) {
+                                    val netTxt = CurrencyFormatter.format(netDisbursedAmount, currencySymbol, language = language)
+                                    val netBadge = if (isBn) "প্রাপ্ত: $netTxt" else "Net: $netTxt"
+                                    Text(
+                                        text = netBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(netBadge, OutfitFontFamily),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.5.sp,
+                                            color = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
+                                            fontFeatureSettings = "tnum"
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        CalculatorKeypad(
+                            expression = activeExpr,
+                            onExpressionChange = { nextExpr ->
+                                if (target == ActiveDebtCalcField.AMOUNT) {
+                                    amountExpression = nextExpr
+                                    if (amountError != null && evalNonNegative(nextExpr) > 0.0) {
+                                        amountError = null
+                                    }
+                                } else {
+                                    feeExpression = nextExpr
+                                    if (feeError != null) feeError = null
+                                }
+                            },
+                            onDone = { evaluated ->
+                                finalizeCalculatorField(target, evaluated)
+                            },
+                            onDismiss = {
+                                activeCalcField = null
+                            },
+                            language = language,
+                            currencySymbol = activeUnit,
+                            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                            compactMode = true,
+                            applyNavigationBarsPadding = true
+                        )
+                    }
+                }
             } else {
-                if (isBn) "ঋণ সংরক্ষণ করুন" else "Save Debt"
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
+                val primaryColor = MaterialTheme.colorScheme.primary
+                val primaryDeep = lerp(primaryColor, Color(0xFF0F172A), 0.24f)
+                val ctaGradient = Brush.horizontalGradient(colors = listOf(primaryColor, primaryDeep))
+                val saveLabel = if (debtToEdit != null) {
+                    if (isBn) "ঋণ আপডেট করুন" else "Update Debt"
+                } else {
+                    if (isBn) "ঋণ সংরক্ষণ করুন" else "Save Debt"
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
-                        .shadow(
-                            elevation = 6.dp,
-                            shape = CircleShape,
-                            ambientColor = primaryColor.copy(alpha = 0.28f),
-                            spotColor = primaryColor.copy(alpha = 0.36f)
-                        )
-                        .clip(CircleShape)
-                        .background(ctaGradient, CircleShape)
-                        .clickable(onClick = submitDebt)
-                        .testTag("save_debt_button"),
-                    contentAlignment = Alignment.Center
+                        .navigationBarsPadding()
+                        .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp)
                 ) {
-                    Text(
-                        text = saveLabel,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = bilingualFontFamily(saveLabel, OutfitFontFamily),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = Color.White
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .shadow(
+                                elevation = 6.dp,
+                                shape = CircleShape,
+                                ambientColor = primaryColor.copy(alpha = 0.28f),
+                                spotColor = primaryColor.copy(alpha = 0.36f)
+                            )
+                            .clip(CircleShape)
+                            .background(ctaGradient, CircleShape)
+                            .clickable(onClick = submitDebt)
+                            .testTag("save_debt_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = saveLabel,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = bilingualFontFamily(saveLabel, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.5.sp,
+                                color = Color.White
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
     ) { contentPadding ->
-        LazyColumn(
-            state = listState,
+        val scrollState = rememberScrollState()
+        LaunchedEffect(activeCalcField) {
+            if (activeCalcField != null) {
+                scrollState.animateScrollTo(0)
+            }
+        }
+        val isCalcOpen = activeCalcField != null
+        val badgeSize = 34.dp
+        val iconSize = 17.dp
+        val layoutAnimSpec = tween<Dp>(durationMillis = 200, easing = FastOutSlowInEasing)
+
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
-                .testTag("add_debt_lazy_column"),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .consumeWindowInsets(contentPadding)
+                .imePadding()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    if (activeCalcField == null) {
+                        runCatching { focusManager.clearFocus() }
+                        keyboardController?.hide()
+                    }
+                }
         ) {
-            // 1. Sleek Liquid Glass Sliding Segmented Switch: Borrowed vs Lent
-            item(key = "debt_type_switcher") {
+            val numGaps = if (isPayable) 6 else 5
+            val bnBufferDp = if (isBn) 8.dp else 0.dp
+            // Comfortable non-cramped minimum total heights:
+            // Lent: outer(12) + switcher(44) + hero(58) + person(48) + reason(48) + dates(184) + walletChrome(54) + walletTile(92) + gaps(30) = 570.dp
+            // Borrowed adds Processing Fee (~54.dp) + 1 gap (6.dp) = 630.dp
+            val minTotalForViewport = (if (isPayable) 630.dp else 570.dp) + bnBufferDp
+            val maxComfortableTotal = (if (isPayable) 814.dp else 734.dp) + bnBufferDp
+            val spanDp = (maxComfortableTotal - minTotalForViewport).coerceAtLeast(1.dp)
+            val comfortFactor = if (isCalcOpen) {
+                0f
+            } else {
+                ((maxHeight - minTotalForViewport) / spanDp).coerceIn(0f, 1f)
+            }
+            val extraGapBonus = if (isCalcOpen) {
+                0.dp
+            } else {
+                ((maxHeight - maxComfortableTotal).coerceAtLeast(0.dp) / numGaps).coerceAtMost(10.dp)
+            }
+            val isTight = !isCalcOpen && maxHeight < (minTotalForViewport + 28.dp)
+
+            val outerTopPad by animateDpAsState(
+                targetValue = if (isCalcOpen) 4.dp else lerpDp(4.dp, 6.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_outer_top_pad"
+            )
+            val outerBottomPad by animateDpAsState(
+                targetValue = if (isCalcOpen) 8.dp else lerpDp(8.dp, 10.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_outer_bottom_pad"
+            )
+            val switcherHeight by animateDpAsState(
+                targetValue = if (isCalcOpen) 44.dp else lerpDp(44.dp, 48.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_switcher_height"
+            )
+            val sectionGap by animateDpAsState(
+                targetValue = if (isCalcOpen) 8.dp else (lerpDp(6.dp, 14.dp, comfortFactor) + extraGapBonus),
+                animationSpec = layoutAnimSpec,
+                label = "debt_section_gap"
+            )
+            val heroMinHeight by animateDpAsState(
+                targetValue = if (isCalcOpen) 56.dp else lerpDp(58.dp, 74.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_hero_min_height"
+            )
+            val heroVertPad by animateDpAsState(
+                targetValue = if (isCalcOpen) 8.dp else lerpDp(8.dp, 11.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_hero_vert_pad"
+            )
+            val fieldMinHeight by animateDpAsState(
+                targetValue = if (isCalcOpen) 48.dp else lerpDp(48.dp, 60.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_field_min_height"
+            )
+            val fieldVertPad by animateDpAsState(
+                targetValue = if (isCalcOpen) 7.dp else lerpDp(7.dp, 10.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_field_vert_pad"
+            )
+            val cardInnerPad by animateDpAsState(
+                targetValue = if (isCalcOpen) 10.dp else lerpDp(10.dp, 13.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_card_inner_pad"
+            )
+            val datesVertGap by animateDpAsState(
+                targetValue = if (isCalcOpen) 7.dp else lerpDp(7.dp, 9.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_dates_vert_gap"
+            )
+            val walletHeaderGap by animateDpAsState(
+                targetValue = if (isCalcOpen) 6.dp else lerpDp(6.dp, 8.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_wallet_header_gap"
+            )
+            val walletTileHeight by animateDpAsState(
+                targetValue = if (isCalcOpen) 92.dp else lerpDp(92.dp, 128.dp, comfortFactor),
+                animationSpec = layoutAnimSpec,
+                label = "debt_wallet_tile_height"
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .padding(start = 16.dp, end = 16.dp, top = outerTopPad, bottom = outerBottomPad)
+                    .testTag("add_debt_single_page_column"),
+                verticalArrangement = Arrangement.spacedBy(sectionGap)
+            ) {
+                // 1. Borrowed vs Lent Liquid Glass Switcher
                 DebtTypeGlassSwitcher(
                     isPayable = isPayable,
                     language = language,
                     isDark = isDark,
-                    onSelectType = { debtType = it }
+                    height = switcherHeight,
+                    onSelectType = { nextType ->
+                        debtType = nextType
+                        if (nextType == DebtType.LENT && activeCalcField == ActiveDebtCalcField.FEE) {
+                            activeCalcField = null
+                        }
+                    }
                 )
-            }
 
-            // 2. Hero Amount Bento Card
-            item(key = "debt_amount_card") {
+                // 2. Hero Amount Borrowed / Lent Bento Card (IME suppressed -> opens embedded CalculatorKeypad)
                 val amountLabel = if (isPayable) {
                     if (isBn) "ধার নেওয়ার পরিমাণ" else "Amount Borrowed"
                 } else {
                     if (isBn) "ধার দেওয়ার পরিমাণ" else "Amount Lent"
                 }
-                DebtBentoInputCard(
-                    leadingIcon = Icons.Rounded.Payments,
-                    iconTint = activeFlowAccentTint,
-                    badgeTint = activeFlowAccent,
-                    activeAccentColor = activeFlowAccent,
-                    isFocused = isAmountFocused,
-                    isError = amountError != null,
-                    iconContentDescription = AppStrings.t("amount", language),
-                    testTag = "debt_amount_card",
-                    onClick = {
-                        runCatching { amountFocusRequester.requestFocus() }
-                        keyboardController?.show()
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                val isAmountCalcActive = activeCalcField == ActiveDebtCalcField.AMOUNT
+                val amountDisplayStr = if (amountExpression.isBlank()) {
+                    if (isBn) "০.০০" else "0.00"
+                } else {
+                    formatCalculatorDisplayExpression(amountExpression, language)
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DebtBentoInputCard(
+                        leadingIcon = Icons.Rounded.Payments,
+                        iconTint = activeFlowAccentTint,
+                        badgeTint = activeFlowAccent,
+                        activeAccentColor = activeFlowAccent,
+                        isFocused = isAmountCalcActive,
+                        isError = amountError != null,
+                        minHeight = heroMinHeight,
+                        verticalPadding = heroVertPad,
+                        badgeSize = badgeSize,
+                        iconSize = iconSize,
+                        iconContentDescription = AppStrings.t("amount", language),
+                        testTag = "debt_amount_card",
+                        onClick = { openCalculator(ActiveDebtCalcField.AMOUNT) },
+                        trailingContent = {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isAmountCalcActive) {
+                                    activeFlowAccent.copy(alpha = if (isDark) 0.25f else 0.14f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.45f else 0.6f)
+                                },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Calculate,
+                                        contentDescription = if (isBn) "ক্যালকুলেটর" else "Calculator",
+                                        tint = if (isAmountCalcActive) activeFlowAccentTint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
                     ) {
                         Text(
                             text = amountLabel,
@@ -628,776 +982,938 @@ fun AddDebtScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = when {
                                     amountError != null -> ExpenseRed
-                                    isAmountFocused -> activeFlowAccentTint
+                                    isAmountCalcActive -> activeFlowAccentTint
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                                 }
-                            )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        if (parsedAmount > 0.0) {
-                            val formattedPreview = CurrencyFormatter.format(parsedAmount, currencySymbol, language = language)
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = activeFlowAccent.copy(alpha = if (isDark) 0.20f else 0.11f)
-                            ) {
-                                Text(
-                                    text = formattedPreview,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = bilingualFontFamily(formattedPreview, OutfitFontFamily),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = activeFlowAccentTint,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = currencySymbol,
+                                style = LocalTextStyle.current.copy(
+                                    fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
+                                    fontSize = if (isTight) 20.sp else 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isAmountCalcActive) activeFlowAccentTint else MaterialTheme.colorScheme.onSurface
                                 )
-                            }
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = amountDisplayStr,
+                                style = LocalTextStyle.current.copy(
+                                    fontFamily = bilingualFontFamily(amountDisplayStr, OutfitFontFamily),
+                                    fontSize = if (amountDisplayStr.length > 12) 18.sp else if (isTight) 20.sp else 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (amountExpression.isBlank()) {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("debt_amount_input")
+                            )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    if (amountError != null) {
+                        Text(
+                            text = amountError ?: "",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = bilingualFontFamily(amountError ?: "", OutfitFontFamily),
+                                color = ExpenseRed,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+                        )
+                    }
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                // 3. Compact Processing Fee / Interest Bento Card (Borrowed mode only; safely hidden in Lent mode)
+                AnimatedVisibility(
+                    visible = isPayable,
+                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                ) {
+                    val primaryAccent = MaterialTheme.colorScheme.primary
+                    val feeLabel = if (isBn) "প্রসেসিং ফি / সুদ (ঐচ্ছিক)" else "Processing Fee / Interest (Optional)"
+                    val isFeeCalcActive = activeCalcField == ActiveDebtCalcField.FEE
+                    val feeUnitSymbol = if (isFeePercentMode) "%" else currencySymbol
+                    val feeDisplayStr = if (feeExpression.isBlank()) {
+                        if (isBn) "০" else "0"
+                    } else {
+                        formatCalculatorDisplayExpression(feeExpression, language)
+                    }
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        DebtBentoInputCard(
+                            leadingIcon = if (isFeePercentMode) Icons.Rounded.Percent else Icons.Rounded.ReceiptLong,
+                            iconTint = if (isDark) lerp(primaryAccent, Color.White, 0.25f) else primaryAccent,
+                            badgeTint = primaryAccent,
+                            activeAccentColor = primaryAccent,
+                            isFocused = isFeeCalcActive,
+                            isError = feeError != null || isFeeOverLimit,
+                            minHeight = fieldMinHeight,
+                            verticalPadding = fieldVertPad,
+                            badgeSize = badgeSize,
+                            iconSize = iconSize,
+                            iconContentDescription = feeLabel,
+                            testTag = "debt_fee_card",
+                            onClick = { openCalculator(ActiveDebtCalcField.FEE) },
+                            trailingContent = {
+                                // Compact ৳ / % mode segmented toggle
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.48f else 0.65f),
+                                    border = BorderStroke(
+                                        0.75.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.30f else 0.45f)
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val flatSelected = !isFeePercentMode
+                                        val pctSelected = isFeePercentMode
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (flatSelected) primaryAccent else Color.Transparent)
+                                                .clickable {
+                                                    if (isFeePercentMode) {
+                                                        // Convert current % fee into flat currency if principal is set
+                                                        val converted = if (parsedAmount > 0.0 && rawFeeValue > 0.0) {
+                                                            parsedAmount * (rawFeeValue / 100.0)
+                                                        } else rawFeeValue
+                                                        isFeePercentMode = false
+                                                        feeExpression = formatInitialDebtAmountForInput(converted)
+                                                        feeError = null
+                                                    }
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                                .testTag("debt_fee_mode_flat"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = currencySymbol,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    color = if (flatSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (pctSelected) primaryAccent else Color.Transparent)
+                                                .clickable {
+                                                    if (!isFeePercentMode) {
+                                                        val converted = if (parsedAmount > 0.0 && rawFeeValue > 0.0) {
+                                                            ((rawFeeValue / parsedAmount) * 100.0).coerceAtMost(100.0)
+                                                        } else rawFeeValue
+                                                        isFeePercentMode = true
+                                                        feeExpression = formatInitialDebtAmountForInput(converted)
+                                                        feeError = null
+                                                    }
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                                .testTag("debt_fee_mode_percent"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "%",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = OutfitFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    color = if (pctSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = feeLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = bilingualFontFamily(feeLabel, OutfitFontFamily),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = when {
+                                        feeError != null || isFeeOverLimit -> ExpenseRed
+                                        isFeeCalcActive -> primaryAccent
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                                    }
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (!isFeePercentMode) {
+                                        Text(
+                                            text = feeUnitSymbol,
+                                            style = LocalTextStyle.current.copy(
+                                                fontFamily = bilingualFontFamily(feeUnitSymbol, OutfitFontFamily),
+                                                fontSize = 15.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (feeExpression.isBlank()) {
+                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                    }
+                                    Text(
+                                        text = feeDisplayStr,
+                                        style = LocalTextStyle.current.copy(
+                                            fontFamily = bilingualFontFamily(feeDisplayStr, OutfitFontFamily),
+                                            fontSize = 15.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (feeExpression.isBlank()) {
+                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (isFeePercentMode) {
+                                        Text(
+                                            text = "%",
+                                            style = LocalTextStyle.current.copy(
+                                                fontFamily = OutfitFontFamily,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (feeExpression.isBlank()) {
+                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                                                } else {
+                                                    primaryAccent
+                                                }
+                                            ),
+                                            modifier = Modifier.padding(start = 1.dp)
+                                        )
+                                    }
+                                }
+
+                                if (parsedAmount > 0.0 && (computedFeeAmount > 0.0 || !isCalcOpen)) {
+                                    val netFmt = CurrencyFormatter.format(netDisbursedAmount, currencySymbol, language = language)
+                                    val feeFmt = CurrencyFormatter.format(computedFeeAmount, currencySymbol, language = language)
+                                    val summaryTxt = if (computedFeeAmount > 0.0) {
+                                        if (isBn) "প্রাপ্ত $netFmt (ফি $feeFmt)" else "Net $netFmt · Fee $feeFmt"
+                                    } else {
+                                        if (isBn) "প্রাপ্ত $netFmt" else "Net $netFmt"
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = IncomeGreen.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .testTag("debt_net_summary_pill")
+                                    ) {
+                                        Text(
+                                            text = summaryTxt,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = bilingualFontFamily(summaryTxt, OutfitFontFamily),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (feeError != null || isFeeOverLimit) {
+                            val errMsg = feeError ?: if (isFeePercentMode) {
+                                if (isBn) "ফি ১০০%-এর বেশি হতে পারবে না" else "Fee cannot exceed 100%"
+                            } else {
+                                if (isBn) "ফি মূল টাকার বেশি হতে পারবে না" else "Fee cannot exceed borrowed amount"
+                            }
+                            Text(
+                                text = errMsg,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(errMsg, OutfitFontFamily),
+                                    color = ExpenseRed,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Keep lower sections cleanly mounted inside the scrollable form so switching Borrowed/Lent or opening the calculator leaves zero blank gaps.
+                run {
+                    val primaryAccent = MaterialTheme.colorScheme.primary
+                    val personLabel = if (isBn) "ব্যক্তির নাম" else "Person Name"
+                    val personPlaceholder = if (isPayable) {
+                        if (isBn) "কার কাছ থেকে ধার নিচ্ছেন?" else "Who you borrowed from"
+                    } else {
+                        if (isBn) "কাকে ধার দিচ্ছেন?" else "Who you lent to"
+                    }
+
+                    // 4. Person Name
+                    DebtBentoInputCard(
+                        leadingIcon = Icons.Rounded.Person,
+                        iconTint = if (isDark) lerp(activeColor, Color.White, 0.25f) else activeColor,
+                        badgeTint = activeColor,
+                        activeAccentColor = activeColor,
+                        isFocused = isPersonFocused,
+                        minHeight = fieldMinHeight,
+                        verticalPadding = fieldVertPad,
+                        badgeSize = badgeSize,
+                        iconSize = iconSize,
+                        iconContentDescription = personLabel,
+                        testTag = "debt_person_card",
+                        onClick = {
+                            activeCalcField = null
+                            runCatching { personFocusRequester.requestFocus() }
+                            keyboardController?.show()
+                        }
                     ) {
                         Text(
-                            text = currencySymbol,
-                            style = LocalTextStyle.current.copy(
-                                fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isAmountFocused) activeFlowAccentTint else MaterialTheme.colorScheme.onSurface
+                            text = personLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = bilingualFontFamily(personLabel, OutfitFontFamily),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isPersonFocused) activeColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                             )
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
                         BasicTextField(
-                            value = initialAmountStr,
-                            onValueChange = { raw ->
-                                initialAmountStr = sanitizeAddDebtAmountInput(raw)
-                                if (amountError != null) amountError = null
-                            },
+                            value = personName,
+                            onValueChange = { personName = it },
                             singleLine = true,
                             textStyle = LocalTextStyle.current.copy(
-                                fontFamily = bilingualFontFamily(initialAmountStr, OutfitFontFamily),
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontFeatureSettings = "tnum"
+                                fontFamily = bilingualFontFamily(personName, OutfitFontFamily),
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             ),
-                            cursorBrush = SolidColor(activeFlowAccent),
+                            cursorBrush = SolidColor(activeColor),
                             keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Decimal,
+                                capitalization = KeyboardCapitalization.Words,
                                 imeAction = ImeAction.Next
                             ),
                             keyboardActions = KeyboardActions(
-                                onNext = { runCatching { personFocusRequester.requestFocus() } }
+                                onNext = { runCatching { reasonFocusRequester.requestFocus() } }
                             ),
                             modifier = Modifier
-                                .weight(1f)
-                                .focusRequester(amountFocusRequester)
-                                .onFocusChanged { isAmountFocused = it.isFocused }
-                                .testTag("debt_amount_input"),
-                            decorationBox = { innerTextField ->
+                                .fillMaxWidth()
+                                .focusRequester(personFocusRequester)
+                                .onFocusChanged {
+                                    isPersonFocused = it.isFocused
+                                    if (it.isFocused) activeCalcField = null
+                                }
+                                .testTag("debt_person_name_input"),
+                            decorationBox = { inner ->
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 2.dp),
+                                        .padding(vertical = 1.dp),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
-                                    if (initialAmountStr.isEmpty()) {
-                                        val zeroPlaceholder = if (isBn) "০.০০" else "0.00"
+                                    if (personName.isEmpty()) {
                                         Text(
-                                            text = zeroPlaceholder,
-                                            style = LocalTextStyle.current.copy(
-                                                fontFamily = bilingualFontFamily(zeroPlaceholder, OutfitFontFamily),
-                                                fontSize = 24.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-                                                fontFeatureSettings = "tnum"
-                                            )
+                                            text = personPlaceholder,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontFamily = bilingualFontFamily(personPlaceholder, OutfitFontFamily),
+                                                fontSize = 14.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    innerTextField()
+                                    inner()
                                 }
                             }
                         )
                     }
-                }
-                if (amountError != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = amountError ?: "",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = bilingualFontFamily(amountError ?: "", OutfitFontFamily),
-                            color = ExpenseRed,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    )
-                }
-            }
 
-            // 3. Single Person Name + Reason / Purpose + Color Swatches (No duplicate person field, no Notes)
-            item(key = "debt_person_and_purpose") {
-                val primaryAccent = MaterialTheme.colorScheme.primary
-                val personLabel = if (isBn) "ব্যক্তির নাম" else "Person Name"
-                val personPlaceholder = if (isPayable) {
-                    if (isBn) "কার কাছ থেকে ধার নিচ্ছেন?" else "Who you borrowed from"
-                } else {
-                    if (isBn) "কাকে ধার দিচ্ছেন?" else "Who you lent to"
-                }
-
-                DebtBentoInputCard(
-                    leadingIcon = Icons.Rounded.Person,
-                    iconTint = if (isDark) lerp(activeColor, Color.White, 0.25f) else activeColor,
-                    badgeTint = activeColor,
-                    activeAccentColor = activeColor,
-                    isFocused = isPersonFocused,
-                    iconContentDescription = personLabel,
-                    testTag = "debt_person_card",
-                    onClick = {
-                        runCatching { personFocusRequester.requestFocus() }
-                        keyboardController?.show()
-                    }
-                ) {
-                    Text(
-                        text = personLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = bilingualFontFamily(personLabel, OutfitFontFamily),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isPersonFocused) activeColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    BasicTextField(
-                        value = personName,
-                        onValueChange = { personName = it },
-                        singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(
-                            fontFamily = bilingualFontFamily(personName, OutfitFontFamily),
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(activeColor),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Words,
-                            imeAction = ImeAction.Next
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onNext = { runCatching { reasonFocusRequester.requestFocus() } }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(personFocusRequester)
-                            .onFocusChanged { isPersonFocused = it.isFocused }
-                            .testTag("debt_person_name_input"),
-                        decorationBox = { inner ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (personName.isEmpty()) {
-                                    Text(
-                                        text = personPlaceholder,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontFamily = bilingualFontFamily(personPlaceholder, OutfitFontFamily),
-                                            fontSize = 14.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                        )
-                                    )
-                                }
-                                inner()
-                            }
+                    // 5. Reason / Purpose
+                    val reasonLabel = if (isBn) "কারণ / উদ্দেশ্য" else "Reason / Purpose"
+                    val reasonPlaceholder = if (isBn) "যেমন: লোন, কেনাকাটা, জরুরি" else "e.g. Loan, Shopping, Emergency"
+                    DebtBentoInputCard(
+                        leadingIcon = Icons.Rounded.EditNote,
+                        iconTint = if (isDark) lerp(primaryAccent, Color.White, 0.25f) else primaryAccent,
+                        badgeTint = primaryAccent,
+                        activeAccentColor = primaryAccent,
+                        isFocused = isReasonFocused,
+                        minHeight = fieldMinHeight,
+                        verticalPadding = fieldVertPad,
+                        badgeSize = badgeSize,
+                        iconSize = iconSize,
+                        iconContentDescription = reasonLabel,
+                        testTag = "debt_reason_card",
+                        onClick = {
+                            activeCalcField = null
+                            runCatching { reasonFocusRequester.requestFocus() }
+                            keyboardController?.show()
                         }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val reasonLabel = if (isBn) "কারণ / উদ্দেশ্য" else "Reason / Purpose"
-                val reasonPlaceholder = if (isBn) "যেমন: লোন, কেনাকাটা, জরুরি" else "e.g. Loan, Shopping, Emergency"
-                DebtBentoInputCard(
-                    leadingIcon = Icons.Rounded.EditNote,
-                    iconTint = if (isDark) lerp(primaryAccent, Color.White, 0.25f) else primaryAccent,
-                    badgeTint = primaryAccent,
-                    activeAccentColor = primaryAccent,
-                    isFocused = isReasonFocused,
-                    iconContentDescription = reasonLabel,
-                    testTag = "debt_reason_card",
-                    onClick = {
-                        runCatching { reasonFocusRequester.requestFocus() }
-                        keyboardController?.show()
-                    }
-                ) {
-                    Text(
-                        text = reasonLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = bilingualFontFamily(reasonLabel, OutfitFontFamily),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isReasonFocused) primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    BasicTextField(
-                        value = reason,
-                        onValueChange = { reason = it },
-                        singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(
-                            fontFamily = bilingualFontFamily(reason, OutfitFontFamily),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(primaryAccent),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                isReasonFocused = false
-                                runCatching { focusManager.clearFocus() }
-                                keyboardController?.hide()
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(reasonFocusRequester)
-                            .onFocusChanged { isReasonFocused = it.isFocused }
-                            .testTag("debt_reason_input"),
-                        decorationBox = { inner ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (reason.isEmpty()) {
-                                    Text(
-                                        text = reasonPlaceholder,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontFamily = bilingualFontFamily(reasonPlaceholder, OutfitFontFamily),
-                                            fontSize = 14.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                        )
-                                    )
-                                }
-                                inner()
-                            }
-                        }
-                    )
-                }
-            }
-
-            // 4. Dates & Duration + Color Accent Card (Clean Liquid Glass Hierarchy)
-            item(key = "debt_dates_duration_color") {
-                TranslucentCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        val startLabel = if (isBn) "শুরুর তারিখ" else "Start Date"
-                        val dueLabel = if (isBn) "নির্ধারিত তারিখ" else "Due / Target Date"
-                        val startDateFormatted = DateFormatter.localizeText(
-                            dateFormatter.format(Date(createdDateMillis)),
-                            language
+                        Text(
+                            text = reasonLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = bilingualFontFamily(reasonLabel, OutfitFontFamily),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isReasonFocused) primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                            )
                         )
-                        val dueDateFormatted = tentativeCloseMillis?.let {
-                            DateFormatter.localizeText(dateFormatter.format(Date(it)), language)
-                        } ?: (if (isBn) "তারিখ দিন" else "Set Date")
+                        BasicTextField(
+                            value = reason,
+                            onValueChange = { reason = it },
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.copy(
+                                fontFamily = bilingualFontFamily(reason, OutfitFontFamily),
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(primaryAccent),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    isReasonFocused = false
+                                    runCatching { focusManager.clearFocus() }
+                                    keyboardController?.hide()
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(reasonFocusRequester)
+                                .onFocusChanged {
+                                    isReasonFocused = it.isFocused
+                                    if (it.isFocused) activeCalcField = null
+                                }
+                                .testTag("debt_reason_input"),
+                            decorationBox = { inner ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 1.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (reason.isEmpty()) {
+                                        Text(
+                                            text = reasonPlaceholder,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontFamily = bilingualFontFamily(reasonPlaceholder, OutfitFontFamily),
+                                                fontSize = 14.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    inner()
+                                }
+                            }
+                        )
+                    }
 
-                        // Start Date & Due Date Dual Tiles
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    // 6. Dates, Duration Presets & Color Swatches Card
+                    TranslucentCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(cardInnerPad),
+                            verticalArrangement = Arrangement.spacedBy(datesVertGap)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.28f else 0.35f),
-                                border = BorderStroke(
-                                    0.75.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.35f)
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
+                            val startLabel = if (isBn) "শুরুর তারিখ" else "Start Date"
+                            val dueLabel = if (isBn) "নির্ধারিত তারিখ" else "Due Date"
+                            val startDateFormatted = DateFormatter.localizeText(
+                                dateFormatter.format(Date(createdDateMillis)),
+                                language
+                            )
+                            val dueDateFormatted = tentativeCloseMillis?.let {
+                                DateFormatter.localizeText(dateFormatter.format(Date(it)), language)
+                            } ?: (if (isBn) "তারিখ দিন" else "Set Date")
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DebtDateMiniTile(
+                                    label = startLabel,
+                                    value = startDateFormatted,
+                                    icon = Icons.Rounded.CalendarToday,
+                                    highlighted = false,
+                                    isDark = isDark,
+                                    compact = isTight,
+                                    testTag = "debt_start_date_selector",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
                                         keyboardController?.hide()
                                         showCreatedDatePicker = true
                                     }
-                                    .testTag("debt_start_date_selector")
-                            ) {
+                                )
+                                DebtDateMiniTile(
+                                    label = dueLabel,
+                                    value = dueDateFormatted,
+                                    icon = Icons.Rounded.Event,
+                                    highlighted = tentativeCloseMillis != null,
+                                    isDark = isDark,
+                                    compact = isTight,
+                                    testTag = "debt_due_date_selector",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        keyboardController?.hide()
+                                        showTentativeDatePicker = true
+                                    }
+                                )
+                            }
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                val durationLabel = if (isBn) "মেয়াদ" else "Duration"
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CalendarToday,
-                                            contentDescription = startLabel,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
+                                    Text(
+                                        text = durationLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = bilingualFontFamily(durationLabel, OutfitFontFamily),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                                         )
+                                    )
+                                    if (tentativeCloseMillis != null) {
+                                        val clearLabel = if (isBn) "মুছুন" else "Clear"
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    tentativeCloseMillis = null
+                                                    activePreset = null
+                                                }
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = clearLabel,
+                                                tint = ExpenseRed,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(2.dp))
+                                            Text(
+                                                text = clearLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = bilingualFontFamily(clearLabel, OutfitFontFamily),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ExpenseRed,
+                                                    fontSize = 11.sp
+                                                )
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(9.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = startLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = bilingualFontFamily(startLabel, OutfitFontFamily),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                                fontSize = 11.sp
+                                }
+                                Spacer(modifier = Modifier.height(if (isTight) 4.dp else 6.dp))
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    items(DebtDurationPreset.entries) { preset ->
+                                        val isSelected = activePreset == preset
+                                        val chipLabel = localizedPresetLabel(preset, isBn)
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.14f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.30f else 0.42f)
+                                            },
+                                            border = BorderStroke(
+                                                width = if (isSelected) 1.25.dp else 0.75.dp,
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                                }
                                             ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = startDateFormatted,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontFamily = bilingualFontFamily(startDateFormatted, OutfitFontFamily),
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    if (preset == DebtDurationPreset.CUSTOM) {
+                                                        showTentativeDatePicker = true
+                                                    } else {
+                                                        activePreset = preset
+                                                        tentativeCloseMillis = calculateClosing(createdDateMillis, preset)
+                                                    }
+                                                }
+                                                .testTag("duration_preset_${preset.name}")
+                                        ) {
+                                            Text(
+                                                text = chipLabel,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = bilingualFontFamily(chipLabel, OutfitFontFamily),
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                                                ),
+                                                modifier = Modifier.padding(
+                                                    horizontal = if (isTight) 9.dp else 11.dp,
+                                                    vertical = if (isTight) 5.dp else 6.dp
+                                                )
+                                            )
+                                        }
                                     }
                                 }
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (tentativeCloseMillis != null) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.08f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.28f else 0.35f)
-                                },
-                                border = BorderStroke(
-                                    0.75.dp,
-                                    if (tentativeCloseMillis != null) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.35f else 0.28f)
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.35f)
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        keyboardController?.hide()
-                                        showTentativeDatePicker = true
-                                    }
-                                    .testTag("debt_due_date_selector")
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                                thickness = 0.75.dp
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val colorLabel = if (isBn) "রঙ" else "Color"
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(end = 10.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Event,
-                                            contentDescription = dueLabel,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(9.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = dueLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = bilingualFontFamily(dueLabel, OutfitFontFamily),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                                fontSize = 11.sp
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = dueDateFormatted,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontFamily = bilingualFontFamily(dueDateFormatted, OutfitFontFamily),
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp,
-                                                color = if (tentativeCloseMillis != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Palette,
+                                        contentDescription = colorLabel,
+                                        tint = activeColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = colorLabel,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontFamily = bilingualFontFamily(colorLabel, OutfitFontFamily),
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+
+                                LazyRow(
+                                    state = colorListState,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("debt_color_picker_row"),
+                                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    contentPadding = PaddingValues(horizontal = 2.dp)
+                                ) {
+                                    itemsIndexed(colorOptions) { index, (color, hex) ->
+                                        val isSelected = selectedColorIndex == index
+                                        val swatchName = colorAccessibilityNames.getOrElse(index) { hex }
+                                        val ringColor = if (isDark) Color.White else MaterialTheme.colorScheme.onBackground
+                                        val checkTint = if (color.luminance() > 0.55f) Color(0xFF0F172A) else Color.White
+
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .clickable { selectedColorIndex = index }
+                                                .testTag("debt_color_swatch_${hex.removePrefix("#")}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .then(
+                                                        if (isSelected) {
+                                                            Modifier.border(2.dp, ringColor, CircleShape)
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(if (isSelected) 24.dp else 27.dp)
+                                                        .clip(CircleShape)
+                                                        .background(color)
+                                                        .then(
+                                                            if (!isSelected) {
+                                                                Modifier.border(
+                                                                    0.75.dp,
+                                                                    Color.White.copy(alpha = if (isDark) 0.16f else 0.35f),
+                                                                    CircleShape
+                                                                )
+                                                            } else {
+                                                                Modifier
+                                                            }
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (isSelected) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = swatchName,
+                                                            tint = checkTint,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                    } else {
+                                                        Spacer(
+                                                            modifier = Modifier.size(1.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
+                    }
 
-                        // Compact Duration Presets Row
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            val durationLabel = if (isBn) "মেয়াদ" else "Duration"
+                    // 7. Always-Visible Liquid Glass Wallet Selector
+                    val walletLabel = AppStrings.t("wallet", language)
+                    val walletFlowBadge = if (isPayable) {
+                        if (computedFeeAmount > 0.0 && parsedAmount > 0.0) {
+                            val netFmt = CurrencyFormatter.format(netDisbursedAmount, currencySymbol, language = language)
+                            if (isBn) "+ $netFmt যোগ হবে" else "+ $netFmt credited"
+                        } else {
+                            if (isBn) "+ ওয়ালেটে যোগ হবে" else "+ Credited to wallet"
+                        }
+                    } else {
+                        if (isBn) "− ওয়ালেট থেকে বিয়োগ" else "− Debited from wallet"
+                    }
+                    val badgeAccent = if (isPayable) IncomeGreen else ExpenseRed
+                    val badgeTextTint = if (isDark) {
+                        if (isPayable) Color(0xFF34D399) else Color(0xFFF87171)
+                    } else {
+                        if (isPayable) Color(0xFF059669) else Color(0xFFDC2626)
+                    }
+
+                    TranslucentCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(cardInnerPad),
+                            verticalArrangement = Arrangement.spacedBy(walletHeaderGap)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = durationLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = bilingualFontFamily(durationLabel, OutfitFontFamily),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                    text = walletLabel,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = bilingualFontFamily(walletLabel, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 )
-                                if (tentativeCloseMillis != null) {
-                                    val clearLabel = if (isBn) "মুছুন" else "Clear"
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = badgeAccent.copy(alpha = if (isDark) 0.18f else 0.11f)
+                                ) {
+                                    Text(
+                                        text = walletFlowBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(walletFlowBadge, OutfitFontFamily),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = badgeTextTint,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            if (visibleAccounts.isEmpty()) {
+                                val noWalletsMsg = if (isBn) {
+                                    "কোনো ওয়ালেট পাওয়া যায়নি। প্রথমে একটি ওয়ালেট তৈরি করুন।"
+                                } else {
+                                    "No wallets available. Please create an account in Wallets first."
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable {
-                                                tentativeCloseMillis = null
-                                                activePreset = null
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = clearLabel,
-                                            tint = ExpenseRed,
-                                            modifier = Modifier.size(13.dp)
+                                            imageVector = Icons.Default.Wallet,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = clearLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = bilingualFontFamily(clearLabel, OutfitFontFamily),
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = ExpenseRed,
-                                                fontSize = 11.5.sp
+                                            text = noWalletsMsg,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = bilingualFontFamily(noWalletsMsg, OutfitFontFamily),
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                fontSize = 12.sp
                                             )
                                         )
                                     }
                                 }
-                            }
-                            Spacer(modifier = Modifier.height(7.dp))
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                items(DebtDurationPreset.entries) { preset ->
-                                    val isSelected = activePreset == preset
-                                    val chipLabel = localizedPresetLabel(preset, isBn)
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.14f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.30f else 0.42f)
-                                        },
-                                        border = BorderStroke(
-                                            width = if (isSelected) 1.25.dp else 0.75.dp,
-                                            color = if (isSelected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                                            }
-                                        ),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                if (preset == DebtDurationPreset.CUSTOM) {
-                                                    showTentativeDatePicker = true
-                                                } else {
-                                                    activePreset = preset
-                                                    tentativeCloseMillis = calculateClosing(createdDateMillis, preset)
-                                                }
-                                            }
-                                            .testTag("duration_preset_${preset.name}")
-                                    ) {
-                                        Text(
-                                            text = chipLabel,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFamily = bilingualFontFamily(chipLabel, OutfitFontFamily),
-                                                fontSize = 12.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-                            thickness = 0.75.dp
-                        )
-
-                        // Sleek Color Swatch Picker Row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val colorLabel = if (isBn) "রঙ" else "Color"
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Palette,
-                                    contentDescription = colorLabel,
-                                    tint = activeColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = colorLabel,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = bilingualFontFamily(colorLabel, OutfitFontFamily),
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.5.sp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                                    )
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                colorOptions.forEachIndexed { index, (color, _) ->
-                                    val isSelected = selectedColorIndex == index
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(color)
-                                            .clickable { selectedColorIndex = index }
-                                            .then(
-                                                if (isSelected) {
-                                                    Modifier.border(
-                                                        2.5.dp,
-                                                        if (isDark) Color.White else MaterialTheme.colorScheme.onBackground,
-                                                        CircleShape
-                                                    )
-                                                } else Modifier
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5. Always-Visible Liquid Glass Wallet Selector (No Bind-to-Wallet Toggle)
-            item(key = "debt_wallet_selector") {
-                val walletLabel = AppStrings.t("wallet", language)
-                val walletFlowBadge = if (isPayable) {
-                    if (isBn) "+ ওয়ালেটে যোগ হবে" else "+ Credited to wallet"
-                } else {
-                    if (isBn) "− ওয়ালেট থেকে বিয়োগ" else "− Debited from wallet"
-                }
-                val badgeAccent = if (isPayable) IncomeGreen else ExpenseRed
-                val badgeTextTint = if (isDark) {
-                    if (isPayable) Color(0xFF34D399) else Color(0xFFF87171)
-                } else {
-                    if (isPayable) Color(0xFF059669) else Color(0xFFDC2626)
-                }
-
-                TranslucentCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = walletLabel,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = bilingualFontFamily(walletLabel, OutfitFontFamily),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = badgeAccent.copy(alpha = if (isDark) 0.18f else 0.11f)
-                            ) {
-                                Text(
-                                    text = walletFlowBadge,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = bilingualFontFamily(walletFlowBadge, OutfitFontFamily),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = badgeTextTint
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        if (visibleAccounts.isEmpty()) {
-                            val noWalletsMsg = if (isBn) {
-                                "কোনো ওয়ালেট পাওয়া যায়নি। প্রথমে একটি ওয়ালেট তৈরি করুন।"
                             } else {
-                                "No wallets available. Please create an account in Wallets first."
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Wallet,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = noWalletsMsg,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = bilingualFontFamily(noWalletsMsg, OutfitFontFamily),
-                                            color = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                    )
-                                }
-                            }
-                        } else {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
-                            ) {
-                                items(visibleAccounts, key = { it.id }) { acc ->
-                                    val isSelected = selectedWalletId == acc.id
-                                    val rawWalletColor = remember(acc.id, acc.colorHex, acc.type, acc.institution, acc.name) {
-                                        resolveAccountCardColor(acc)
+                                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                    val tileSpacing = 10.dp
+                                    val rowHorizontalPad = 2.dp
+                                    val innerWidth = (maxWidth - rowHorizontalPad * 2f).coerceAtLeast(160.dp)
+                                    val tileWidth = when (visibleAccounts.size) {
+                                        1 -> innerWidth
+                                        2 -> (innerWidth - tileSpacing) / 2f
+                                        else -> ((innerWidth - tileSpacing * 2f) * 0.47f).coerceIn(148.dp, 168.dp)
                                     }
-                                    val walletAccent = remember(rawWalletColor, isDark) {
-                                        if (isDark && rawWalletColor.luminance() < 0.25f) {
-                                            lerp(rawWalletColor, Color.White, 0.45f)
-                                        } else {
-                                            rawWalletColor
-                                        }
-                                    }
-                                    val tileSurface = if (isSelected) {
-                                        lerp(cardBg, walletAccent, if (isDark) 0.20f else 0.11f)
-                                    } else {
-                                        lerp(cardBg, walletAccent, if (isDark) 0.06f else 0.03f)
-                                    }
-                                    val tileBorderColor = if (isSelected) {
-                                        walletAccent
-                                    } else {
-                                        walletAccent.copy(alpha = if (isDark) 0.30f else 0.24f)
-                                    }
-                                    val tileShape = RoundedCornerShape(16.dp)
-                                    val badgeShape = RoundedCornerShape(10.dp)
-                                    val formattedBalance = CurrencyFormatter.format(acc.balance, currencySymbol, language = language)
-
-                                    Surface(
-                                        shape = tileShape,
-                                        color = tileSurface,
-                                        border = BorderStroke(
-                                            width = if (isSelected) 1.5.dp else 1.dp,
-                                            color = tileBorderColor
-                                        ),
-                                        shadowElevation = 0.dp,
-                                        modifier = Modifier
-                                            .width(184.dp)
-                                            .height(72.dp)
-                                            .clip(tileShape)
-                                            .clickable { selectedWalletId = acc.id }
-                                            .testTag("wallet_option_${acc.id}")
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(tileSpacing),
+                                        contentPadding = PaddingValues(horizontal = rowHorizontalPad, vertical = 2.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(horizontal = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            com.example.ui.screens.accounts.HishabPatiMiniAccountCard(
-                                                account = acc,
-                                                currencySymbol = currencySymbol,
-                                                width = 46.dp,
-                                                height = 31.dp,
-                                                cornerRadius = 7.dp
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = acc.name,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                                        fontFamily = bilingualFontFamily(acc.name, OutfitFontFamily),
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 13.sp,
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    ),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = formattedBalance,
-                                                    style = LocalTextStyle.current.copy(
-                                                        fontFamily = bilingualFontFamily(formattedBalance, OutfitFontFamily),
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = if (acc.balance >= 0) IncomeGreen else ExpenseRed,
-                                                        fontFeatureSettings = "tnum"
-                                                    ),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                        items(visibleAccounts, key = { it.id }) { acc ->
+                                            val isSelected = selectedWalletId == acc.id
+                                            val rawWalletColor = remember(acc.id, acc.colorHex, acc.type, acc.institution, acc.name) {
+                                                resolveAccountCardColor(acc)
                                             }
-                                            if (isSelected) {
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Box(
+                                            val walletAccent = remember(rawWalletColor, isDark) {
+                                                if (isDark && rawWalletColor.luminance() < 0.25f) {
+                                                    lerp(rawWalletColor, Color.White, 0.45f)
+                                                } else {
+                                                    rawWalletColor
+                                                }
+                                            }
+                                            val tileSurface = if (isSelected) {
+                                                lerp(cardBg, walletAccent, if (isDark) 0.20f else 0.11f)
+                                            } else {
+                                                lerp(cardBg, walletAccent, if (isDark) 0.06f else 0.03f)
+                                            }
+                                            val tileBorderColor = if (isSelected) {
+                                                walletAccent
+                                            } else {
+                                                walletAccent.copy(alpha = if (isDark) 0.30f else 0.24f)
+                                            }
+                                            val tileShape = RoundedCornerShape(18.dp)
+                                            val formattedBalance = CurrencyFormatter.format(acc.balance, currencySymbol, language = language)
+
+                                            Surface(
+                                                shape = tileShape,
+                                                color = tileSurface,
+                                                border = BorderStroke(
+                                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                                    color = tileBorderColor
+                                                ),
+                                                shadowElevation = 0.dp,
+                                                modifier = Modifier
+                                                    .width(tileWidth)
+                                                    .height(walletTileHeight)
+                                                    .clip(tileShape)
+                                                    .clickable { selectedWalletId = acc.id }
+                                                    .testTag("wallet_option_${acc.id}")
+                                            ) {
+                                                Column(
                                                     modifier = Modifier
-                                                        .size(18.dp)
-                                                        .clip(CircleShape)
-                                                        .background(walletAccent),
-                                                    contentAlignment = Alignment.Center
+                                                        .fillMaxSize()
+                                                        .padding(horizontal = 13.dp, vertical = 11.dp),
+                                                    verticalArrangement = Arrangement.SpaceBetween
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(11.dp)
-                                                    )
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        com.example.ui.screens.accounts.HishabPatiMiniAccountCard(
+                                                            account = acc,
+                                                            currencySymbol = currencySymbol,
+                                                            width = 50.dp,
+                                                            height = 33.dp,
+                                                            cornerRadius = 7.dp
+                                                        )
+                                                        if (isSelected) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(22.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(walletAccent),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Check,
+                                                                    contentDescription = null,
+                                                                    tint = Color.White,
+                                                                    modifier = Modifier.size(13.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Column(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = acc.name,
+                                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                                fontFamily = bilingualFontFamily(acc.name, OutfitFontFamily),
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 14.sp,
+                                                                color = MaterialTheme.colorScheme.onSurface
+                                                            ),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = formattedBalance,
+                                                            style = LocalTextStyle.current.copy(
+                                                                fontFamily = bilingualFontFamily(formattedBalance, OutfitFontFamily),
+                                                                fontSize = 13.5.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = if (acc.balance >= 0) IncomeGreen else ExpenseRed,
+                                                                fontFeatureSettings = "tnum"
+                                                            ),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1408,9 +1924,86 @@ fun AddDebtScreen(
                     }
                 }
             }
+        }
+    }
+}
 
-            item(key = "bottom_spacer") {
-                Spacer(modifier = Modifier.height(16.dp))
+@Composable
+private fun DebtDateMiniTile(
+    label: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    highlighted: Boolean,
+    isDark: Boolean,
+    compact: Boolean,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.08f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.28f else 0.35f)
+        },
+        border = BorderStroke(
+            0.75.dp,
+            if (highlighted) {
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.35f else 0.28f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.35f)
+            }
+        ),
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = if (compact) 8.dp else 10.dp,
+                vertical = if (compact) 7.dp else 8.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 26.dp else 30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(if (compact) 14.dp else 15.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(7.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        fontSize = 10.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = bilingualFontFamily(value, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (compact) 12.sp else 12.5.sp,
+                        color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -1421,6 +2014,7 @@ private fun DebtTypeGlassSwitcher(
     isPayable: Boolean,
     language: AppLanguage,
     isDark: Boolean,
+    height: Dp = 46.dp,
     onSelectType: (DebtType) -> Unit
 ) {
     val selectedIndex = if (isPayable) 0 else 1
@@ -1436,16 +2030,8 @@ private fun DebtTypeGlassSwitcher(
         animationSpec = tween(durationMillis = 220),
         label = "debtTypeActivePillColor"
     )
-    val trackBg = if (isDark) {
-        Color(0xFF1E293B).copy(alpha = 0.92f)
-    } else {
-        Color(0xFFE6ECF4)
-    }
-    val trackBorder = if (isDark) {
-        Color.White.copy(alpha = 0.12f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    }
+    val trackBg = segmentedTrackBackground(isDark)
+    val trackBorder = segmentedTrackBorder(isDark)
 
     val borrowedContentColor by animateColorAsState(
         targetValue = if (isPayable) Color.White else unselectedContent,
@@ -1461,11 +2047,10 @@ private fun DebtTypeGlassSwitcher(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(CircleShape)
+            .height(height)
             .background(trackBg, CircleShape)
             .border(width = 1.dp, color = trackBorder, shape = CircleShape)
-            .padding(4.dp)
+            .padding(3.dp)
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val tabWidth = maxWidth / 2
@@ -1483,14 +2068,11 @@ private fun DebtTypeGlassSwitcher(
                     .offset(x = indicatorOffset)
                     .width(tabWidth)
                     .fillMaxHeight()
-                    .shadow(
-                        elevation = if (isDark) 2.dp else 3.dp,
-                        shape = CircleShape,
-                        ambientColor = activePillColor.copy(alpha = 0.24f),
-                        spotColor = activePillColor.copy(alpha = 0.34f)
+                    .pill3DActive(
+                        baseColor = activePillColor,
+                        cornerRadius = 999.dp,
+                        isDark = isDark
                     )
-                    .clip(CircleShape)
-                    .background(activePillColor, CircleShape)
             )
 
             Row(
@@ -1502,7 +2084,11 @@ private fun DebtTypeGlassSwitcher(
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .clickable { onSelectType(DebtType.BORROWED) },
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelectType(DebtType.BORROWED) }
+                        ),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1510,15 +2096,15 @@ private fun DebtTypeGlassSwitcher(
                         imageVector = Icons.Default.ArrowDownward,
                         contentDescription = borrowedLabel,
                         tint = borrowedContentColor,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = borrowedLabel,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontFamily = bilingualFontFamily(borrowedLabel, OutfitFontFamily),
                             fontWeight = if (isPayable) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             color = borrowedContentColor
                         )
                     )
@@ -1529,7 +2115,11 @@ private fun DebtTypeGlassSwitcher(
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .clickable { onSelectType(DebtType.LENT) },
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelectType(DebtType.LENT) }
+                        ),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1537,15 +2127,15 @@ private fun DebtTypeGlassSwitcher(
                         imageVector = Icons.Default.ArrowUpward,
                         contentDescription = lentLabel,
                         tint = lentContentColor,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = lentLabel,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontFamily = bilingualFontFamily(lentLabel, OutfitFontFamily),
                             fontWeight = if (!isPayable) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             color = lentContentColor
                         )
                     )

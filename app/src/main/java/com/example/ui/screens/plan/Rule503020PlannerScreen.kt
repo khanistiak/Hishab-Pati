@@ -217,6 +217,8 @@ private fun buildRuleMonthSnapshot(
     year: Int,
     monthZeroBased: Int,
     billingCycleStartDay: Int,
+    billingCycleDurationDays: Int = 0,
+    billingCycleEndDay: Int = 0,
     overrides: Map<String, RuleBucket>,
     isBn: Boolean
 ): RuleMonthSnapshot {
@@ -227,7 +229,9 @@ private fun buildRuleMonthSnapshot(
                 timestamp = tx.timestamp,
                 anchorYear = year,
                 anchorMonthZeroBased = monthZeroBased,
-                billingCycleStartDay = billingCycleStartDay
+                billingCycleStartDay = billingCycleStartDay,
+                cycleDurationDays = billingCycleDurationDays,
+                cycleEndDay = billingCycleEndDay
             )
     }
 
@@ -373,6 +377,8 @@ fun Rule503020PlannerScreen(
     val isBn = language == AppLanguage.BANGLA
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay
+    val billingCycleDurationDays = extendedSettings.effectiveBillingCycleDurationDays
+    val billingCycleEndDay = extendedSettings.effectiveBillingCycleEndDay
 
     val needsColor = MaterialTheme.colorScheme.primary
     val wantsColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
@@ -399,11 +405,19 @@ fun Rule503020PlannerScreen(
         cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
     }
 
-    val selectedCyclePeriod = remember(selectedYear, selectedMonth, billingCycleStartDay) {
+    val selectedCyclePeriod = remember(
+        selectedYear,
+        selectedMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay
+    ) {
         FinancialIntegrityValidator.getBillingCyclePeriod(
             anchorYear = selectedYear,
             anchorMonthZeroBased = selectedMonth,
-            billingCycleStartDay = billingCycleStartDay
+            billingCycleStartDay = billingCycleStartDay,
+            cycleDurationDays = billingCycleDurationDays,
+            cycleEndDay = billingCycleEndDay
         )
     }
 
@@ -461,13 +475,25 @@ fun Rule503020PlannerScreen(
     }
 
     // Real-time snapshot for selected billing cycle
-    val monthSnapshot = remember(transactions, accounts, selectedYear, selectedMonth, billingCycleStartDay, bucketOverrides, isBn) {
+    val monthSnapshot = remember(
+        transactions,
+        accounts,
+        selectedYear,
+        selectedMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay,
+        bucketOverrides,
+        isBn
+    ) {
         buildRuleMonthSnapshot(
             transactions = transactions,
             accounts = accounts,
             year = selectedYear,
             monthZeroBased = selectedMonth,
             billingCycleStartDay = billingCycleStartDay,
+            billingCycleDurationDays = billingCycleDurationDays,
+            billingCycleEndDay = billingCycleEndDay,
             overrides = bucketOverrides,
             isBn = isBn
         )

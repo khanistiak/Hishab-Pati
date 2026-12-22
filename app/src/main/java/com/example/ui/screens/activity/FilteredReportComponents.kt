@@ -1,7 +1,12 @@
 package com.example.ui.screens.activity
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -13,6 +18,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -102,6 +109,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
@@ -113,10 +121,17 @@ import com.example.data.model.TransactionType
 import com.example.ui.ActivityFilterType
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.pill3DActive
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticExpenseButtonColor
 import com.example.ui.theme.semanticExpenseButtonGradient
 import com.example.ui.theme.semanticExpenseColor
+import com.example.ui.theme.semanticIncomeButtonColor
 import com.example.ui.theme.semanticIncomeButtonGradient
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.theme.semanticTransferColor
@@ -1157,129 +1172,110 @@ fun ApplyFiltersBottomSheet(
                 }
             }
 
-            // 1. Transaction Type Selector (Expense, Income, Transfer)
+            // 1. Transaction Type Selector (Expense, Income, Transfer) — 3D sliding pill
             val isDarkFilter = MaterialTheme.colorScheme.background.luminance() < 0.5f
-            val expSemantic = semanticExpenseColor(isDarkFilter)
-            val incSemantic = semanticIncomeColor(isDarkFilter)
-            val trfSemantic = semanticTransferColor(isDarkFilter)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            val expBtnColor = semanticExpenseButtonColor(isDarkFilter)
+            val incBtnColor = semanticIncomeButtonColor(isDarkFilter)
+            val trfBtnColor = MaterialTheme.colorScheme.primary
+            val activeIndex = when (tempType) {
+                ActivityFilterType.EXPENSES -> 0
+                ActivityFilterType.INCOME -> 1
+                ActivityFilterType.TRANSFERS -> 2
+                else -> -1
+            }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .background(segmentedTrackBackground(isDarkFilter), RoundedCornerShape(16.dp))
+                    .border(1.dp, segmentedTrackBorder(isDarkFilter), RoundedCornerShape(16.dp))
+                    .padding(4.dp)
             ) {
-                // Expense
-                val isExp = tempType == ActivityFilterType.EXPENSES
-                Surface(
-                    onClick = {
-                        tempType = ActivityFilterType.EXPENSES
-                        tempCategory = null
+                val tabWidth = maxWidth / 3f
+                val targetIdx = activeIndex.coerceAtLeast(0)
+                val indicatorOffsetX by animateDpAsState(
+                    targetValue = tabWidth * targetIdx.toFloat(),
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "filter_type_pill_offset"
+                )
+                val activePillColor by animateColorAsState(
+                    targetValue = when (activeIndex) {
+                        0 -> expBtnColor
+                        1 -> incBtnColor
+                        2 -> trfBtnColor
+                        else -> Color.Transparent
                     },
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isExp) expSemantic.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    border = if (isExp) BorderStroke(1.5.dp, expSemantic) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .testTag("filter_type_expense_tab")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDownward,
-                            contentDescription = null,
-                            tint = if (isExp) expSemantic else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isBn) "খরচ" else "Expense",
-                            fontWeight = if (isExp) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isExp) expSemantic else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 13.sp
-                        )
-                    }
+                    animationSpec = tween(durationMillis = 220),
+                    label = "filter_type_pill_color"
+                )
+
+                if (activeIndex >= 0) {
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                            .width(tabWidth)
+                            .fillMaxHeight()
+                            .pill3DActive(
+                                baseColor = activePillColor,
+                                cornerRadius = 12.dp,
+                                isDark = isDarkFilter
+                            )
+                    )
                 }
 
-                // Income
-                val isInc = tempType == ActivityFilterType.INCOME
-                Surface(
-                    onClick = {
-                        tempType = ActivityFilterType.INCOME
-                        tempCategory = null
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isInc) incSemantic.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    border = if (isInc) BorderStroke(1.5.dp, incSemantic) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .testTag("filter_type_income_tab")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowUpward,
-                            contentDescription = null,
-                            tint = if (isInc) incSemantic else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                Row(modifier = Modifier.fillMaxSize()) {
+                    val tabs = listOf(
+                        Triple(ActivityFilterType.EXPENSES, if (isBn) "খরচ" else "Expense", Icons.Default.ArrowDownward to "filter_type_expense_tab"),
+                        Triple(ActivityFilterType.INCOME, if (isBn) "আয়" else "Income", Icons.Default.ArrowUpward to "filter_type_income_tab"),
+                        Triple(ActivityFilterType.TRANSFERS, if (isBn) "ট্রান্সফার" else "Transfer", Icons.Default.SwapHoriz to "filter_type_transfer_tab")
+                    )
+                    tabs.forEach { (type, label, iconAndTag) ->
+                        val isSelected = tempType == type
+                        val selectedContentColor = if (type == ActivityFilterType.TRANSFERS) MaterialTheme.colorScheme.onPrimary else Color.White
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) selectedContentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                            animationSpec = tween(durationMillis = 200),
+                            label = "filter_tab_content_${type.name}"
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isBn) "আয়" else "Income",
-                            fontWeight = if (isInc) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isInc) incSemantic else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-
-                // Transfer
-                val isTrf = tempType == ActivityFilterType.TRANSFERS
-                Surface(
-                    onClick = {
-                        tempType = ActivityFilterType.TRANSFERS
-                        tempCategory = null
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isTrf) trfSemantic.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    border = if (isTrf) BorderStroke(1.5.dp, trfSemantic) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .testTag("filter_type_transfer_tab")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SwapHoriz,
-                            contentDescription = null,
-                            tint = if (isTrf) trfSemantic else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isBn) "ট্রান্সফার" else "Transfer",
-                            fontWeight = if (isTrf) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isTrf) trfSemantic else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 13.sp
-                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    tempType = type
+                                    tempCategory = null
+                                }
+                                .testTag(iconAndTag.second),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = iconAndTag.first,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = contentColor,
+                                    fontSize = 13.sp
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

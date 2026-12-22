@@ -2,6 +2,11 @@ package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,13 +15,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,9 +44,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +75,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.BudgetEntity
@@ -73,8 +87,14 @@ import com.example.ui.components.CalculatorKeypad
 import com.example.ui.components.HishabPatiDatePickerDialog
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.getIconForName
+import com.example.ui.components.pill3DActive
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
+import com.example.data.backup.FinancialIntegrityValidator
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -82,6 +102,27 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
+
+private enum class BudgetDurationPreset {
+    DAYS_30,
+    DAYS_7,
+    DAYS_14,
+    END_OF_MONTH,
+    CUSTOM
+}
+
+private fun detectBudgetDurationPreset(startMillis: Long, endMillis: Long?): BudgetDurationPreset {
+    if (endMillis == null || endMillis <= 0L) return BudgetDurationPreset.DAYS_30
+    val s = FinancialIntegrityValidator.normalizeDayStartMillis(startMillis)
+    val e = FinancialIntegrityValidator.normalizeDayStartMillis(endMillis)
+    return when (e) {
+        FinancialIntegrityValidator.addDaysStartMillis(s, 6) -> BudgetDurationPreset.DAYS_7
+        FinancialIntegrityValidator.addDaysStartMillis(s, 13) -> BudgetDurationPreset.DAYS_14
+        FinancialIntegrityValidator.endOfMonthDayStartMillis(s) -> BudgetDurationPreset.END_OF_MONTH
+        else -> BudgetDurationPreset.CUSTOM
+    }
+}
 
 private fun defaultStartMillisForMonthKey(monthKey: String?): Long {
     val cal = Calendar.getInstance()
@@ -173,7 +214,19 @@ fun AddEditBudgetScreen(
             if (saved > 0L) saved else defaultStartMillisForMonthKey(initialBudget?.monthYear ?: defaultMonthKey)
         )
     }
+    var endDateMillis by remember(initialBudget) {
+        mutableStateOf(initialBudget?.endDateMillis?.takeIf { it > 0L })
+    }
+    var selectedDurationPreset by remember(initialBudget) {
+        mutableStateOf(
+            detectBudgetDurationPreset(
+                startMillis = startDateMillis,
+                endMillis = initialBudget?.endDateMillis?.takeIf { it > 0L }
+            )
+        )
+    }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
 
     var isManualMode by remember(initialBudget, isOverallMode) {
         mutableStateOf(!isOverallMode && (initialBudget?.isManual == true))
@@ -262,6 +315,23 @@ fun AddEditBudgetScreen(
         val raw = SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(startDateMillis))
         DateFormatter.localizeText(raw, language)
     }
+    val effectivePreviewEndMillis = remember(startDateMillis, endDateMillis) {
+        endDateMillis ?: FinancialIntegrityValidator.addDaysStartMillis(startDateMillis, 29)
+    }
+    val formattedEndDate = remember(effectivePreviewEndMillis, language) {
+        val raw = SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(effectivePreviewEndMillis))
+        DateFormatter.localizeText(raw, language)
+    }
+    val isDateRangeValid = remember(startDateMillis, endDateMillis) {
+        FinancialIntegrityValidator.isValidBudgetDateRange(startDateMillis, endDateMillis)
+    }
+    val activeDurationDays = remember(startDateMillis, effectivePreviewEndMillis, isDateRangeValid) {
+        if (isDateRangeValid) {
+            FinancialIntegrityValidator.daysBetweenInclusive(startDateMillis, effectivePreviewEndMillis)
+        } else {
+            0
+        }
+    }
 
     val isRoyalIndigoTheme = com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.ROYAL_INDIGO ||
         com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.INDIGO_NIGHT
@@ -306,6 +376,10 @@ fun AddEditBudgetScreen(
         if (resolvedLimit.isNaN() || resolvedLimit.isInfinite() || resolvedLimit <= 0.0) {
             validationError = AppStrings.t("invalid_amount_error", language)
             showCalculator = true
+            return
+        }
+        if (!FinancialIntegrityValidator.isValidBudgetDateRange(startDateMillis, endDateMillis)) {
+            validationError = AppStrings.t("end_date_before_start_error", language)
             return
         }
         if (!isOverallMode && !isManualMode && selectedCategoryNames.isEmpty()) {
@@ -369,6 +443,7 @@ fun AddEditBudgetScreen(
             isManual = !isOverallMode && isManualMode,
             recurrence = "MONTHLY",
             startDateMillis = startDateMillis,
+            endDateMillis = endDateMillis?.let { FinancialIntegrityValidator.normalizeDayStartMillis(it) },
             description = "",
             selectedCategories = serializedCategories,
             selectedSubcategories = serializedSubcategories
@@ -703,17 +778,19 @@ fun AddEditBudgetScreen(
                     }
                 }
 
-                // 3. Monthly Schedule Bento Card (Starting Date only; budgets are always monthly)
+                // 3. Schedule Bento Card (Starting Date + End Date + Quick Duration Chips)
                 item {
+                    val isBn = language == AppLanguage.BANGLA
                     Surface(
                         shape = cardShape,
                         color = cardBg,
                         border = BorderStroke(1.dp, borderCol)
                     ) {
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             // Starting Date Pill
                             Row(
@@ -750,14 +827,19 @@ fun AddEditBudgetScreen(
                                         )
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        val startLabel = AppStrings.t("starting_date_label", language)
                                         Text(
-                                            text = AppStrings.t("starting_date_label", language),
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = startLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = bilingualFontFamily(startLabel, OutfitFontFamily)
+                                            ),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
                                             text = formattedStartDate,
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontFamily = bilingualFontFamily(formattedStartDate, OutfitFontFamily)
+                                            ),
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -767,14 +849,279 @@ fun AddEditBudgetScreen(
                                     shape = RoundedCornerShape(999.dp),
                                     color = activeBrandPrimary.copy(alpha = if (isDark) 0.22f else 0.10f)
                                 ) {
+                                    val changeLabel = AppStrings.t("change", language)
                                     Text(
-                                        text = AppStrings.t("change", language),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = changeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(changeLabel, OutfitFontFamily)
+                                        ),
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isDark) activeBrandDarkText else activeBrandPrimary,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                     )
                                 }
+                            }
+
+                            // End Date Pill
+                            val endBorderColor = if (!isDateRangeValid) CoralRoseBrand else borderCol
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (!isDateRangeValid) {
+                                            CoralRoseBrand.copy(alpha = if (isDark) 0.12f else 0.06f)
+                                        } else {
+                                            subtleBg
+                                        }
+                                    )
+                                    .border(if (!isDateRangeValid) 1.25.dp else 1.dp, endBorderColor, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        showCalculator = false
+                                        showEndDatePicker = true
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                                    .testTag("budget_end_date_pill"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (!isDateRangeValid) {
+                                                    CoralRoseBrand.copy(alpha = if (isDark) 0.24f else 0.14f)
+                                                } else {
+                                                    activeBrandSecondary.copy(alpha = if (isDark) 0.22f else 0.12f)
+                                                }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (!isDateRangeValid) Icons.Default.ErrorOutline else Icons.Default.Event,
+                                            contentDescription = null,
+                                            tint = if (!isDateRangeValid) {
+                                                CoralRoseBrand
+                                            } else if (isDark) {
+                                                activeBrandDarkText
+                                            } else {
+                                                activeBrandSecondary
+                                            },
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        val endLabel = AppStrings.t("end_date_label", language)
+                                        Text(
+                                            text = endLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = bilingualFontFamily(endLabel, OutfitFontFamily)
+                                            ),
+                                            color = if (!isDateRangeValid) CoralRoseBrand else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = formattedEndDate,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontFamily = bilingualFontFamily(formattedEndDate, OutfitFontFamily)
+                                                ),
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (!isDateRangeValid) CoralRoseBrand else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (endDateMillis == null) {
+                                                val hint = AppStrings.t("budget_default_30_days_hint", language)
+                                                Text(
+                                                    text = "($hint)",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = bilingualFontFamily(hint, OutfitFontFamily),
+                                                        fontSize = 10.5.sp
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (!isDateRangeValid) {
+                                        CoralRoseBrand.copy(alpha = 0.14f)
+                                    } else {
+                                        activeBrandPrimary.copy(alpha = if (isDark) 0.22f else 0.10f)
+                                    }
+                                ) {
+                                    val changeLabel = AppStrings.t("change", language)
+                                    Text(
+                                        text = changeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(changeLabel, OutfitFontFamily)
+                                        ),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (!isDateRangeValid) {
+                                            CoralRoseBrand
+                                        } else if (isDark) {
+                                            activeBrandDarkText
+                                        } else {
+                                            activeBrandPrimary
+                                        },
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            // Inline validation error when endDate < startDate
+                            AnimatedVisibility(visible = !isDateRangeValid) {
+                                val errMsg = AppStrings.t("end_date_before_start_error", language)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp)
+                                        .testTag("budget_end_date_error")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = CoralRoseBrand,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = errMsg,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(errMsg, OutfitFontFamily),
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = CoralRoseBrand
+                                    )
+                                }
+                            }
+
+                            // Quick Duration Chips: 30 days, 7 days, 14 days, End of month, Custom
+                            val durationPresets = remember {
+                                listOf(
+                                    BudgetDurationPreset.DAYS_30 to "budget_duration_30_days",
+                                    BudgetDurationPreset.DAYS_7 to "budget_duration_7_days",
+                                    BudgetDurationPreset.DAYS_14 to "budget_duration_14_days",
+                                    BudgetDurationPreset.END_OF_MONTH to "budget_duration_end_of_month",
+                                    BudgetDurationPreset.CUSTOM to "budget_duration_custom"
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                durationPresets.forEach { (preset, stringKey) ->
+                                    val isSelected = selectedDurationPreset == preset
+                                    val chipLabel = AppStrings.t(stringKey, language)
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (isSelected) {
+                                            activeBrandPrimary
+                                        } else {
+                                            subtleBg
+                                        },
+                                        border = if (isSelected) {
+                                            null
+                                        } else {
+                                            BorderStroke(1.dp, borderCol)
+                                        },
+                                        onClick = {
+                                            showCalculator = false
+                                            validationError = null
+                                            when (preset) {
+                                                BudgetDurationPreset.DAYS_30 -> {
+                                                    selectedDurationPreset = BudgetDurationPreset.DAYS_30
+                                                    endDateMillis = null
+                                                }
+                                                BudgetDurationPreset.DAYS_7 -> {
+                                                    selectedDurationPreset = BudgetDurationPreset.DAYS_7
+                                                    endDateMillis = FinancialIntegrityValidator.addDaysStartMillis(startDateMillis, 6)
+                                                }
+                                                BudgetDurationPreset.DAYS_14 -> {
+                                                    selectedDurationPreset = BudgetDurationPreset.DAYS_14
+                                                    endDateMillis = FinancialIntegrityValidator.addDaysStartMillis(startDateMillis, 13)
+                                                }
+                                                BudgetDurationPreset.END_OF_MONTH -> {
+                                                    selectedDurationPreset = BudgetDurationPreset.END_OF_MONTH
+                                                    endDateMillis = FinancialIntegrityValidator.endOfMonthDayStartMillis(startDateMillis)
+                                                }
+                                                BudgetDurationPreset.CUSTOM -> {
+                                                    showEndDatePicker = true
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("budget_duration_chip_${preset.name.lowercase(Locale.US)}")
+                                    ) {
+                                        Text(
+                                            text = chipLabel,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = bilingualFontFamily(chipLabel, OutfitFontFamily),
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = 12.sp
+                                            ),
+                                            color = if (isSelected) {
+                                                Color.White
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Active window compact summary
+                            if (isDateRangeValid && activeDurationDays > 0) {
+                                val daysNum = if (isBn) {
+                                    CurrencyFormatter.convertToBanglaDigits(activeDurationDays.toString())
+                                } else {
+                                    activeDurationDays.toString()
+                                }
+                                val dayUnit = if (activeDurationDays == 1) {
+                                    AppStrings.t("budget_single_day_unit", language)
+                                } else {
+                                    AppStrings.t("budget_day_unit", language)
+                                }
+                                val shortStart = remember(startDateMillis, isBn) {
+                                    val raw = SimpleDateFormat("MMM d", Locale.US).format(Date(startDateMillis))
+                                    DateFormatter.localizeText(raw, language)
+                                }
+                                val shortEnd = remember(effectivePreviewEndMillis, isBn) {
+                                    val raw = SimpleDateFormat("MMM d", Locale.US).format(Date(effectivePreviewEndMillis))
+                                    DateFormatter.localizeText(raw, language)
+                                }
+                                val summaryText = "$shortStart → $shortEnd  •  $daysNum $dayUnit"
+                                Text(
+                                    text = summaryText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(summaryText, OutfitFontFamily),
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 11.5.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
                             }
                         }
                     }
@@ -823,102 +1170,124 @@ fun AddEditBudgetScreen(
                                     }
                                 }
 
-                                // Segmented Bento Pill Selector
-                                Row(
+                                // Segmented 3D Bento Pill Selector
+                                BoxWithConstraints(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(subtleBg)
-                                        .border(1.dp, borderCol, RoundedCornerShape(14.dp))
-                                        .padding(4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        .height(50.dp)
+                                        .background(segmentedTrackBackground(isDark), RoundedCornerShape(15.dp))
+                                        .border(1.dp, segmentedTrackBorder(isDark), RoundedCornerShape(15.dp))
+                                        .padding(4.dp)
                                 ) {
                                     val autoSelected = !isManualMode
                                     val manualSelected = isManualMode
+                                    val tabWidth = maxWidth / 2f
+                                    val indicatorOffsetX by animateDpAsState(
+                                        targetValue = if (manualSelected) tabWidth else 0.dp,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        ),
+                                        label = "budget_tracking_mode_pill_offset"
+                                    )
+                                    val autoLabel = AppStrings.t("tracking_mode_automatic", language)
+                                    val manualLabel = AppStrings.t("tracking_mode_manual", language)
+                                    val autoTint by animateColorAsState(
+                                        targetValue = if (autoSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        animationSpec = tween(durationMillis = 200),
+                                        label = "budget_auto_tint"
+                                    )
+                                    val manualTint by animateColorAsState(
+                                        targetValue = if (manualSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        animationSpec = tween(durationMillis = 200),
+                                        label = "budget_manual_tint"
+                                    )
 
-                                    // Automatic Segment
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .height(42.dp)
-                                            .clip(RoundedCornerShape(11.dp))
-                                            .then(
-                                                if (autoSelected) {
-                                                    Modifier.background(
-                                                        Brush.horizontalGradient(
-                                                            listOf(activeBrandPrimary, activeBrandSecondary)
-                                                        )
-                                                    )
-                                                } else {
-                                                    Modifier
+                                            .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                                            .width(tabWidth)
+                                            .fillMaxHeight()
+                                            .pill3DActive(
+                                                baseColor = activeBrandPrimary,
+                                                cornerRadius = 11.dp,
+                                                isDark = isDark
+                                            )
+                                    )
+
+                                    Row(modifier = Modifier.fillMaxSize()) {
+                                        // Automatic Segment
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null
+                                                ) {
+                                                    isManualMode = false
+                                                    validationError = null
                                                 }
-                                            )
-                                            .clickable {
-                                                isManualMode = false
-                                                validationError = null
-                                            }
-                                            .testTag("tracking_mode_automatic_button"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                .testTag("tracking_mode_automatic_button"),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = if (autoSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = AppStrings.t("tracking_mode_automatic", language),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = if (autoSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (autoSelected) Color.White else MaterialTheme.colorScheme.onSurface
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = if (autoSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = autoLabel,
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontFamily = bilingualFontFamily(autoLabel, OutfitFontFamily),
+                                                        fontWeight = if (autoSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = autoTint
+                                                    )
+                                                )
+                                            }
                                         }
-                                    }
 
-                                    // Manual Segment
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(42.dp)
-                                            .clip(RoundedCornerShape(11.dp))
-                                            .then(
-                                                if (manualSelected) {
-                                                    Modifier.background(
-                                                        Brush.horizontalGradient(
-                                                            listOf(activeBrandPrimary, activeBrandSecondary)
-                                                        )
-                                                    )
-                                                } else {
-                                                    Modifier
+                                        // Manual Segment
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null
+                                                ) {
+                                                    isManualMode = true
+                                                    validationError = null
                                                 }
-                                            )
-                                            .clickable {
-                                                isManualMode = true
-                                                validationError = null
-                                            }
-                                            .testTag("tracking_mode_manual_button"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                .testTag("tracking_mode_manual_button"),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.TouchApp,
-                                                contentDescription = null,
-                                                tint = if (manualSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = AppStrings.t("tracking_mode_manual", language),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = if (manualSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (manualSelected) Color.White else MaterialTheme.colorScheme.onSurface
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.TouchApp,
+                                                    contentDescription = null,
+                                                    tint = if (manualSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = manualLabel,
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontFamily = bilingualFontFamily(manualLabel, OutfitFontFamily),
+                                                        fontWeight = if (manualSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = manualTint
+                                                    )
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1078,12 +1447,46 @@ fun AddEditBudgetScreen(
             initialSelectedDateMillis = startDateMillis,
             onDateSelected = { chosen ->
                 startDateMillis = chosen
+                when (selectedDurationPreset) {
+                    BudgetDurationPreset.DAYS_30 -> endDateMillis = null
+                    BudgetDurationPreset.DAYS_7 -> endDateMillis = FinancialIntegrityValidator.addDaysStartMillis(chosen, 6)
+                    BudgetDurationPreset.DAYS_14 -> endDateMillis = FinancialIntegrityValidator.addDaysStartMillis(chosen, 13)
+                    BudgetDurationPreset.END_OF_MONTH -> endDateMillis = FinancialIntegrityValidator.endOfMonthDayStartMillis(chosen)
+                    BudgetDurationPreset.CUSTOM -> {
+                        // Preserve chosen custom end date so validation flags if end < start
+                    }
+                }
+                validationError = if (!FinancialIntegrityValidator.isValidBudgetDateRange(chosen, endDateMillis)) {
+                    AppStrings.t("end_date_before_start_error", language)
+                } else {
+                    null
+                }
                 showDatePicker = false
             },
             onDismissRequest = { showDatePicker = false },
             language = language,
             firstDayOfWeek = extendedSettings.startOfWeek,
             titleText = AppStrings.t("starting_date_label", language)
+        )
+    }
+
+    if (showEndDatePicker) {
+        HishabPatiDatePickerDialog(
+            initialSelectedDateMillis = effectivePreviewEndMillis,
+            onDateSelected = { chosen ->
+                endDateMillis = FinancialIntegrityValidator.normalizeDayStartMillis(chosen)
+                selectedDurationPreset = detectBudgetDurationPreset(startDateMillis, endDateMillis)
+                validationError = if (!FinancialIntegrityValidator.isValidBudgetDateRange(startDateMillis, endDateMillis)) {
+                    AppStrings.t("end_date_before_start_error", language)
+                } else {
+                    null
+                }
+                showEndDatePicker = false
+            },
+            onDismissRequest = { showEndDatePicker = false },
+            language = language,
+            firstDayOfWeek = extendedSettings.startOfWeek,
+            titleText = AppStrings.t("end_date_label", language)
         )
     }
 }

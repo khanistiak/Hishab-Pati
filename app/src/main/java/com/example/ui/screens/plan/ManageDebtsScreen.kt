@@ -74,8 +74,11 @@ import com.example.ui.MainViewModel
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.pill3DActive
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import com.example.ui.navigation.rememberNavigationScopeKey
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.CardBackgroundLight
@@ -715,16 +718,8 @@ private fun DebtSegmentedTabPill(
     val isBn = language == AppLanguage.BANGLA
     val selectedIndex = if (selectedType == DebtType.BORROWED) 0 else 1
 
-    val trackColor = if (isDark) {
-        Color(0xFF1E293B).copy(alpha = 0.92f)
-    } else {
-        Color(0xFFE6ECF4)
-    }
-    val trackBorderColor = if (isDark) {
-        Color.White.copy(alpha = 0.12f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    }
+    val trackColor = segmentedTrackBackground(isDark)
+    val trackBorderColor = segmentedTrackBorder(isDark)
     val activePillColor by animateColorAsState(
         targetValue = if (selectedIndex == 0) ExpenseRed else IncomeGreen,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
@@ -735,7 +730,6 @@ private fun DebtSegmentedTabPill(
         modifier = modifier
             .fillMaxWidth()
             .height(46.dp)
-            .clip(CircleShape)
             .background(trackColor, CircleShape)
             .border(width = 1.dp, color = trackBorderColor, shape = CircleShape)
             .padding(4.dp)
@@ -750,27 +744,17 @@ private fun DebtSegmentedTabPill(
                 label = "debt_tab_pill_offset"
             )
 
-            // Single sliding active pill with rich semantic contrast and subtle accent glow
-            val pillBaseModifier = Modifier
-                .offset { IntOffset(indicatorOffsetPx.roundToInt(), 0) }
-                .width(tabWidth)
-                .fillMaxHeight()
-            val pillStyledModifier = if (!isDark) {
-                pillBaseModifier.shadow(
-                    elevation = 2.dp,
-                    shape = CircleShape,
-                    clip = false,
-                    ambientColor = activePillColor.copy(alpha = 0.20f),
-                    spotColor = activePillColor.copy(alpha = 0.30f)
-                )
-            } else {
-                pillBaseModifier
-            }
-
+            // Single sliding 3D active pill with vertical sheen & diffused hue-matched bottom glow
             Box(
-                modifier = pillStyledModifier
-                    .clip(CircleShape)
-                    .background(activePillColor, CircleShape)
+                modifier = Modifier
+                    .offset { IntOffset(indicatorOffsetPx.roundToInt(), 0) }
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .pill3DActive(
+                        baseColor = activePillColor,
+                        cornerRadius = 999.dp,
+                        isDark = isDark
+                    )
             )
 
             Row(modifier = Modifier.fillMaxSize()) {

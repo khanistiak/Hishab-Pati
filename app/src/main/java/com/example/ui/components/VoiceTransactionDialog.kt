@@ -14,11 +14,15 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,17 +32,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -102,6 +111,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -1573,34 +1583,75 @@ fun VoiceTransactionDialog(
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            // 2. Semantic Transaction Type Segmented Capsule
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = insetGlassBg,
-                                border = BorderStroke(1.dp, insetGlassBorderColor),
-                                modifier = Modifier.fillMaxWidth()
+                            // 2. Semantic Transaction Type Segmented 3D Capsule
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .background(segmentedTrackBackground(isDark), RoundedCornerShape(16.dp))
+                                    .border(1.dp, segmentedTrackBorder(isDark), RoundedCornerShape(16.dp))
+                                    .padding(4.dp)
                             ) {
-                                Row(
+                                val tabWidth = maxWidth / 3f
+                                val activeIndex = when (draftType) {
+                                    TransactionType.EXPENSE -> 0
+                                    TransactionType.INCOME -> 1
+                                    TransactionType.TRANSFER -> 2
+                                    else -> 0
+                                }
+                                val indicatorOffsetX by animateDpAsState(
+                                    targetValue = tabWidth * activeIndex.toFloat(),
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    label = "voice_review_type_pill_offset"
+                                )
+                                val activePillColor by animateColorAsState(
+                                    targetValue = when (draftType) {
+                                        TransactionType.EXPENSE -> semanticExpenseButtonColor(isDark)
+                                        TransactionType.INCOME -> semanticIncomeButtonColor(isDark)
+                                        TransactionType.TRANSFER -> MaterialTheme.colorScheme.primary
+                                        else -> semanticExpenseButtonColor(isDark)
+                                    },
+                                    animationSpec = tween(durationMillis = 220),
+                                    label = "voice_review_type_pill_color"
+                                )
+
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
+                                        .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                                        .width(tabWidth)
+                                        .fillMaxHeight()
+                                        .pill3DActive(
+                                            baseColor = activePillColor,
+                                            cornerRadius = 12.dp,
+                                            isDark = isDark
+                                        )
+                                )
+
+                                Row(modifier = Modifier.fillMaxSize()) {
                                     listOf(
-                                        Triple(TransactionType.EXPENSE, if (isBangla) "খরচ" else "Expense", expenseAccent),
-                                        Triple(TransactionType.INCOME, if (isBangla) "আয়" else "Income", incomeAccent),
-                                        Triple(TransactionType.TRANSFER, if (isBangla) "ট্রান্সফার" else "Transfer", transferAccent)
-                                    ).forEach { (typeOption, label, typeColor) ->
+                                        TransactionType.EXPENSE to (if (isBangla) "খরচ" else "Expense"),
+                                        TransactionType.INCOME to (if (isBangla) "আয়" else "Income"),
+                                        TransactionType.TRANSFER to (if (isBangla) "ট্রান্সফার" else "Transfer")
+                                    ).forEach { (typeOption, label) ->
                                         val isSelected = draftType == typeOption
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (isSelected) typeColor.copy(alpha = if (isDark) 0.24f else 0.14f) else Color.Transparent,
-                                            border = if (isSelected) BorderStroke(1.dp, typeColor.copy(alpha = 0.45f)) else null,
+                                        val activeTextColor = if (typeOption == TransactionType.TRANSFER) MaterialTheme.colorScheme.onPrimary else Color.White
+                                        val textColor by animateColorAsState(
+                                            targetValue = if (isSelected) activeTextColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            animationSpec = tween(durationMillis = 200),
+                                            label = "voice_review_tab_text_${typeOption.name}"
+                                        )
+                                        Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .heightIn(min = 42.dp)
+                                                .fillMaxHeight()
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .clickable {
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null
+                                                ) {
                                                     draftType = typeOption
                                                     expandedReviewCategoryId = null
                                                     reviewValidationError = null
@@ -1609,22 +1660,21 @@ fun VoiceTransactionDialog(
                                                     ) {
                                                         draftToAccountId = accounts.firstOrNull { it.id != draftAccountId }?.id ?: ""
                                                     }
-                                                }
+                                                },
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = label,
-                                                    style = MaterialTheme.typography.labelLarge.copy(
-                                                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                                    ),
-                                                    color = if (isSelected) typeColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                                                )
-                                            }
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                ),
+                                                color = textColor,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 6.dp)
+                                            )
                                         }
                                     }
                                 }

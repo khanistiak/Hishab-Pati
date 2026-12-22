@@ -86,6 +86,8 @@ import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -142,6 +144,8 @@ fun BudgetDetailsScreen(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay
+    val billingCycleDurationDays = extendedSettings.effectiveBillingCycleDurationDays
+    val billingCycleEndDay = extendedSettings.effectiveBillingCycleEndDay
     val (presentYear, presentMonth) = remember(currentSubScreen, billingCycleStartDay) {
         FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
     }
@@ -241,48 +245,117 @@ fun BudgetDetailsScreen(
     val budgetLimit = activeBudget?.monthlyLimit?.coerceAtLeast(0.0) ?: 0.0
     val isPinned = pinnedKeys.contains(effectivePinKey)
 
-    // Billing cycle math for the currently viewed period
-    val viewingCyclePeriod = remember(viewingYear, viewingMonth, billingCycleStartDay) {
+    // Billing cycle / per-budget custom date window math
+    val viewingCyclePeriod = remember(
+        viewingYear,
+        viewingMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay
+    ) {
         FinancialIntegrityValidator.getBillingCyclePeriod(
             anchorYear = viewingYear,
             anchorMonthZeroBased = viewingMonth,
-            billingCycleStartDay = billingCycleStartDay
+            billingCycleStartDay = billingCycleStartDay,
+            cycleDurationDays = billingCycleDurationDays,
+            cycleEndDay = billingCycleEndDay
         )
     }
-
-    val totalDaysInViewingMonth = viewingCyclePeriod.totalDays
-
-    val daysElapsed = remember(viewingCyclePeriod) {
-        FinancialIntegrityValidator.daysElapsedInBillingCycle(viewingCyclePeriod)
-            .coerceAtLeast(1)
+    val hasCustomEndBudget = activeBudget?.endDateMillis?.let { it > 0L } == true
+    val activeBudgetWindow = remember(
+        activeBudget,
+        viewingYear,
+        viewingMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay,
+        isViewingHistorical
+    ) {
+        activeBudget?.let { b ->
+            FinancialIntegrityValidator.resolveBudgetDateWindow(
+                budget = b,
+                fallbackAnchorYear = viewingYear,
+                fallbackAnchorMonthZeroBased = viewingMonth,
+                fallbackBillingCycleStartDay = billingCycleStartDay,
+                useFallbackCycleWhenNoCustomEnd = isViewingHistorical,
+                fallbackBillingCycleDurationDays = billingCycleDurationDays,
+                fallbackBillingCycleEndDay = billingCycleEndDay
+            )
+        }
     }
 
-    val daysRemaining = remember(viewingCyclePeriod) {
-        FinancialIntegrityValidator.daysRemainingInBillingCycle(viewingCyclePeriod)
+    val totalDaysInViewingMonth = activeBudgetWindow?.totalDays ?: viewingCyclePeriod.totalDays
+
+    val daysElapsed = remember(activeBudgetWindow, viewingCyclePeriod) {
+        val raw = if (activeBudgetWindow != null) {
+            FinancialIntegrityValidator.daysElapsedInBudgetWindow(activeBudgetWindow)
+        } else {
+            FinancialIntegrityValidator.daysElapsedInBillingCycle(viewingCyclePeriod)
+        }
+        raw.coerceAtLeast(1)
     }
 
-    val shortPeriodRangeLabel = remember(viewingCyclePeriod, isBn) {
-        FinancialIntegrityValidator.formatBillingCycleRange(
-            period = viewingCyclePeriod,
-            isBangla = isBn,
-            includeYear = false
-        )
+    val daysRemaining = remember(activeBudgetWindow, viewingCyclePeriod) {
+        if (activeBudgetWindow != null) {
+            FinancialIntegrityValidator.daysRemainingInBudgetWindow(activeBudgetWindow)
+        } else {
+            FinancialIntegrityValidator.daysRemainingInBillingCycle(viewingCyclePeriod)
+        }
     }
 
-    val viewingMonthName = remember(viewingYear, viewingMonth, viewingCyclePeriod, language, isBn) {
-        if (viewingCyclePeriod.isCustom) {
+    val isBudgetUpcoming = remember(activeBudgetWindow, currentSubScreen) {
+        if (activeBudgetWindow == null) false
+        else FinancialIntegrityValidator.normalizeDayStartMillis(System.currentTimeMillis()) < activeBudgetWindow.startMillis
+    }
+
+    val shortPeriodRangeLabel = remember(activeBudgetWindow, viewingCyclePeriod, isBn) {
+        if (activeBudgetWindow != null) {
+            FinancialIntegrityValidator.formatBudgetDateWindowRange(
+                window = activeBudgetWindow,
+                isBangla = isBn,
+                includeYear = activeBudgetWindow.startYear != activeBudgetWindow.endYear
+            )
+        } else {
+            FinancialIntegrityValidator.formatBillingCycleRange(
+                period = viewingCyclePeriod,
+                isBangla = isBn,
+                includeYear = false
+            )
+        }
+    }
+
+    val fullPeriodRangeLabel = remember(activeBudgetWindow, viewingCyclePeriod, isBn) {
+        if (activeBudgetWindow != null) {
+            FinancialIntegrityValidator.formatBudgetDateWindowRange(
+                window = activeBudgetWindow,
+                isBangla = isBn,
+                includeYear = true
+            )
+        } else {
             FinancialIntegrityValidator.formatBillingCycleRange(
                 period = viewingCyclePeriod,
                 isBangla = isBn,
                 includeYear = true
             )
-        } else {
-            val cal = Calendar.getInstance().apply {
-                set(Calendar.YEAR, viewingYear)
-                set(Calendar.MONTH, viewingMonth)
-                set(Calendar.DAY_OF_MONTH, 1)
+        }
+    }
+
+    val viewingMonthName = remember(viewingYear, viewingMonth, activeBudgetWindow, viewingCyclePeriod, language, isBn) {
+        when {
+            activeBudgetWindow?.hasCustomEndDate == true -> fullPeriodRangeLabel
+            viewingCyclePeriod.isCustom -> FinancialIntegrityValidator.formatBillingCycleRange(
+                period = viewingCyclePeriod,
+                isBangla = isBn,
+                includeYear = true
+            )
+            else -> {
+                val cal = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, viewingYear)
+                    set(Calendar.MONTH, viewingMonth)
+                    set(Calendar.DAY_OF_MONTH, 1)
+                }
+                DateFormatter.localizeText(SimpleDateFormat("MMMM yyyy", Locale.US).format(cal.time), language)
             }
-            DateFormatter.localizeText(SimpleDateFormat("MMMM yyyy", Locale.US).format(cal.time), language)
         }
     }
 
@@ -299,15 +372,31 @@ fun BudgetDetailsScreen(
         else -> currentArgs.subcategoryName.isNotBlank()
     }
 
-    val periodTransactions = remember(transactions, viewingYear, viewingMonth, billingCycleStartDay, currentArgs, activeBudget) {
+    val periodTransactions = remember(
+        transactions,
+        activeBudgetWindow,
+        viewingYear,
+        viewingMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay,
+        currentArgs,
+        activeBudget
+    ) {
         transactions.filter { tx ->
-            if (!FinancialIntegrityValidator.isInBillingCycle(
+            val inPeriod = if (activeBudgetWindow != null) {
+                FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, activeBudgetWindow)
+            } else {
+                FinancialIntegrityValidator.isInBillingCycle(
                     timestamp = tx.timestamp,
                     anchorYear = viewingYear,
                     anchorMonthZeroBased = viewingMonth,
-                    billingCycleStartDay = billingCycleStartDay
+                    billingCycleStartDay = billingCycleStartDay,
+                    cycleDurationDays = billingCycleDurationDays,
+                    cycleEndDay = billingCycleEndDay
                 )
-            ) return@filter false
+            }
+            if (!inPeriod) return@filter false
             if (activeBudget != null) {
                 FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, activeBudget)
             } else {
@@ -343,7 +432,17 @@ fun BudgetDetailsScreen(
     }
 
     // Past 3 billing periods relative to presentMonth (aligned to active billing cycle)
-    val pastBillingPeriods = remember(transactions, presentYear, presentMonth, billingCycleStartDay, currentArgs, activeBudget, isBn) {
+    val pastBillingPeriods = remember(
+        transactions,
+        presentYear,
+        presentMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay,
+        currentArgs,
+        activeBudget,
+        isBn
+    ) {
         (1..3).map { offset ->
             val cal = Calendar.getInstance().apply {
                 set(Calendar.YEAR, presentYear)
@@ -356,14 +455,18 @@ fun BudgetDetailsScreen(
             val pastPeriod = FinancialIntegrityValidator.getBillingCyclePeriod(
                 anchorYear = pYear,
                 anchorMonthZeroBased = pMonth,
-                billingCycleStartDay = billingCycleStartDay
+                billingCycleStartDay = billingCycleStartDay,
+                cycleDurationDays = billingCycleDurationDays,
+                cycleEndDay = billingCycleEndDay
             )
             val pSpent = transactions.filter { tx ->
                 if (!FinancialIntegrityValidator.isInBillingCycle(
                         timestamp = tx.timestamp,
                         anchorYear = pYear,
                         anchorMonthZeroBased = pMonth,
-                        billingCycleStartDay = billingCycleStartDay
+                        billingCycleStartDay = billingCycleStartDay,
+                        cycleDurationDays = billingCycleDurationDays,
+                        cycleEndDay = billingCycleEndDay
                     )
                 ) return@filter false
                 if (activeBudget != null) {
@@ -543,8 +646,8 @@ fun BudgetDetailsScreen(
             contentPadding = scrollLayout.contentPadding,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 0. Historical Data Banner (only rendered when viewing a historical period so no phantom spacing is added)
-            if (isViewingHistorical) {
+            // 0. Historical Data Banner (only rendered when viewing a historical period for non-custom-end budgets)
+            if (isViewingHistorical && !hasCustomEndBudget) {
                 item(key = "historical_banner") {
                     val isRoyalIndigoTheme = com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.ROYAL_INDIGO ||
                         com.example.ui.theme.LocalThemeColorOption.current == com.example.data.model.ThemeColorOption.INDIGO_NIGHT
@@ -713,7 +816,75 @@ fun BudgetDetailsScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        // Compact Active Date Range & Remaining Days Pill
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val remDaysLabel = when {
+                            isBudgetUpcoming -> AppStrings.t("budget_upcoming_period", language)
+                            daysRemaining <= 0 -> AppStrings.t("period_ended", language)
+                            else -> {
+                                val dStr = if (isBn) CurrencyFormatter.convertToBanglaDigits(daysRemaining.toString()) else daysRemaining.toString()
+                                "$dStr ${AppStrings.t("days_left", language)}"
+                            }
+                        }
+                        val rangeAccent = when {
+                            daysRemaining <= 0 -> DetailsCoralRose
+                            hasCustomEndBudget -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (hasCustomEndBudget || daysRemaining <= 0) {
+                                        rangeAccent.copy(alpha = if (isDark) 0.16f else 0.08f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.55f)
+                                    }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("budget_details_date_range_row"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = rangeAccent,
+                                    modifier = Modifier.size(13.5.dp)
+                                )
+                                Text(
+                                    text = fullPeriodRangeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(fullPeriodRangeLabel, OutfitFontFamily),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = remDaysLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(remDaysLabel, OutfitFontFamily),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = rangeAccent
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         // Remaining / Overspent Callout + Percentage Badge
                         Row(

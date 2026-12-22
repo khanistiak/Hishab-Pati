@@ -29,44 +29,56 @@ internal fun DrawScope.drawJamdaniHeritagePattern(
     pathA: Path,
     pathB: Path,
     isMini: Boolean,
-    useDarkAccentInk: Boolean
+    useDarkAccentInk: Boolean,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
     val scale = (h / 180.dp.toPx()).coerceIn(0.32f, 1.25f)
-    val goldBright = if (useDarkAccentInk) Color(0xFF0C2D57) else Color(0xFFF6D98B)
-    val goldMid = if (useDarkAccentInk) Color(0xFF165BA6) else Color(0xFFD9A74A)
-    val silverInk = if (useDarkAccentInk) Color(0xFF1E3A8A) else Color(0xFFE2E8F0)
-    val royalIndigoMid = Color(0xFF172554)
-    val royalIndigoDeep = Color(0xFF0B1130)
-    val boost = if (isMini) 1.22f else 1.0f
+    val baseHsl = customColor?.toHsl()
+    // Preserve signature Jamdani warm gold/amber & ivory/silver weave highlights
+    // regardless of category base tint so the motif never flattens into monochrome.
+    val goldBright = if (useDarkAccentInk) Color(0xFFB45309) else Color(0xFFFCD34D)
+    val goldMid = if (useDarkAccentInk) Color(0xFF92400E) else Color(0xFFF59E0B)
+    val silverInk = if (useDarkAccentInk) Color(0xFF475569) else Color(0xFFF1F5F9)
+    val royalIndigoMid = if (baseHsl != null) {
+        hslToColor(baseHsl.h, (baseHsl.s * 0.72f).coerceIn(0.20f, 0.76f), 0.14f)
+    } else {
+        Color(0xFF172554)
+    }
+    val royalIndigoDeep = if (baseHsl != null) {
+        hslToColor(baseHsl.h, (baseHsl.s * 0.78f).coerceIn(0.22f, 0.82f), 0.08f)
+    } else {
+        Color(0xFF0B1130)
+    }
+    val boost = if (isMini) 1.24f else 1.0f
 
     val bandLeft = w * (if (isMini) 0.56f else 0.58f)
 
-    // 1. Deep indigo/royal woven textile wash anchored on the right edge
+    // 1. Deep woven textile wash anchored on the right edge so gold & ivory pop cleanly
     drawRect(
         brush = Brush.horizontalGradient(
             colorStops = arrayOf(
                 0.00f to Color.Transparent,
-                0.44f to Color.Transparent,
-                0.59f to royalIndigoMid.copy(alpha = if (useDarkAccentInk) 0.07f else 0.24f),
-                0.80f to royalIndigoMid.copy(alpha = if (useDarkAccentInk) 0.11f else 0.36f),
-                1.00f to royalIndigoDeep.copy(alpha = if (useDarkAccentInk) 0.15f else 0.46f)
+                0.42f to Color.Transparent,
+                0.58f to royalIndigoMid.copy(alpha = if (useDarkAccentInk) 0.08f else 0.34f),
+                0.78f to royalIndigoMid.copy(alpha = if (useDarkAccentInk) 0.12f else 0.50f),
+                1.00f to royalIndigoDeep.copy(alpha = if (useDarkAccentInk) 0.18f else 0.62f)
             )
         )
     )
 
     // 2. Ornate Jamdani double paar (selvedge border) with subtle korat chevron teeth
-    val railStroke = (1.15.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.65.dp.toPx() else 0.72.dp.toPx())
-    val hairStroke = (0.72.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.45.dp.toPx() else 0.48.dp.toPx())
+    val railStroke = (1.20.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.68.dp.toPx() else 0.78.dp.toPx())
+    val hairStroke = (0.76.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.45.dp.toPx() else 0.52.dp.toPx())
     val railGap = (3.8.dp.toPx() * scale).coerceAtLeast(1.6.dp.toPx())
 
     drawLine(
         brush = Brush.verticalGradient(
             colorStops = arrayOf(
-                0.00f to goldMid.copy(alpha = 0.24f),
-                0.50f to goldBright.copy(alpha = (0.64f * boost).coerceAtMost(0.82f)),
-                1.00f to goldMid.copy(alpha = 0.24f)
+                0.00f to goldMid.copy(alpha = 0.42f),
+                0.50f to goldBright.copy(alpha = (0.86f * boost).coerceAtMost(0.95f)),
+                1.00f to goldMid.copy(alpha = 0.42f)
             )
         ),
         start = Offset(bandLeft, 0f),
@@ -74,7 +86,7 @@ internal fun DrawScope.drawJamdaniHeritagePattern(
         strokeWidth = railStroke
     )
     drawLine(
-        color = silverInk.copy(alpha = (0.34f * boost).coerceAtMost(0.50f)),
+        color = silverInk.copy(alpha = (0.48f * boost).coerceAtMost(0.68f)),
         start = Offset(bandLeft + railGap, 0f),
         end = Offset(bandLeft + railGap, h),
         strokeWidth = hairStroke
@@ -95,7 +107,7 @@ internal fun DrawScope.drawJamdaniHeritagePattern(
             pathA.close()
             drawPath(
                 path = pathA,
-                color = (if (i % 2 == 0) goldBright else silverInk).copy(alpha = 0.22f)
+                color = (if (i % 2 == 0) goldBright else silverInk).copy(alpha = 0.36f)
             )
         }
     }
@@ -107,11 +119,11 @@ internal fun DrawScope.drawJamdaniHeritagePattern(
             // Subtle woven warp & weft handloom threads inside the textile panel
             val weftCount = 18
             val weftStep = h / weftCount.toFloat()
-            val threadStroke = (0.42.dp.toPx() * scale).coerceAtLeast(0.35.dp.toPx())
+            val threadStroke = (0.44.dp.toPx() * scale).coerceAtLeast(0.36.dp.toPx())
             for (i in 1 until weftCount) {
                 val y = i * weftStep
                 drawLine(
-                    color = silverInk.copy(alpha = if (i % 2 == 0) 0.045f else 0.025f),
+                    color = silverInk.copy(alpha = if (i % 2 == 0) 0.08f else 0.045f),
                     start = Offset(motifLeft, y),
                     end = Offset(w, y),
                     strokeWidth = threadStroke
@@ -122,7 +134,7 @@ internal fun DrawScope.drawJamdaniHeritagePattern(
             for (j in 1 until warpCount) {
                 val x = motifLeft + j * warpStep
                 drawLine(
-                    color = goldBright.copy(alpha = if (j % 2 == 0) 0.04f else 0.02f),
+                    color = goldBright.copy(alpha = if (j % 2 == 0) 0.07f else 0.04f),
                     start = Offset(x, 0f),
                     end = Offset(x, h),
                     strokeWidth = threadStroke
@@ -134,7 +146,7 @@ internal fun DrawScope.drawJamdaniHeritagePattern(
         val rows = if (isMini) 2 else 3
         val cellW = (w - motifLeft) / cols.toFloat()
         val cellH = h / rows.toFloat()
-        val motifStroke = (0.95.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.56.dp.toPx() else 0.62.dp.toPx())
+        val motifStroke = (0.98.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.58.dp.toPx() else 0.66.dp.toPx())
 
         for (r in 0..rows) {
             for (c in 0..cols) {
@@ -154,11 +166,11 @@ internal fun DrawScope.drawJamdaniHeritagePattern(
                 pathA.close()
                 drawPath(
                     path = pathA,
-                    color = frameColor.copy(alpha = (if (isFloralCell) 0.085f else 0.05f) * boost)
+                    color = frameColor.copy(alpha = ((if (isFloralCell) 0.14f else 0.08f) * boost).coerceAtMost(0.22f))
                 )
                 drawPath(
                     path = pathA,
-                    color = frameColor.copy(alpha = (if (isFloralCell) 0.40f else 0.28f) * boost),
+                    color = frameColor.copy(alpha = ((if (isFloralCell) 0.60f else 0.42f) * boost).coerceAtMost(0.78f)),
                     style = Stroke(width = motifStroke, join = StrokeJoin.Miter)
                 )
 
@@ -230,12 +242,35 @@ internal fun DrawScope.drawTitaniumCarbonPattern(
     pathA: Path,
     pathB: Path,
     isMini: Boolean,
-    useDarkAccentInk: Boolean
+    useDarkAccentInk: Boolean,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
-    val metalTint = if (useDarkAccentInk) Color(0xFF0C2D57) else Color(0xFFE2E8F0)
-    val accentSilver = if (useDarkAccentInk) Color(0xFF104C8E) else Color(0xFFF8FAFC)
+    val baseHsl = customColor?.toHsl()
+    val metalTint = if (baseHsl != null) {
+        if (useDarkAccentInk) {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.55f).coerceIn(0.14f, 0.60f), 0.24f)
+        } else {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.26f).coerceIn(0.08f, 0.34f), 0.88f)
+        }
+    } else {
+        if (useDarkAccentInk) Color(0xFF0C2D57) else Color(0xFFE2E8F0)
+    }
+    val accentSilver = if (baseHsl != null) {
+        if (useDarkAccentInk) {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.60f).coerceIn(0.16f, 0.64f), 0.32f)
+        } else {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.22f).coerceIn(0.06f, 0.28f), 0.95f)
+        }
+    } else {
+        if (useDarkAccentInk) Color(0xFF104C8E) else Color(0xFFF8FAFC)
+    }
+    val panelTint = if (baseHsl != null) {
+        hslToColor(baseHsl.h, (baseHsl.s * 0.68f).coerceIn(0.18f, 0.72f), 0.09f)
+    } else {
+        if (useDarkAccentInk) Color(0xFF0C2D57) else Color.Black
+    }
     val topCutX = w * 0.62f
     val bottomCutX = w * 0.44f
 
@@ -271,11 +306,13 @@ internal fun DrawScope.drawTitaniumCarbonPattern(
 
     drawPath(
         path = pathA,
-        color = if (useDarkAccentInk) {
-            Color(0xFF0C2D57).copy(alpha = if (isMini) 0.20f else 0.16f)
-        } else {
-            Color.Black.copy(alpha = if (isMini) 0.34f else 0.30f)
-        }
+        color = panelTint.copy(
+            alpha = if (useDarkAccentInk) {
+                if (isMini) 0.20f else 0.16f
+            } else {
+                if (isMini) 0.34f else 0.30f
+            }
+        )
     )
 
     // Clipped 2x2 diagonal carbon twill weave inside the right panel
@@ -356,12 +393,44 @@ internal fun DrawScope.drawAuroraPrismPattern(
     pathA: Path,
     pathB: Path,
     isMini: Boolean,
-    useDarkAccentInk: Boolean
+    useDarkAccentInk: Boolean,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
     val boost = if (isMini) 1.24f else 1.0f
     val alphaScale = if (useDarkAccentInk) 0.72f else 1.0f
+    val baseHsl = customColor?.toHsl()
+    val prismA = if (baseHsl != null) {
+        hslToColor(baseHsl.h - 14f, (baseHsl.s * 0.80f).coerceIn(0.32f, 0.88f), 0.78f)
+    } else {
+        Color(0xFF67E8F9)
+    }
+    val prismB = if (baseHsl != null) {
+        hslToColor(baseHsl.h - 4f, (baseHsl.s * 0.72f).coerceIn(0.28f, 0.84f), 0.84f)
+    } else {
+        Color(0xFFC4B5FD)
+    }
+    val prismC = if (baseHsl != null) {
+        hslToColor(baseHsl.h + 8f, (baseHsl.s * 0.76f).coerceIn(0.30f, 0.86f), 0.80f)
+    } else {
+        Color(0xFFF9A8D4)
+    }
+    val prismD = if (baseHsl != null) {
+        hslToColor(baseHsl.h + 16f, (baseHsl.s * 0.68f).coerceIn(0.24f, 0.78f), 0.88f)
+    } else {
+        Color(0xFFFDE68A)
+    }
+    val shardTop = if (baseHsl != null) {
+        hslToColor(baseHsl.h - 10f, (baseHsl.s * 0.75f).coerceIn(0.28f, 0.82f), 0.80f)
+    } else {
+        Color(0xFF6EE7B7)
+    }
+    val shardBottom = if (baseHsl != null) {
+        hslToColor(baseHsl.h + 12f, (baseHsl.s * 0.80f).coerceIn(0.30f, 0.86f), 0.72f)
+    } else {
+        Color(0xFFA78BFA)
+    }
 
     // 1. Primary diagonal holographic refraction ribbon
     pathA.reset()
@@ -374,11 +443,11 @@ internal fun DrawScope.drawAuroraPrismPattern(
         path = pathA,
         brush = Brush.linearGradient(
             colorStops = arrayOf(
-                0.00f to Color(0xFF67E8F9).copy(alpha = 0.04f * alphaScale),
-                0.22f to Color(0xFF67E8F9).copy(alpha = (0.18f * boost * alphaScale).coerceAtMost(0.28f)),
-                0.44f to Color(0xFFC4B5FD).copy(alpha = (0.20f * boost * alphaScale).coerceAtMost(0.30f)),
-                0.66f to Color(0xFFF9A8D4).copy(alpha = (0.18f * boost * alphaScale).coerceAtMost(0.28f)),
-                0.86f to Color(0xFFFDE68A).copy(alpha = (0.16f * boost * alphaScale).coerceAtMost(0.24f)),
+                0.00f to prismA.copy(alpha = 0.04f * alphaScale),
+                0.22f to prismA.copy(alpha = (0.18f * boost * alphaScale).coerceAtMost(0.28f)),
+                0.44f to prismB.copy(alpha = (0.20f * boost * alphaScale).coerceAtMost(0.30f)),
+                0.66f to prismC.copy(alpha = (0.18f * boost * alphaScale).coerceAtMost(0.28f)),
+                0.86f to prismD.copy(alpha = (0.16f * boost * alphaScale).coerceAtMost(0.24f)),
                 1.00f to Color.Transparent
             ),
             start = Offset(w * 0.22f, 0f),
@@ -397,9 +466,9 @@ internal fun DrawScope.drawAuroraPrismPattern(
         path = pathB,
         brush = Brush.linearGradient(
             colorStops = arrayOf(
-                0.00f to Color(0xFF6EE7B7).copy(alpha = (0.15f * boost * alphaScale).coerceAtMost(0.24f)),
+                0.00f to shardTop.copy(alpha = (0.15f * boost * alphaScale).coerceAtMost(0.24f)),
                 0.52f to Color.White.copy(alpha = (0.11f * boost * alphaScale).coerceAtMost(0.18f)),
-                1.00f to Color(0xFFA78BFA).copy(alpha = (0.14f * boost * alphaScale).coerceAtMost(0.22f))
+                1.00f to shardBottom.copy(alpha = (0.14f * boost * alphaScale).coerceAtMost(0.22f))
             ),
             start = Offset(w * 0.56f, 0f),
             end = Offset(w, h * 0.78f)
@@ -413,8 +482,8 @@ internal fun DrawScope.drawAuroraPrismPattern(
         brush = Brush.linearGradient(
             colors = listOf(
                 Color.Transparent,
-                Color(0xFF67E8F9).copy(alpha = (0.42f * boost).coerceAtMost(0.58f)),
-                Color(0xFFF9A8D4).copy(alpha = (0.36f * boost).coerceAtMost(0.52f)),
+                prismA.copy(alpha = (0.42f * boost).coerceAtMost(0.58f)),
+                prismC.copy(alpha = (0.36f * boost).coerceAtMost(0.52f)),
                 Color.Transparent
             ),
             start = Offset(w * 0.84f, 0f),
@@ -430,7 +499,7 @@ internal fun DrawScope.drawAuroraPrismPattern(
             colors = listOf(
                 Color.Transparent,
                 Color.White.copy(alpha = (0.32f * boost).coerceAtMost(0.46f)),
-                Color(0xFFFDE68A).copy(alpha = (0.28f * boost).coerceAtMost(0.42f)),
+                prismD.copy(alpha = (0.28f * boost).coerceAtMost(0.42f)),
                 Color.Transparent
             ),
             start = Offset(w * 0.44f, 0f),
@@ -449,7 +518,7 @@ internal fun DrawScope.drawAuroraPrismPattern(
         brush = Brush.radialGradient(
             colors = listOf(
                 Color.White.copy(alpha = (0.34f * boost).coerceAtMost(0.48f)),
-                Color(0xFF67E8F9).copy(alpha = 0.12f),
+                prismA.copy(alpha = 0.12f),
                 Color.Transparent
             ),
             center = glint,

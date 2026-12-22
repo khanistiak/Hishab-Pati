@@ -428,7 +428,7 @@ fun GoalDetailsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(15.dp),
+                                shape = CircleShape,
                                 color = accentColor.copy(alpha = if (isDark) 0.20f else 0.14f),
                                 modifier = Modifier.size(48.dp)
                             ) {
@@ -802,7 +802,7 @@ fun GoalDetailsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = CircleShape,
                                 color = themePrimary.copy(alpha = if (isDark) 0.22f else 0.12f),
                                 modifier = Modifier.size(48.dp)
                             ) {
@@ -1008,7 +1008,7 @@ private fun GoalContributionHistoryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(13.dp),
+                shape = CircleShape,
                 color = accentColor.copy(alpha = if (isDark) 0.20f else 0.12f),
                 modifier = Modifier.size(42.dp)
             ) {
@@ -1450,7 +1450,7 @@ private fun GoalFundAdjustmentSheet(
 
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = CircleShape,
                                     color = primaryActionColor.copy(alpha = if (isDark) 0.22f else 0.12f),
                                     modifier = Modifier.size(36.dp)
                                 ) {

@@ -70,6 +70,20 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
     }
 }
 
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE budgets ADD COLUMN endDateMillis INTEGER")
+    }
+}
+
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE debts ADD COLUMN processingFee REAL NOT NULL DEFAULT 0.0")
+        db.execSQL("ALTER TABLE debts ADD COLUMN processingFeeRate REAL NOT NULL DEFAULT 0.0")
+        db.execSQL("ALTER TABLE debts ADD COLUMN isProcessingFeePercent INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
     entities = [
         AccountEntity::class,
@@ -81,7 +95,7 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         SavingsGoalEntity::class,
         AppSettingsEntity::class
     ],
-    version = 9,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -111,7 +125,9 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .fallbackToDestructiveMigration()
                     .build()

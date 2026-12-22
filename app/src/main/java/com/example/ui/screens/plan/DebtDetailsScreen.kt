@@ -828,7 +828,7 @@ fun DebtDetailsScreen(
                     verticalAlignment = Alignment.Top
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CircleShape,
                         color = accentColor.copy(alpha = if (isDark) 0.18f else 0.13f),
                         border = BorderStroke(1.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f)),
                         modifier = Modifier.size(48.dp)

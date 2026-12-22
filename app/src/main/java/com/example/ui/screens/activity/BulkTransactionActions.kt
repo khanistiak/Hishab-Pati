@@ -1,19 +1,29 @@
 package com.example.ui.screens.activity
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +61,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
@@ -60,7 +71,14 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
+import com.example.ui.components.pill3DActive
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticExpenseButtonColor
+import com.example.ui.theme.semanticIncomeButtonColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 
@@ -392,32 +410,74 @@ fun BulkCategoryPickerSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Expense / Income tab toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Expense / Income 3D sliding tab toggle
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .background(segmentedTrackBackground(isDark), RoundedCornerShape(15.dp))
+                    .border(1.dp, segmentedTrackBorder(isDark), RoundedCornerShape(15.dp))
+                    .padding(4.dp)
             ) {
-                listOf(
-                    false to AppStrings.t("expenses", language),
-                    true to AppStrings.t("income", language)
-                ).forEach { (isIncomeTab, label) ->
-                    val active = showIncomeCategories == isIncomeTab
-                    Surface(
-                        onClick = { showIncomeCategories = isIncomeTab },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.14f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = if (active) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 9.dp)) {
+                val tabWidth = maxWidth / 2f
+                val indicatorOffsetX by animateDpAsState(
+                    targetValue = if (showIncomeCategories) tabWidth else 0.dp,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "bulk_cat_type_pill_offset"
+                )
+                val activePillColor by animateColorAsState(
+                    targetValue = if (showIncomeCategories) {
+                        semanticIncomeButtonColor(isDark)
+                    } else {
+                        semanticExpenseButtonColor(isDark)
+                    },
+                    animationSpec = tween(durationMillis = 220),
+                    label = "bulk_cat_type_pill_color"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                        .width(tabWidth)
+                        .fillMaxHeight()
+                        .pill3DActive(
+                            baseColor = activePillColor,
+                            cornerRadius = 11.dp,
+                            isDark = isDark
+                        )
+                )
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    listOf(
+                        false to AppStrings.t("expenses", language),
+                        true to AppStrings.t("income", language)
+                    ).forEach { (isIncomeTab, label) ->
+                        val active = showIncomeCategories == isIncomeTab
+                        val textColor by animateColorAsState(
+                            targetValue = if (active) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                            animationSpec = tween(durationMillis = 200),
+                            label = "bulk_cat_tab_text_$isIncomeTab"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(11.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { showIncomeCategories = isIncomeTab },
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = bilingualFontFamily(label, OutfitFontFamily),
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    color = textColor
                                 )
                             )
                         }

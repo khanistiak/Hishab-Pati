@@ -486,8 +486,12 @@ fun CalculatorKeypad(
     val isCompactHeight = compactMode || configuration.screenHeightDp < 620
     val buttonElevation = if (isDark) 0.dp else 1.dp
     val buttonShape = RoundedCornerShape(if (isCompactHeight) 14.dp else 16.dp)
-    val buttonHeight = if (isCompactHeight) 40.dp else 52.dp
-    val buttonSpacing = if (isCompactHeight) 6.dp else 9.dp
+    val buttonHeight = when {
+        compactMode && configuration.screenHeightDp >= 680 -> 48.dp
+        isCompactHeight -> 45.dp
+        else -> 52.dp
+    }
+    val buttonSpacing = if (isCompactHeight) 7.dp else 9.dp
 
     val liveValue = remember(expression) { CalculatorEvaluator.evaluate(expression) }
     val hasCalcOp = expression.contains("+") || expression.contains("-") ||
@@ -528,7 +532,7 @@ fun CalculatorKeypad(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 8.dp)
+                    .padding(top = 2.dp, bottom = 6.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -577,13 +581,13 @@ fun CalculatorKeypad(
                 shadowElevation = if (isDark) 0.dp else 1.5.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = if (isCompactHeight) 6.dp else 10.dp)
+                    .padding(bottom = if (isCompactHeight) 8.dp else 10.dp)
                     .testTag("calculator_live_amount_display")
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 8.dp else 12.dp),
+                        .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 9.dp else 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {

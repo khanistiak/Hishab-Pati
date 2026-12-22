@@ -1,19 +1,28 @@
 package com.example.ui.screens.plan
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +63,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.DebtEntity
@@ -65,10 +75,15 @@ import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.pill3DActive
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
@@ -76,6 +91,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 enum class CalendarViewMode {
     MONTH,
@@ -174,70 +190,101 @@ fun CalendarScreen(
                 .testTag("calendar_lazy_column"),
             contentPadding = scrollLayout.contentPadding
         ) {
-            // Segmented Control: Month vs Agenda
+            // Segmented Control: Month vs Agenda (3D sliding capsule)
             item {
                 val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = if (isDark) Color(0xFF1E293B).copy(alpha = 0.92f) else Color(0xFFE6ECF4),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                    ),
+                val isMonthSelected = viewMode == CalendarViewMode.MONTH
+                val isAgendaSelected = viewMode == CalendarViewMode.AGENDA
+                val monthLabel = AppStrings.t("month", language)
+                val agendaLabel = AppStrings.t("agenda", language)
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 6.dp)
                         .height(46.dp)
+                        .background(segmentedTrackBackground(isDark), RoundedCornerShape(24.dp))
+                        .border(1.dp, segmentedTrackBorder(isDark), RoundedCornerShape(24.dp))
+                        .padding(4.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        val isMonthSelected = viewMode == CalendarViewMode.MONTH
-                        val isAgendaSelected = viewMode == CalendarViewMode.AGENDA
+                    val tabWidth = maxWidth / 2f
+                    val indicatorOffsetX by animateDpAsState(
+                        targetValue = if (isAgendaSelected) tabWidth else 0.dp,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "calendar_view_mode_pill_offset"
+                    )
+                    val monthColor by animateColorAsState(
+                        targetValue = if (isMonthSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                        animationSpec = tween(durationMillis = 200),
+                        label = "calendar_month_text_color"
+                    )
+                    val agendaColor by animateColorAsState(
+                        targetValue = if (isAgendaSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                        animationSpec = tween(durationMillis = 200),
+                        label = "calendar_agenda_text_color"
+                    )
 
-                        // Month tab
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isMonthSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                            .width(tabWidth)
+                            .fillMaxHeight()
+                            .pill3DActive(
+                                baseColor = MaterialTheme.colorScheme.primary,
+                                cornerRadius = 20.dp,
+                                isDark = isDark
+                            )
+                    )
+
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
                                 .clip(RoundedCornerShape(20.dp))
-                                .clickable { viewMode = CalendarViewMode.MONTH }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { viewMode = CalendarViewMode.MONTH }
+                                )
                                 .testTag("calendar_tab_month"),
-                            shadowElevation = if (isMonthSelected) 2.dp else 0.dp
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Text(
-                                    text = AppStrings.t("month", language),
+                            Text(
+                                text = monthLabel,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = bilingualFontFamily(monthLabel, OutfitFontFamily),
                                     fontWeight = if (isMonthSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isMonthSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f),
+                                    color = monthColor,
                                     fontSize = 14.sp
                                 )
-                            }
+                            )
                         }
 
-                        // Agenda tab
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isAgendaSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
                                 .clip(RoundedCornerShape(20.dp))
-                                .clickable { viewMode = CalendarViewMode.AGENDA }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { viewMode = CalendarViewMode.AGENDA }
+                                )
                                 .testTag("calendar_tab_agenda"),
-                            shadowElevation = if (isAgendaSelected) 2.dp else 0.dp
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Text(
-                                    text = AppStrings.t("agenda", language),
+                            Text(
+                                text = agendaLabel,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = bilingualFontFamily(agendaLabel, OutfitFontFamily),
                                     fontWeight = if (isAgendaSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isAgendaSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f),
+                                    color = agendaColor,
                                     fontSize = 14.sp
                                 )
-                            }
+                            )
                         }
                     }
                 }

@@ -64,12 +64,17 @@ internal fun DebtBentoInputCard(
     testTag: String? = null,
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     onClick: (() -> Unit)? = null,
+    minHeight: Dp = 64.dp,
+    verticalPadding: Dp = 12.dp,
+    badgeSize: Dp = 38.dp,
+    iconSize: Dp = 19.dp,
+    cornerRadius: Dp = 18.dp,
     trailingContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
-    val cardShape = RoundedCornerShape(18.dp)
-    val badgeShape = RoundedCornerShape(11.dp)
+    val cardShape = RoundedCornerShape(cornerRadius)
+    val badgeShape = CircleShape
 
     val highlightAccent = if (isError) ExpenseRed else activeAccentColor
     val highlightTarget = if (isFocused || isError) 1f else 0f
@@ -151,7 +156,7 @@ internal fun DebtBentoInputCard(
 
     var cardModifier = modifier
         .fillMaxWidth()
-        .defaultMinSize(minHeight = 64.dp)
+        .defaultMinSize(minHeight = minHeight)
     if (!isDark && shadowElevation > 0.dp) {
         cardModifier = cardModifier.shadow(
             elevation = shadowElevation,
@@ -177,12 +182,12 @@ internal fun DebtBentoInputCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = verticalPadding),
             verticalAlignment = verticalAlignment
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(badgeSize)
                     .clip(badgeShape)
                     .background(badgeBg)
                     .border(width = 0.75.dp, color = badgeBorder, shape = badgeShape),
@@ -192,7 +197,7 @@ internal fun DebtBentoInputCard(
                     imageVector = leadingIcon,
                     contentDescription = iconContentDescription,
                     tint = animatedIconTint,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(iconSize)
                 )
             }
 

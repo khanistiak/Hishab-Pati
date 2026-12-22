@@ -124,6 +124,7 @@ import com.example.ui.components.FrostedBackdropState
 import com.example.ui.components.FrostedGlassSurface
 import com.example.ui.components.LocalFrostedBackdropState
 import com.example.ui.components.crystalOuterShadow
+import com.example.ui.components.pillColoredSoftShadow
 import com.example.ui.components.rememberReducedMotionEnabled
 import com.example.ui.theme.CrystalAquaDeep
 import com.example.ui.theme.CrystalSkyCyan
@@ -152,6 +153,7 @@ import com.example.ui.screens.accounts.EditAccountScreen
 import com.example.ui.screens.activity.ActivityScreen
 import com.example.ui.screens.activity.FilteredReportsScreen
 import com.example.ui.screens.home.HomeScreen
+import com.example.ui.screens.home.SpendingStreakScreen
 import com.example.ui.screens.insights.InsightsScreen
 import com.example.ui.screens.plan.PlanScreen
 import androidx.activity.compose.BackHandler
@@ -1098,6 +1100,12 @@ fun MyWalletApp(viewModel: MainViewModel) {
                         onBack = { viewModel.closeSubScreen(SubScreen.FILTERED_REPORTS) }
                     )
                 }
+                SubScreen.SPENDING_STREAK -> {
+                    SpendingStreakScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen(SubScreen.SPENDING_STREAK) }
+                    )
+                }
                             }
                         }
                     }
@@ -1448,6 +1456,23 @@ internal fun MyWalletBottomNavigationBar(
         }
     }
 
+    val targetPillShadowColor = remember(currentTab, primary, isDark) {
+        when {
+            isDark -> lerp(primary, Color.White, 0.14f)
+            else -> primary
+        }
+    }
+    val activePillShadowColor by animateColorAsState(
+        targetValue = targetPillShadowColor,
+        animationSpec = if (reducedMotion) snap() else tween(
+            durationMillis = 260,
+            easing = FastOutSlowInEasing
+        ),
+        label = "bottom_nav_pill_shadow_color"
+    )
+    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+        androidx.compose.ui.unit.LayoutDirection.Rtl
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1456,28 +1481,68 @@ internal fun MyWalletBottomNavigationBar(
             .testTag("bottom_nav_container"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Floating scroll-beneath Liquid Glass capsule with continuous GPU-accelerated sliding lens pill
-        FrostedGlassSurface(
+        // Wrapper keeps exact 60.dp capsule height & insets while allowing the active tab's
+        // vivid color-matched soft shadow to bloom smoothly beneath the clipped glass bar.
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .height(60.dp)
-                .crystalOuterShadow(
-                    shape = CircleShape,
-                    color = capsuleOuterShadowColor,
-                    blurSpread = 12.dp,
-                    offsetY = 4.dp
-                )
-                .testTag("bottom_nav_capsule"),
-            shape = CircleShape,
-            baseBackgroundColor = capsuleTintColor,
-            overlayBrush = capsuleOverlayBrush,
-            restingTintBrush = capsuleOverlayBrush,
-            blurRadius = 4.5.dp,
-            glassProgressOverride = 1f,
-            border = capsuleBorder
         ) {
-            val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
-                androidx.compose.ui.unit.LayoutDirection.Rtl
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 5.dp, vertical = 5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxWidth(1f / items.size.toFloat())
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            val currentIdx = animatedTabIndex.value
+                            translationX = (if (isRtl) -1f else 1f) * size.width * currentIdx
+                            if (!reducedMotion) {
+                                val span = abs(slideTargetIndex - slideStartIndex)
+                                if (span > 0.05f) {
+                                    val progress = (abs(currentIdx - slideStartIndex) / span).coerceIn(0f, 1f)
+                                    val stretch = sin(progress * PI.toFloat()).coerceIn(0f, 1f)
+                                    scaleX = 1f + 0.065f * stretch
+                                    scaleY = 1f - 0.035f * stretch
+                                } else {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                }
+                            }
+                        }
+                        .pillColoredSoftShadow(
+                            baseColor = activePillShadowColor,
+                            cornerRadius = 999.dp,
+                            isDark = isDark,
+                            shadowScale = 1.0f,
+                            ambientDropDp = 9.dp
+                        )
+                )
+            }
+
+            // Floating scroll-beneath Liquid Glass capsule with continuous GPU-accelerated sliding lens pill
+            FrostedGlassSurface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .crystalOuterShadow(
+                        shape = CircleShape,
+                        color = capsuleOuterShadowColor,
+                        blurSpread = 12.dp,
+                        offsetY = 4.dp
+                    )
+                    .testTag("bottom_nav_capsule"),
+                shape = CircleShape,
+                baseBackgroundColor = capsuleTintColor,
+                overlayBrush = capsuleOverlayBrush,
+                restingTintBrush = capsuleOverlayBrush,
+                blurRadius = 4.5.dp,
+                glassProgressOverride = 1f,
+                border = capsuleBorder
+            ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1823,6 +1888,7 @@ internal fun MyWalletBottomNavigationBar(
                     }
                 }
             }
+        }
         }
 
         Spacer(modifier = Modifier.width(12.dp))

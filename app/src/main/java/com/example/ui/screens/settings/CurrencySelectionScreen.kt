@@ -344,7 +344,7 @@ private fun CurrencyRowItem(
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(CircleShape)
                 .background(
                     if (isSelected) {
                         highlightColor.copy(alpha = 0.16f)

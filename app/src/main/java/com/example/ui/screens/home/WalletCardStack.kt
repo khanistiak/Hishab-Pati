@@ -71,6 +71,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.isSpendingEligible
 import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.ui.HomeCardStyle
@@ -79,6 +80,7 @@ import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.rememberReducedMotionEnabled
 import com.example.ui.navigation.walletCardSharedBounds
 import com.example.ui.screens.accounts.HishabPatiAccountCard
+import com.example.ui.screens.accounts.resolveLargePaymentCardHeight
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.CurrencyFormatter
 import kotlinx.coroutines.CancellationException
@@ -150,6 +152,19 @@ private fun nextIndexForDirection(currentIndex: Int, dir: StackSwipeDirection, c
     }
 }
 
+private fun resolveDefaultStackIndex(
+    visibleAccounts: List<AccountEntity>,
+    defaultWalletId: String
+): Int {
+    if (visibleAccounts.isEmpty()) return 0
+    if (defaultWalletId.isNotBlank()) {
+        val matched = visibleAccounts.indexOfFirst { it.id == defaultWalletId }
+        if (matched >= 0) return matched
+    }
+    val firstActiveSpending = visibleAccounts.indexOfFirst { it.isSpendingEligible() }
+    return if (firstActiveSpending >= 0) firstActiveSpending else 0
+}
+
 private data class RenderedDeckCard(
     val renderKey: Any,
     val account: AccountEntity,
@@ -169,6 +184,7 @@ private data class RenderedDeckCard(
 @Composable
 internal fun StackedAccountCards(
     accounts: List<AccountEntity>,
+    defaultWalletId: String = "",
     isBalanceVisible: Boolean,
     currencySymbol: String,
     isBangla: Boolean = false,
@@ -241,10 +257,34 @@ internal fun StackedAccountCards(
     }
 
     val n = visibleAccounts.size
-    var rawActiveIndex by rememberSaveable { mutableIntStateOf(0) }
+    val initialDefaultIndex = remember(visibleAccounts, defaultWalletId) {
+        resolveDefaultStackIndex(visibleAccounts, defaultWalletId)
+    }
+    var rawActiveIndex by rememberSaveable { mutableIntStateOf(initialDefaultIndex) }
+    var lastAppliedDefaultWalletId by rememberSaveable { mutableStateOf(defaultWalletId) }
+    var hasResolvedDefaultMatch by rememberSaveable {
+        mutableStateOf(
+            defaultWalletId.isBlank() || visibleAccounts.any { it.id == defaultWalletId }
+        )
+    }
+    var userInteractedWithStack by rememberSaveable { mutableStateOf(false) }
     val activeIndex = ((rawActiveIndex % n) + n) % n
 
-    LaunchedEffect(n) {
+    LaunchedEffect(defaultWalletId, visibleAccounts) {
+        val defaultChanged = lastAppliedDefaultWalletId != defaultWalletId
+        if (defaultChanged) {
+            userInteractedWithStack = false
+            lastAppliedDefaultWalletId = defaultWalletId
+            rawActiveIndex = resolveDefaultStackIndex(visibleAccounts, defaultWalletId)
+            hasResolvedDefaultMatch =
+                defaultWalletId.isBlank() || visibleAccounts.any { it.id == defaultWalletId }
+        } else if (!hasResolvedDefaultMatch && !userInteractedWithStack) {
+            val matchedIdx = visibleAccounts.indexOfFirst { it.id == defaultWalletId }
+            if (matchedIdx >= 0) {
+                rawActiveIndex = matchedIdx
+                hasResolvedDefaultMatch = true
+            }
+        }
         if (rawActiveIndex >= n || rawActiveIndex < 0) {
             rawActiveIndex = ((rawActiveIndex % n) + n) % n
         }
@@ -422,9 +462,7 @@ internal fun StackedAccountCards(
 
         val visibleCount = minOf(n, MAX_VISIBLE_STACK_CARDS)
         val backSlot = (visibleCount - 1).coerceAtLeast(0)
-        val cardHeight = 180.dp
         val maxTopPeekDp = -slotYDp(backSlot)
-        val totalStackHeight = cardHeight + maxTopPeekDp
 
             val dismissThresholdPx = with(density) { 68.dp.toPx() }
             val currentActiveIndex by rememberUpdatedState(activeIndex)
@@ -455,6 +493,7 @@ internal fun StackedAccountCards(
                 initialVelocityProgress: Float = 0f
             ) {
                 if (n <= 1 || direction == StackSwipeDirection.NONE) return
+                userInteractedWithStack = true
                 snapBackJob?.cancel()
                 snapBackJob = null
 
@@ -540,14 +579,16 @@ internal fun StackedAccountCards(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .height(totalStackHeight)
         ) {
-                val cardWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(300f)
+            val cardHeight = resolveLargePaymentCardHeight(maxWidth)
+            val totalStackHeight = cardHeight + maxTopPeekDp
+            val cardWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(300f)
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(n, cardWidthPx) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(totalStackHeight)
+                    .pointerInput(n, cardWidthPx) {
                             if (n > 1) {
                                 val velocityTracker = VelocityTracker()
                                 detectHorizontalDragGestures(
@@ -939,6 +980,7 @@ internal fun StackedAccountCards(
                                                     if (hapticsEnabled) {
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     }
+                                                    userInteractedWithStack = true
                                                     rawActiveIndex = (base + card.tapSlotOffset) % n
                                                 }
                                             }
@@ -1021,9 +1063,10 @@ internal fun resolveAccountCardColor(account: AccountEntity): Color {
             else -> Color(0xFF00897B)
         }
     } else when (account.type) {
-        AccountType.CREDIT_CARD -> Color(0xFF1E293B)
-        AccountType.BANK -> Color(0xFF2563EB)
-        AccountType.CASH -> Color(0xFF059669)
-        else -> Color(0xFF4F46E5)
+        AccountType.CREDIT_CARD -> Color(0xFF475569)
+        AccountType.BANK -> Color(0xFF2E3FA8)
+        AccountType.CASH -> Color(0xFF10B981)
+        AccountType.MFS -> Color(0xFFDB2777)
+        else -> Color(0xFF2E3FA8)
     }
 }

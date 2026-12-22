@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +55,7 @@ import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.containsBengaliScript
 import com.example.ui.theme.dualScriptAnnotatedString
 import com.example.ui.util.AppStrings
+import com.example.data.local.entity.noteFieldValue
 import com.example.ui.util.CurrencyFormatter
 import kotlin.math.abs
 
@@ -61,12 +63,47 @@ import kotlin.math.abs
  * Shared visual data contract for [HishabPatiAccountCard] across:
  * Home Card Stack, Home Card Carousel, Account Details Hero Card, and Add/Edit Live Card Preview.
  */
+internal const val LARGE_PAYMENT_CARD_ASPECT_RATIO = 1.74f
+
+internal fun resolveLargePaymentCardHeight(cardWidth: Dp): Dp =
+    (cardWidth / LARGE_PAYMENT_CARD_ASPECT_RATIO).coerceIn(172.dp, 206.dp)
+
+private val AutoDefaultCardColorHexes = setOf(
+    "#2563EB", "#1E293B", "#475569", "#1E2F5C", "#3949AB", "#1E2A78", "#2E3FA8", "#5C6BC0",
+    "#D97706", "#92400E", "#F59E0B", "#B45309", "#78350F", "#C89B3C",
+    "#059669", "#065F46", "#10B981", "#DB2777", "#9D174D", "#4F46E5", "#1E88E5"
+)
+
+internal fun AccountEntity.cardDesignOverride(): WalletCardDesign? {
+    val raw = noteFieldValue("CardDesign").trim()
+    if (raw.isBlank() || raw.equals("default", ignoreCase = true)) return null
+    return WalletCardDesign.entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) }
+}
+
+internal fun AccountEntity.resolveCustomCardColor(): Color? {
+    val explicitFlag = noteFieldValue("CustomColor").trim()
+    if (explicitFlag.equals("false", ignoreCase = true)) return null
+    val hex = colorHex.trim()
+    if (hex.isBlank() || hex == "#000000" || hex == "0" || hex.equals("default", ignoreCase = true)) {
+        return null
+    }
+    if (!explicitFlag.equals("true", ignoreCase = true) && hex.uppercase() in AutoDefaultCardColorHexes) {
+        return null
+    }
+    return try {
+        Color(android.graphics.Color.parseColor(hex))
+    } catch (_: Exception) {
+        null
+    }
+}
+
 data class AccountCardVisualModel(
     val name: String,
     val institution: String,
     val type: AccountType,
     val balance: Double,
     val baseColor: Color,
+    val customColor: Color? = null,
     val last4: String = "",
     val network: String = "",
     val subtype: String = "",
@@ -98,6 +135,7 @@ fun AccountEntity.toCardVisualModel(): AccountCardVisualModel {
         type = type,
         balance = displayBalance,
         baseColor = resolveAccountCardColor(this),
+        customColor = resolveCustomCardColor(),
         last4 = accountNumberLast4,
         network = network,
         subtype = subtype,
@@ -161,48 +199,96 @@ fun HishabPatiAccountCard(
         }
     }
 
-    val isLightMetallicSurface = !isUpayBrand && model.baseColor.luminance() > 0.48f
-    val isLightSurface = isUpayBrand || isLightMetallicSurface
-    val darkAccentInkColor = if (isUpayBrand) Color(0xFF104C8E) else Color(0xFF1E293B)
-    val darkShadowTint = if (isUpayBrand) Color(0xFF104C8E) else Color(0xFF334155)
+    val isLuxuryMetal = activeCardDesign.isLuxuryMetalDesign()
+    val isGoldenAmberBank = !isLuxuryMetal && (
+        model.baseColor == BankAmberMid ||
+            model.baseColor == BankAmberDeep ||
+            model.baseColor == BankAmberHighlight
+        )
+    val luxuryTextShadow = remember(activeCardDesign, model.customColor, isGoldenAmberBank) {
+        if (activeCardDesign.needsLuxuryTextShadow(model.customColor)) {
+            Shadow(
+                color = Color.Black.copy(alpha = 0.44f),
+                offset = Offset(0f, 1.5f),
+                blurRadius = 4f
+            )
+        } else if (isGoldenAmberBank) {
+            Shadow(
+                color = Color(0xFF451A03).copy(alpha = 0.36f),
+                offset = Offset(0f, 1.2f),
+                blurRadius = 3.5f
+            )
+        } else {
+            null
+        }
+    }
+    val isChampagneGold = !isLuxuryMetal && !isUpayBrand && isMetallicGoldCard(model.baseColor)
+    val isLightMetallicSurface = !isLuxuryMetal && !isUpayBrand && !isChampagneGold && model.baseColor.luminance() > 0.48f
+    val isLightSurface = !isLuxuryMetal && (isUpayBrand || isChampagneGold || isLightMetallicSurface)
+    val darkAccentInkColor = when {
+        isUpayBrand -> Color(0xFF104C8E)
+        isChampagneGold -> Color(0xFF5C3E0E)
+        else -> Color(0xFF1E293B)
+    }
+    val darkShadowTint = when {
+        isUpayBrand -> Color(0xFF104C8E)
+        isChampagneGold -> Color(0xFF5C3E0E)
+        else -> Color(0xFF334155)
+    }
 
     val primaryInk = when {
+        isLuxuryMetal -> Color.White
         isUpayBrand -> Color(0xFF0C2D57)
+        isChampagneGold -> Color(0xFF1F1605)
         isLightMetallicSurface -> Color(0xFF0F172A)
         else -> Color.White
     }
     val secondaryInk = when {
+        isLuxuryMetal -> Color.White.copy(alpha = 0.80f)
         isUpayBrand -> Color(0xFF104C8E)
+        isChampagneGold -> Color(0xFF3E2C0A)
         isLightMetallicSurface -> Color(0xFF334155)
         else -> Color.White.copy(alpha = 0.78f)
     }
     val peekingLast4Ink = when {
+        isLuxuryMetal -> Color.White.copy(alpha = 0.74f)
         isUpayBrand -> Color(0xFF104C8E).copy(alpha = 0.82f)
+        isChampagneGold -> Color(0xFF3E2C0A).copy(alpha = 0.86f)
         isLightMetallicSurface -> Color(0xFF475569)
         else -> Color.White.copy(alpha = 0.72f)
     }
     val balanceLabelInk = when {
+        isLuxuryMetal -> Color.White.copy(alpha = 0.76f)
         isUpayBrand -> Color(0xFF0C2D57).copy(alpha = 0.76f)
+        isChampagneGold -> Color(0xFF3B2909).copy(alpha = 0.88f)
         isLightMetallicSurface -> Color(0xFF334155).copy(alpha = 0.84f)
         else -> Color.White.copy(alpha = 0.74f)
     }
     val bottomDetailInk = when {
+        isLuxuryMetal -> Color.White.copy(alpha = 0.90f)
         isUpayBrand -> Color(0xFF0C2D57).copy(alpha = 0.88f)
+        isChampagneGold -> Color(0xFF241906)
         isLightMetallicSurface -> Color(0xFF1E293B).copy(alpha = 0.90f)
         else -> Color.White.copy(alpha = 0.88f)
     }
     val iconBadgeBg = when {
+        isLuxuryMetal -> Color.White.copy(alpha = 0.16f)
         isUpayBrand -> Color(0xFF104C8E).copy(alpha = 0.14f)
+        isChampagneGold -> Color(0xFF3E2C0A).copy(alpha = 0.14f)
         isLightMetallicSurface -> Color(0xFF0F172A).copy(alpha = 0.10f)
         else -> Color.White.copy(alpha = 0.22f)
     }
     val mfsPillBg = when {
+        isLuxuryMetal -> Color.White.copy(alpha = 0.16f)
         isUpayBrand -> Color(0xFF104C8E).copy(alpha = 0.14f)
+        isChampagneGold -> Color(0xFF3E2C0A).copy(alpha = 0.14f)
         isLightMetallicSurface -> Color(0xFF0F172A).copy(alpha = 0.10f)
         else -> Color.White.copy(alpha = 0.18f)
     }
     val mfsPillBorder = when {
+        isLuxuryMetal -> Color.White.copy(alpha = 0.28f)
         isUpayBrand -> Color(0xFF104C8E).copy(alpha = 0.28f)
+        isChampagneGold -> Color(0xFF3E2C0A).copy(alpha = 0.28f)
         isLightMetallicSurface -> Color(0xFF0F172A).copy(alpha = 0.22f)
         else -> Color.White.copy(alpha = 0.28f)
     }
@@ -241,7 +327,9 @@ fun HishabPatiAccountCard(
     }
 
     val shadowColor = when {
+        isLuxuryMetal -> (activeCardDesign.luxuryShadowTint(model.customColor) ?: Color(0xFF0B0D12)).copy(alpha = 0.40f)
         isUpayBrand -> Color(0xFFC29B00).copy(alpha = 0.30f)
+        isChampagneGold -> ChampagneGoldBase.copy(alpha = 0.34f)
         isGPayBrand -> Color(0xFF2E3583).copy(alpha = 0.36f)
         else -> model.baseColor.copy(alpha = 0.34f)
     }
@@ -265,14 +353,16 @@ fun HishabPatiAccountCard(
 
     Box(modifier = containerModifier) {
         // 0. Bespoke multi-tone brand accent glow for Upay, GPay, iPay, D Money & Pathao Pay
-        MfsBrandAccentOverlay(
-            isUpayBrand = isUpayBrand,
-            isGPayBrand = isGPayBrand,
-            isIPayBrand = isIPayBrand,
-            isDMoneyBrand = isDMoneyBrand,
-            isPathaoPayBrand = isPathaoPayBrand,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (!isLuxuryMetal) {
+            MfsBrandAccentOverlay(
+                isUpayBrand = isUpayBrand,
+                isGPayBrand = isGPayBrand,
+                isIPayBrand = isIPayBrand,
+                isDMoneyBrand = isDMoneyBrand,
+                isPathaoPayBrand = isPathaoPayBrand,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // 1. Clean static category-chosen bespoke artwork
         AccountCardPatternCanvas(
@@ -281,6 +371,7 @@ fun HishabPatiAccountCard(
             isMini = false,
             useDarkAccentInk = isLightSurface,
             darkAccentInkColor = darkAccentInkColor,
+            customColor = model.customColor,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -299,8 +390,8 @@ fun HishabPatiAccountCard(
                     .padding(
                         start = 16.dp,
                         end = 16.dp,
-                        top = if (peekingHeaderOnly) 0.dp else 16.dp,
-                        bottom = 16.dp
+                        top = if (peekingHeaderOnly) 0.dp else 14.dp,
+                        bottom = if (peekingHeaderOnly) 16.dp else 14.dp
                     ),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -416,7 +507,8 @@ fun HishabPatiAccountCard(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.5.sp,
                                         lineHeight = 18.sp,
-                                        letterSpacing = 0.sp
+                                        letterSpacing = 0.sp,
+                                        shadow = luxuryTextShadow
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -428,7 +520,8 @@ fun HishabPatiAccountCard(
                                         color = secondaryInk,
                                         fontSize = 10.sp,
                                         letterSpacing = if (topSubtitleHasBengali) 0.sp else if (hasHardwareChip) 0.7.sp else 0.1.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.Medium,
+                                        shadow = luxuryTextShadow
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -545,7 +638,8 @@ fun HishabPatiAccountCard(
                         color = balanceLabelInk,
                         fontSize = 10.sp,
                         letterSpacing = 1.25.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        shadow = luxuryTextShadow
                     )
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -558,7 +652,8 @@ fun HishabPatiAccountCard(
                         fontSize = cardBalanceFontSizeSp.sp,
                         lineHeight = (cardBalanceFontSizeSp + 4f).sp,
                         letterSpacing = (-0.6).sp,
-                        fontFeatureSettings = "tnum"
+                        fontFeatureSettings = "tnum",
+                        shadow = luxuryTextShadow
                     ),
                     maxLines = 1,
                     softWrap = false,
@@ -612,7 +707,8 @@ fun HishabPatiAccountCard(
                         color = bottomDetailInk,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum"
+                        fontFeatureSettings = "tnum",
+                        shadow = luxuryTextShadow
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -694,7 +790,8 @@ fun HishabPatiAccountCard(
                     EmvChip(
                         width = 34.dp,
                         height = 25.dp,
-                        style = if (isCredit) EmvChipStyle.GOLD else EmvChipStyle.SILVER_GOLD,
+                        style = activeCardDesign.luxuryChipStyle()
+                            ?: if (isCredit) EmvChipStyle.GOLD else EmvChipStyle.SILVER_GOLD,
                         cornerRadius = 5.dp
                     )
                 }
@@ -732,6 +829,7 @@ fun HishabPatiAccountCard(
     onClick: (() -> Unit)? = null
 ) {
     val model = remember(account) { account.toCardVisualModel() }
+    val resolvedDesign = cardDesignOverride ?: account.cardDesignOverride()
     HishabPatiAccountCard(
         model = model,
         currencySymbol = currencySymbol,
@@ -742,7 +840,7 @@ fun HishabPatiAccountCard(
         shadowElevation = shadowElevation,
         peekingHeaderOnly = peekingHeaderOnly,
         hideContent = hideContent,
-        cardDesignOverride = cardDesignOverride,
+        cardDesignOverride = resolvedDesign,
         onClick = onClick
     )
 }
@@ -760,13 +858,18 @@ fun HishabPatiMiniAccountCard(
     currencySymbol: String = "৳",
     cardDesignOverride: WalletCardDesign? = null,
     width: Dp = 54.dp,
-    height: Dp = 36.dp,
-    cornerRadius: Dp = 8.dp,
+    @Suppress("UNUSED_PARAMETER") height: Dp = 34.dp,
+    @Suppress("UNUSED_PARAMETER") cornerRadius: Dp = 6.dp,
     modifier: Modifier = Modifier
 ) {
-    val activeCardDesign = cardDesignOverride ?: LocalCategoryCardDesigns.current.forType(account.type)
+    val activeCardDesign = cardDesignOverride
+        ?: account.cardDesignOverride()
+        ?: LocalCategoryCardDesigns.current.forType(account.type)
     val baseColor = resolveAccountCardColor(account)
+    val customColor = remember(account) { account.resolveCustomCardColor() }
     val effectiveAlpha = if (isArchived) 0.55f else 1f
+    val id1Height = width / ID1_CARD_ASPECT_RATIO
+    val id1Radius = id1CornerRadius(id1Height).coerceAtLeast(3.5.dp)
     val mfsProviderKey = account.institution.ifBlank { account.name }
     val isUpayBrand = isUpayBrandCard(account.type, mfsProviderKey, baseColor)
     val isGPayBrand = isGPayBrandCard(account.type, mfsProviderKey, baseColor)
@@ -793,7 +896,7 @@ fun HishabPatiMiniAccountCard(
         }
     }
 
-    val cardShape = RoundedCornerShape(cornerRadius)
+    val cardShape = RoundedCornerShape(id1Radius)
     val miniRimBrush = remember { build3DSpecularRimBrush() }
     val miniGradientBrush = remember(gradientColors) {
         Brush.linearGradient(
@@ -802,15 +905,18 @@ fun HishabPatiMiniAccountCard(
             end = Offset.Infinite
         )
     }
+    val isMiniLuxuryMetal = activeCardDesign.isLuxuryMetalDesign()
     val shadowTint = when {
+        isMiniLuxuryMetal -> activeCardDesign.luxuryShadowTint(customColor) ?: Color(0xFF0B0D12)
         isUpayBrand -> Color(0xFFC29B00)
+        isMetallicGoldCard(baseColor) -> ChampagneGoldBase
         isGPayBrand -> Color(0xFF2E3583)
         else -> baseColor
     }
 
     Box(
         modifier = modifier
-            .size(width = width, height = height)
+            .size(width = width, height = id1Height)
             .shadow(
                 elevation = 2.5.dp,
                 shape = cardShape,
@@ -821,21 +927,32 @@ fun HishabPatiMiniAccountCard(
             .background(miniGradientBrush)
     ) {
         // 0. Multi-tone brand accent glow for Upay, GPay, iPay, D Money & Pathao Pay
-        MfsBrandAccentOverlay(
-            isUpayBrand = isUpayBrand,
-            isGPayBrand = isGPayBrand,
-            isIPayBrand = isIPayBrand,
-            isDMoneyBrand = isDMoneyBrand,
-            isPathaoPayBrand = isPathaoPayBrand,
-            alpha = effectiveAlpha,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (!isMiniLuxuryMetal) {
+            MfsBrandAccentOverlay(
+                isUpayBrand = isUpayBrand,
+                isGPayBrand = isGPayBrand,
+                isIPayBrand = isIPayBrand,
+                isDMoneyBrand = isDMoneyBrand,
+                isPathaoPayBrand = isPathaoPayBrand,
+                alpha = effectiveAlpha,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // 1. Unified category-chosen miniature Canvas pattern synced 1:1 with large card
-        val isMiniLightMetallic = !isUpayBrand && baseColor.luminance() > 0.48f
-        val isMiniLightSurface = isUpayBrand || isMiniLightMetallic
-        val miniDarkInk = if (isUpayBrand) Color(0xFF104C8E) else Color(0xFF1E293B)
-        val miniDarkShadow = if (isUpayBrand) Color(0xFF104C8E) else Color(0xFF334155)
+        val isMiniChampagneGold = !isMiniLuxuryMetal && !isUpayBrand && isMetallicGoldCard(baseColor)
+        val isMiniLightMetallic = !isMiniLuxuryMetal && !isUpayBrand && !isMiniChampagneGold && baseColor.luminance() > 0.48f
+        val isMiniLightSurface = !isMiniLuxuryMetal && (isUpayBrand || isMiniChampagneGold || isMiniLightMetallic)
+        val miniDarkInk = when {
+            isUpayBrand -> Color(0xFF104C8E)
+            isMiniChampagneGold -> Color(0xFF5C3E0E)
+            else -> Color(0xFF1E293B)
+        }
+        val miniDarkShadow = when {
+            isUpayBrand -> Color(0xFF104C8E)
+            isMiniChampagneGold -> Color(0xFF5C3E0E)
+            else -> Color(0xFF334155)
+        }
 
         AccountCardPatternCanvas(
             type = account.type,
@@ -843,8 +960,17 @@ fun HishabPatiMiniAccountCard(
             isMini = true,
             useDarkAccentInk = isMiniLightSurface,
             darkAccentInkColor = miniDarkInk,
+            customColor = customColor,
             modifier = Modifier.fillMaxSize()
         )
+
+        if (isMiniLuxuryMetal && isArchived) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.34f))
+            )
+        }
 
         // 2. Subtle diagonal soft light/shadow sheen & 3D catch-light
         Card3DLightingOverlay(
@@ -856,7 +982,9 @@ fun HishabPatiMiniAccountCard(
         // 3. Left-aligned category mark (plain bare ৳ / MFS mark without backdrop, or proportionate EMV chip)
         val markStartInset = (width * 0.11f).coerceIn(5.dp, 8.dp)
         val markInk = when {
+            isMiniLuxuryMetal -> Color.White.copy(alpha = 0.94f * effectiveAlpha)
             isUpayBrand -> Color(0xFF1E293B).copy(alpha = 0.90f * effectiveAlpha)
+            isMiniChampagneGold -> Color(0xFF1F1605).copy(alpha = 0.92f * effectiveAlpha)
             isMiniLightMetallic -> Color(0xFF0F172A).copy(alpha = 0.90f * effectiveAlpha)
             else -> Color.White.copy(alpha = 0.94f * effectiveAlpha)
         }
@@ -870,7 +998,7 @@ fun HishabPatiMiniAccountCard(
             when (account.type) {
                 AccountType.CASH -> {
                     val symbol = currencySymbol.ifBlank { "৳" }
-                    val symbolSp = (height.value * 0.34f).coerceIn(11f, 15f)
+                    val symbolSp = (id1Height.value * 0.34f).coerceIn(11f, 15f)
                     Text(
                         text = symbol,
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -889,7 +1017,7 @@ fun HishabPatiMiniAccountCard(
                         imageVector = Icons.Default.PhoneAndroid,
                         contentDescription = "MFS Wallet",
                         tint = markInk,
-                        modifier = Modifier.size((height * 0.36f).coerceIn(11.dp, 15.dp))
+                        modifier = Modifier.size((id1Height * 0.36f).coerceIn(11.dp, 15.dp))
                     )
                 }
                 AccountType.BANK,
@@ -900,11 +1028,12 @@ fun HishabPatiMiniAccountCard(
                     EmvChip(
                         width = chipW,
                         height = chipH,
-                        style = if (account.type == AccountType.CREDIT_CARD) {
-                            EmvChipStyle.GOLD
-                        } else {
-                            EmvChipStyle.SILVER_GOLD
-                        },
+                        style = activeCardDesign.luxuryChipStyle()
+                            ?: if (account.type == AccountType.CREDIT_CARD) {
+                                EmvChipStyle.GOLD
+                            } else {
+                                EmvChipStyle.SILVER_GOLD
+                            },
                         cornerRadius = 1.6.dp
                     )
                 }

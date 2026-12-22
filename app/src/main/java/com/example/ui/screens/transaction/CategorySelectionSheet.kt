@@ -73,6 +73,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
+import com.example.ui.components.pill3DActive
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -602,8 +605,8 @@ fun CategorySelectionBottomSheet(
             }
 
             // Segmented Toggle: Expense / Income / Transfer (3 types)
-            val segmentedTrackBg = if (isDark) Color(0xFF1A1E2F) else Color(0xFFE6ECF4)
-            val segmentedTrackBorder = if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            val segmentedTrackBg = segmentedTrackBackground(isDark)
+            val segmentedTrackBorder = segmentedTrackBorder(isDark)
             val activeSegmentedPillBg by animateColorAsState(
                 targetValue = when (selectedType) {
                     TransactionType.EXPENSE -> expenseSemantic
@@ -614,20 +617,16 @@ fun CategorySelectionBottomSheet(
                 animationSpec = tween(durationMillis = 220),
                 label = "category_type_sliding_pill_color"
             )
-            Surface(
-                shape = CircleShape,
-                color = segmentedTrackBg,
-                border = BorderStroke(1.dp, segmentedTrackBorder),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .height(42.dp)
+                    .background(segmentedTrackBg, CircleShape)
+                    .border(1.dp, segmentedTrackBorder, CircleShape)
+                    .padding(3.dp)
             ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(3.dp)
-                ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val tabWidth = maxWidth / 3f
                     val selectedTabIndex = when (selectedType) {
                         TransactionType.EXPENSE -> 0
@@ -644,14 +643,17 @@ fun CategorySelectionBottomSheet(
                         label = "category_type_sliding_pill_offset"
                     )
 
-                    // Single shared sliding capsule pill underlay behind the 3 tabs
+                    // Single shared sliding 3D capsule pill underlay behind the 3 tabs
                     Box(
                         modifier = Modifier
                             .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
                             .width(tabWidth)
                             .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(activeSegmentedPillBg)
+                            .pill3DActive(
+                                baseColor = activeSegmentedPillBg,
+                                cornerRadius = 999.dp,
+                                isDark = isDark
+                            )
                     )
 
                     Row(

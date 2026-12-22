@@ -128,12 +128,98 @@ object LocalBundledChangelog {
 
     private fun rawEntries(): List<ReleaseNoteEntry> = listOf(
         bundledEntry(
+            version = "3.1.3",
+            titleEn = "New Card Designs, Colors & Cleaner Layout",
+            titleBn = "নতুন কার্ড ডিজাইন, রঙ ও পরিচ্ছন্ন লেআউট",
+            dateEn = "December 2026",
+            dateBn = "ডিসেম্বর ২০২৬",
+            isLatest = true,
+            newEn = listOf(
+                "Added 6 new card designs: Neon Prism, Terracotta Wave, Carbon Weave, Aurora Mist, Bronze Dunes, and Indigo Grid",
+                "Added 7 Wallet Color swatches: Imperial Gold, Amber Bronze, Obsidian Charcoal, Tangerine Blaze, Sapphire Cobalt, Pearl Silver, and Bronze Copper"
+            ),
+            improvedEn = listOf(
+                "Single-page responsive Card design screen with live preview, 4 visible designs, and horizontal scrolling",
+                "Moved the card chip to right-middle on large wallet cards while keeping the NFC icon in the top-right corner",
+                "Simplified Add/Edit Budget (monthly by default, removed Recurrence & optional Description) with circular category and supporting icon badges"
+            ),
+            fixedEn = listOf(
+                "Balanced MFS provider logo sizing (including bKash) with clean fit and no white border or extra backing",
+                "Removed extra logos from mini card thumbnails, left-aligned all marks, and removed circle/square backdrops and shadows behind ৳ and MFS marks",
+                "Removed the duplicate All Providers chip next to Pathao Pay on the Edit account screen",
+                "Removed legacy card designs: Rickshaw Folk Art, Royal Bengal, Kantaji Terracotta, Twin Arc, Aurora, and Soft Linen"
+            ),
+            newBn = listOf(
+                "৬টি নতুন কার্ড ডিজাইন যোগ হয়েছে: Neon Prism, Terracotta Wave, Carbon Weave, Aurora Mist, Bronze Dunes ও Indigo Grid",
+                "৭টি নতুন Wallet Color রঙ যোগ হয়েছে: Imperial Gold, Amber Bronze, Obsidian Charcoal, Tangerine Blaze, Sapphire Cobalt, Pearl Silver ও Bronze Copper"
+            ),
+            improvedBn = listOf(
+                "লাইভ প্রিভিউ, একসাথে ৪টি ডিজাইন ও অনুভূমিক স্ক্রলসহ সিঙ্গেল-পেজ রেসপনসিভ কার্ড ডিজাইন স্ক্রিন",
+                "বড় ওয়ালেট কার্ডে NFC আইকন ওপরের ডান কোণায় রেখে চিপ আইকন ডান-মাঝখানে সরানো হয়েছে",
+                "মাসিক ডিফল্টসহ Add/Edit Budget সহজ করা হয়েছে (Recurrence ও ঐচ্ছিক Description সরিয়ে বৃত্তাকার ক্যাটাগরি আইকন ব্যাজ)"
+            ),
+            fixedBn = listOf(
+                "সাদা বর্ডার বা বাড়তি ব্যাকিং ছাড়াই bKash সহ সব MFS প্রোভাইডার লোগোর সমান আকার ও ক্লিন ফিট",
+                "মিনি কার্ড থাম্বনেইল থেকে বাড়তি লোগো সরিয়ে সব মার্ক বাঁ-পাশে এবং ৳ ও MFS মার্কের পেছনের বৃত্ত/বর্গ ব্যাকগ্রাউন্ড ও শ্যাডো সরানো হয়েছে",
+                "Edit account স্ক্রিনে Pathao Pay-এর পাশে ডুপ্লিকেট All Providers চিপ সরানো হয়েছে",
+                "পুরোনো কার্ড ডিজাইনগুলো সরানো হয়েছে: Rickshaw Folk Art, Royal Bengal, Kantaji Terracotta, Twin Arc, Aurora ও Soft Linen"
+            )
+        ),
+        bundledEntry(
+            version = "3.1.2",
+            titleEn = "Maintenance & Polish",
+            titleBn = "রক্ষণাবেক্ষণ ও উন্নতি",
+            dateEn = "December 2026",
+            dateBn = "ডিসেম্বর ২০২৬",
+            isLatest = false,
+            improvedEn = listOf(
+                "Minor stability and interface refinements"
+            ),
+            improvedBn = listOf(
+                "ক্ষুদ্র স্থিতিশীলতা ও ইন্টারফেস উন্নতি"
+            )
+        ),
+        bundledEntry(
+            version = "3.1.1",
+            titleEn = "App Lock Security, Bento UI & Widgets",
+            titleBn = "অ্যাপ লক সুরক্ষা, বেন্টো ইউআই ও উইজেট",
+            dateEn = "December 2026",
+            dateBn = "ডিসেম্বর ২০২৬",
+            isLatest = false,
+            newEn = listOf(
+                "AES-256 GCM Keystore encryption for PINs and security questions with Forgot PIN recovery",
+                "Omani Rial (OMR) currency support and FCM app_updates routing"
+            ),
+            improvedEn = listOf(
+                "Automatic fingerprint prompt on lock screen with minimal dot indicators and round keypad keys",
+                "Simplified Expense, Income, and Transfer forms with unified slide-up sheets and tightened 3D card depth",
+                "Unified soft tint strip and left-aligned dotted row separators across 4×2 and 2×2 Home widgets"
+            ),
+            fixedEn = listOf(
+                "Preserved /releases fallback and semantic version checks for reliable in-app updates",
+                "Removed leading icons from Total Balance and Spent Today cards for cleaner display"
+            ),
+            newBn = listOf(
+                "পিন ও নিরাপত্তা প্রশ্নের জন্য Android Keystore ভিত্তিক AES-256 GCM এনক্রিপশন ও Forgot PIN রিকভারি",
+                "ওমানি রিয়াল (OMR) মুদ্রা সাপোর্ট এবং FCM app_updates রাউটিং"
+            ),
+            improvedBn = listOf(
+                "মিনিমাল ডট ইন্ডিকেটর ও গোলাকার কিপ্যাডসহ লক স্ক্রিনে স্বয়ংক্রিয় ফিঙ্গারপ্রিন্ট প্রম্পট",
+                "একীভূত স্লাইড-আপ শিট ও পরিমিত 3D কার্ড ডেপথসহ সহজ Expense, Income ও Transfer ফর্ম",
+                "৪×২ ও ২×২ হোম উইজেটে অভিন্ন সফট টিন্ট স্ট্রিপ এবং বাঁ-পাশে তারিখসহ ডটেড বিভাজক"
+            ),
+            fixedBn = listOf(
+                "নির্ভরযোগ্য ইন-অ্যাপ আপডেটের জন্য /releases ফলব্যাক ও সেমান্টিক ভার্সন যাচাই সংরক্ষণ",
+                "পরিচ্ছন্ন লেআউটের জন্য Total Balance ও Spent Today কার্ড থেকে অতিরিক্ত আইকন সরানো হয়েছে"
+            )
+        ),
+        bundledEntry(
             version = "3.0.6",
             titleEn = "Smoother Onboarding & Smarter Review",
             titleBn = "মসৃণ অনবোর্ডিং ও স্মার্ট রিভিউ",
             dateEn = "December 2026",
             dateBn = "ডিসেম্বর ২০২৬",
-            isLatest = true,
+            isLatest = false,
             newEn = listOf(
                 "Inline subcategory pills on category tap in Review Transaction",
                 "Slide-up calculator bottom sheet when editing Review amounts"
@@ -1028,21 +1114,10 @@ class WhatsNewRepository {
         }.getOrNull()
 
         if (!remoteReleases.isNullOrEmpty()) {
-            val hasInstalled = remoteReleases.any { entry ->
-                GitHubUpdateManager.normalizeVersionTag(entry.version)
-                    .equals(normalizedInstalled, ignoreCase = true)
-            }
-            val merged = if (!hasInstalled) {
-                val localCurrent = LocalBundledChangelog.findByVersion(normalizedInstalled)
-                    ?.copy(isLatest = true, isCurrentInstalled = true, source = ChangelogSource.LOCAL_FALLBACK)
-                if (localCurrent != null) {
-                    listOf(localCurrent) + remoteReleases.map { it.copy(isLatest = false) }
-                } else {
-                    remoteReleases
-                }
-            } else {
-                remoteReleases
-            }
+            val merged = mergeWithLocalFallback(
+                remoteReleases = remoteReleases,
+                installedVersion = normalizedInstalled
+            )
             merged to ChangelogSource.GITHUB
         } else {
             localFallback to ChangelogSource.LOCAL_FALLBACK
@@ -1185,33 +1260,7 @@ class WhatsNewRepository {
 
         if (built.isEmpty()) return emptyList()
 
-        val sorted = built.sortedWith { a, b ->
-            val aParts = GitHubUpdateManager.parseVersionComponents(a.version)
-            val bParts = GitHubUpdateManager.parseVersionComponents(b.version)
-            if (aParts != null && bParts != null) {
-                val maxLen = maxOf(aParts.size, bParts.size, 3)
-                var cmp = 0
-                for (i in 0 until maxLen) {
-                    val av = aParts.getOrElse(i) { 0 }
-                    val bv = bParts.getOrElse(i) { 0 }
-                    if (av != bv) {
-                        cmp = bv.compareTo(av)
-                        break
-                    }
-                }
-                cmp
-            } else {
-                0
-            }
-        }
-
-        return sorted.mapIndexed { index, entry ->
-            val normalizedEntry = GitHubUpdateManager.normalizeVersionTag(entry.version)
-            entry.copy(
-                isLatest = index == 0,
-                isCurrentInstalled = normalizedEntry.equals(normalizedInstalled, ignoreCase = true)
-            )
-        }
+        return sortAndMarkReleases(built, normalizedInstalled)
     }
 
     private fun fetchAndParseGitHubReleases(installedVersion: String): List<ReleaseNoteEntry> {
@@ -1246,5 +1295,66 @@ class WhatsNewRepository {
         private const val MAX_RELEASES_FETCH = 15
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 10_000
+
+        /**
+         * Merges remote GitHub Releases with bundled local entries so refresh never drops
+         * post-3.0.6 versions (e.g., v3.1.3 -> v3.1.2 -> v3.1.1 -> v3.0.6 -> v3.0.5) when
+         * GitHub hasn't published them yet, while still keeping any additional remote releases.
+         */
+        fun mergeWithLocalFallback(
+            remoteReleases: List<ReleaseNoteEntry>,
+            installedVersion: String = BuildConfig.VERSION_NAME
+        ): List<ReleaseNoteEntry> {
+            val normalizedInstalled = GitHubUpdateManager.normalizeVersionTag(installedVersion)
+                .ifBlank { BuildConfig.VERSION_NAME }
+            val byVersion = LinkedHashMap<String, ReleaseNoteEntry>()
+            for (local in LocalBundledChangelog.entries(normalizedInstalled)) {
+                val key = GitHubUpdateManager.normalizeVersionTag(local.version).lowercase(Locale.ROOT)
+                if (key.isNotBlank()) byVersion[key] = local
+            }
+            for (remote in remoteReleases) {
+                val key = GitHubUpdateManager.normalizeVersionTag(remote.version).lowercase(Locale.ROOT)
+                if (key.isBlank()) continue
+                val existing = byVersion[key]
+                if (existing == null || remote.highlightsEn.isNotEmpty()) {
+                    byVersion[key] = remote
+                }
+            }
+            return sortAndMarkReleases(byVersion.values.toList(), normalizedInstalled)
+        }
+
+        private fun sortAndMarkReleases(
+            entries: List<ReleaseNoteEntry>,
+            installedVersion: String
+        ): List<ReleaseNoteEntry> {
+            val normalizedInstalled = GitHubUpdateManager.normalizeVersionTag(installedVersion)
+                .ifBlank { BuildConfig.VERSION_NAME }
+            val sorted = entries.sortedWith { a, b ->
+                val aParts = GitHubUpdateManager.parseVersionComponents(a.version)
+                val bParts = GitHubUpdateManager.parseVersionComponents(b.version)
+                if (aParts != null && bParts != null) {
+                    val maxLen = maxOf(aParts.size, bParts.size, 3)
+                    var cmp = 0
+                    for (i in 0 until maxLen) {
+                        val av = aParts.getOrElse(i) { 0 }
+                        val bv = bParts.getOrElse(i) { 0 }
+                        if (av != bv) {
+                            cmp = bv.compareTo(av)
+                            break
+                        }
+                    }
+                    cmp
+                } else {
+                    0
+                }
+            }
+            return sorted.mapIndexed { index, entry ->
+                val normalizedEntry = GitHubUpdateManager.normalizeVersionTag(entry.version)
+                entry.copy(
+                    isLatest = index == 0,
+                    isCurrentInstalled = normalizedEntry.equals(normalizedInstalled, ignoreCase = true)
+                )
+            }
+        }
     }
 }

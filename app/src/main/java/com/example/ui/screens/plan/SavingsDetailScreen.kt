@@ -278,7 +278,7 @@ fun SavingsDetailScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(13.dp),
+                                        shape = CircleShape,
                                         color = accent.copy(alpha = if (isDark) 0.22f else 0.14f),
                                         modifier = Modifier.size(42.dp)
                                     ) {
@@ -691,7 +691,7 @@ fun SavingsDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = CircleShape,
                                     color = incomeColor.copy(alpha = if (isDark) 0.20f else 0.12f),
                                     modifier = Modifier.size(36.dp)
                                 ) {
@@ -1049,7 +1049,7 @@ private fun SavingsInstrumentEntryRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = CircleShape,
                 color = incomeColor.copy(alpha = if (isDark) 0.20f else 0.12f),
                 modifier = Modifier.size(40.dp)
             ) {
@@ -1473,7 +1473,7 @@ internal fun DpsInstallmentPayBottomSheet(
 
                         Spacer(modifier = Modifier.width(10.dp))
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = CircleShape,
                             color = accent.copy(alpha = if (isDark) 0.22f else 0.12f),
                             modifier = Modifier.size(34.dp)
                         ) {

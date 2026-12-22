@@ -55,6 +55,47 @@ internal fun buildAccountCardGradient(
     type: AccountType? = null,
     alpha: Float = 1f
 ): List<Color> {
+    when (baseColor) {
+        BankAmberMid, BankAmberDeep, BankAmberHighlight -> return listOf(
+            Color(0xFFEB900A).copy(alpha = alpha),
+            BankAmberMid.copy(alpha = alpha),
+            Color(0xFFB45309).copy(alpha = alpha),
+            BankAmberDeep.copy(alpha = alpha)
+        )
+        CreditSlateMid, CreditSlateDeep -> return listOf(
+            CreditSlateMid.copy(alpha = alpha),
+            Color(0xFF364459).copy(alpha = alpha),
+            Color(0xFF283548).copy(alpha = alpha),
+            CreditSlateDeep.copy(alpha = alpha)
+        )
+        BankIndigoBase, BankIndigoDeep, BankIndigoHighlight -> return listOf(
+            BankIndigoHighlight.copy(alpha = alpha),
+            Color(0xFF4252B4).copy(alpha = alpha),
+            BankIndigoBase.copy(alpha = alpha),
+            BankIndigoDeep.copy(alpha = alpha)
+        )
+        CreditAmberBase, CreditBronzeDeep -> return listOf(
+            CreditAmberBase.copy(alpha = alpha),
+            Color(0xFFA0480B).copy(alpha = alpha),
+            Color(0xFF8C3E0D).copy(alpha = alpha),
+            CreditBronzeDeep.copy(alpha = alpha)
+        )
+        CashEmeraldBase, CashEmeraldDeep -> return listOf(
+            CashEmeraldBase.copy(alpha = alpha),
+            Color(0xFF0A996C).copy(alpha = alpha),
+            Color(0xFF077B58).copy(alpha = alpha),
+            CashEmeraldDeep.copy(alpha = alpha)
+        )
+        MfsMagentaBase, MfsMagentaDeep -> return listOf(
+            MfsMagentaBase.copy(alpha = alpha),
+            Color(0xFFC62169).copy(alpha = alpha),
+            Color(0xFFB11B5B).copy(alpha = alpha),
+            MfsMagentaDeep.copy(alpha = alpha)
+        )
+    }
+    if (isMetallicGoldCard(baseColor)) {
+        return buildMetallicGoldCardGradient(alpha)
+    }
     val lum = baseColor.luminance()
     if (lum > 0.48f) {
         // Light metallic surfaces (e.g. Pearl Silver #D8DCE2): keep clean silver sheen for dark typography
@@ -100,6 +141,42 @@ internal fun buildAccountCardGradient(
         deepShadow.copy(alpha = alpha)
     )
 }
+
+internal val BankAmberDeep = Color(0xFF92400E)
+internal val BankAmberMid = Color(0xFFD97706)
+internal val BankAmberHighlight = Color(0xFFF59E0B)
+internal val CreditSlateDeep = Color(0xFF1E293B)
+internal val CreditSlateMid = Color(0xFF475569)
+
+internal val BankIndigoDeep = Color(0xFF1E2A78)
+internal val BankIndigoBase = Color(0xFF2E3FA8)
+internal val BankIndigoHighlight = Color(0xFF5C6BC0)
+internal val CreditBronzeDeep = Color(0xFF78350F)
+internal val CreditAmberBase = Color(0xFFB45309)
+internal val CashEmeraldDeep = Color(0xFF065F46)
+internal val CashEmeraldBase = Color(0xFF10B981)
+internal val MfsMagentaDeep = Color(0xFF9D174D)
+internal val MfsMagentaBase = Color(0xFFDB2777)
+
+internal val ChampagneGoldBase = Color(0xFF8C6218)
+internal val ChampagneGoldMid = Color(0xFFC89B3C)
+internal val ChampagneGoldHighlight = Color(0xFFF3D57E)
+
+internal fun isMetallicGoldCard(baseColor: Color): Boolean =
+    baseColor == ChampagneGoldMid ||
+        baseColor == ChampagneGoldBase ||
+        baseColor == ChampagneGoldHighlight
+
+/**
+ * Metallic Champagne Gold Bank card gradient (#F3D57E highlight -> #E2BE5B -> #C89B3C mid -> #8C6218 base)
+ * engineered for rich brushed-gold depth and crisp dark espresso ink contrast.
+ */
+internal fun buildMetallicGoldCardGradient(alpha: Float = 1f): List<Color> = listOf(
+    ChampagneGoldHighlight.copy(alpha = alpha),
+    Color(0xFFE2BE5B).copy(alpha = alpha),
+    ChampagneGoldMid.copy(alpha = alpha),
+    ChampagneGoldBase.copy(alpha = alpha)
+)
 
 private val UpayBrandYellow = Color(0xFFF9D800)
 private val UpayLegacyBlue = Color(0xFF005BAC)
@@ -596,6 +673,7 @@ internal fun AccountCardPatternCanvas(
     isMini: Boolean = false,
     useDarkAccentInk: Boolean = false,
     darkAccentInkColor: Color = Color(0xFF104C8E),
+    customColor: Color? = null,
     modifier: Modifier = Modifier
 ) {
     val pathA = remember { Path() }
@@ -1061,10 +1139,35 @@ internal fun AccountCardPatternCanvas(
                 val scale = (h / 180.dp.toPx()).coerceIn(0.32f, 1.25f)
                 val center = Offset(w * 0.80f, h * 0.50f)
                 val outerR = h * (if (isMini) 0.54f else 0.56f)
-                val primaryInk = if (useDarkAccentInk) Color(0xFF104C8E) else Color(0xFFE0E7FF)
-                val secondaryInk = if (useDarkAccentInk) Color(0xFF1E3A8A) else Color(0xFFA5B4FC)
-                val midnightMid = Color(0xFF131B45)
-                val midnightDeep = Color(0xFF090D24)
+                val rosetteHsl = customColor?.toHsl()
+                val primaryInk = if (rosetteHsl != null) {
+                    if (useDarkAccentInk) {
+                        hslToColor(rosetteHsl.h, (rosetteHsl.s * 0.75f).coerceIn(0.24f, 0.80f), 0.26f)
+                    } else {
+                        hslToColor(rosetteHsl.h, (rosetteHsl.s * 0.36f).coerceIn(0.14f, 0.48f), 0.92f)
+                    }
+                } else {
+                    if (useDarkAccentInk) Color(0xFF104C8E) else Color(0xFFE0E7FF)
+                }
+                val secondaryInk = if (rosetteHsl != null) {
+                    if (useDarkAccentInk) {
+                        hslToColor(rosetteHsl.h, (rosetteHsl.s * 0.78f).coerceIn(0.26f, 0.84f), 0.34f)
+                    } else {
+                        hslToColor(rosetteHsl.h, (rosetteHsl.s * 0.56f).coerceIn(0.22f, 0.72f), 0.80f)
+                    }
+                } else {
+                    if (useDarkAccentInk) Color(0xFF1E3A8A) else Color(0xFFA5B4FC)
+                }
+                val midnightMid = if (rosetteHsl != null) {
+                    hslToColor(rosetteHsl.h, (rosetteHsl.s * 0.72f).coerceIn(0.18f, 0.76f), 0.16f)
+                } else {
+                    Color(0xFF131B45)
+                }
+                val midnightDeep = if (rosetteHsl != null) {
+                    hslToColor(rosetteHsl.h, (rosetteHsl.s * 0.78f).coerceIn(0.20f, 0.80f), 0.09f)
+                } else {
+                    Color(0xFF090D24)
+                }
                 val boost = if (isMini) 1.24f else 1.0f
 
                 val strokeMain = (0.95.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.58.dp.toPx() else 0.62.dp.toPx())
@@ -1241,7 +1344,8 @@ internal fun AccountCardPatternCanvas(
                     pathA = pathA,
                     pathB = pathB,
                     isMini = isMini,
-                    useDarkAccentInk = useDarkAccentInk
+                    useDarkAccentInk = useDarkAccentInk,
+                    customColor = customColor
                 )
             }
 
@@ -1250,7 +1354,8 @@ internal fun AccountCardPatternCanvas(
                     pathA = pathA,
                     pathB = pathB,
                     isMini = isMini,
-                    useDarkAccentInk = useDarkAccentInk
+                    useDarkAccentInk = useDarkAccentInk,
+                    customColor = customColor
                 )
             }
 
@@ -1259,7 +1364,8 @@ internal fun AccountCardPatternCanvas(
                     pathA = pathA,
                     pathB = pathB,
                     isMini = isMini,
-                    useDarkAccentInk = useDarkAccentInk
+                    useDarkAccentInk = useDarkAccentInk,
+                    customColor = customColor
                 )
             }
 
@@ -1268,7 +1374,8 @@ internal fun AccountCardPatternCanvas(
                     pathA = pathA,
                     pathB = pathB,
                     isMini = isMini,
-                    useDarkAccentInk = useDarkAccentInk
+                    useDarkAccentInk = useDarkAccentInk,
+                    customColor = customColor
                 )
             }
 
@@ -1277,7 +1384,8 @@ internal fun AccountCardPatternCanvas(
                     pathA = pathA,
                     pathB = pathB,
                     isMini = isMini,
-                    useDarkAccentInk = useDarkAccentInk
+                    useDarkAccentInk = useDarkAccentInk,
+                    customColor = customColor
                 )
             }
 
@@ -1286,7 +1394,8 @@ internal fun AccountCardPatternCanvas(
                     pathA = pathA,
                     pathB = pathB,
                     isMini = isMini,
-                    useDarkAccentInk = useDarkAccentInk
+                    useDarkAccentInk = useDarkAccentInk,
+                    customColor = customColor
                 )
             }
 
@@ -1295,7 +1404,8 @@ internal fun AccountCardPatternCanvas(
                     pathA = pathA,
                     pathB = pathB,
                     isMini = isMini,
-                    useDarkAccentInk = useDarkAccentInk
+                    useDarkAccentInk = useDarkAccentInk,
+                    customColor = customColor
                 )
             }
 
@@ -1304,14 +1414,77 @@ internal fun AccountCardPatternCanvas(
                     pathA = pathA,
                     pathB = pathB,
                     isMini = isMini,
-                    useDarkAccentInk = useDarkAccentInk
+                    useDarkAccentInk = useDarkAccentInk,
+                    customColor = customColor
                 )
             }
 
             WalletCardDesign.INDIGO_GRID -> {
                 drawIndigoGridPattern(
                     isMini = isMini,
-                    useDarkAccentInk = useDarkAccentInk
+                    useDarkAccentInk = useDarkAccentInk,
+                    customColor = customColor
+                )
+            }
+
+            WalletCardDesign.MIDNIGHT_OBSIDIAN -> {
+                drawMidnightObsidianPattern(
+                    pathA = pathA,
+                    pathB = pathB,
+                    isMini = isMini,
+                    customColor = customColor
+                )
+            }
+
+            WalletCardDesign.LIQUID_MERCURY -> {
+                drawLiquidMercuryPattern(
+                    pathA = pathA,
+                    pathB = pathB,
+                    isMini = isMini,
+                    customColor = customColor
+                )
+            }
+
+            WalletCardDesign.EMERALD_FLUTED -> {
+                drawEmeraldFlutedPattern(
+                    isMini = isMini,
+                    customColor = customColor
+                )
+            }
+
+            WalletCardDesign.BURGUNDY_KINTSUGI -> {
+                drawBurgundyKintsugiPattern(
+                    pathA = pathA,
+                    pathB = pathB,
+                    isMini = isMini,
+                    customColor = customColor
+                )
+            }
+
+            WalletCardDesign.NAVY_CHEVRON -> {
+                drawNavyChevronPattern(
+                    pathA = pathA,
+                    isMini = isMini,
+                    customColor = customColor
+                )
+            }
+
+            WalletCardDesign.BI_TONAL_ANGLE -> {
+                drawBiTonalAnglePattern(
+                    pathA = pathA,
+                    pathB = pathB,
+                    isMini = isMini,
+                    customColor = customColor
+                )
+            }
+
+            WalletCardDesign.CROSSED_SPLIT -> {
+                drawCrossedSplitPattern(
+                    pathA = pathA,
+                    pathB = pathB,
+                    isMini = isMini,
+                    accountType = type,
+                    customColor = customColor
                 )
             }
         }

@@ -1,5 +1,7 @@
 package com.example.ui.screens.home
 
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -10,39 +12,39 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.TrendingUp
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,16 +61,20 @@ import com.example.data.backup.FinancialIntegrityValidator
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
+import com.example.ui.ActivityFilterType
+import com.example.ui.MainViewModel
+import com.example.ui.SubScreen
 import com.example.ui.components.BentoCardDefaults
+import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
-import com.example.ui.screens.transaction.DisableSheetForceDark
+import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.navigation.rememberScreenLazyListState
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.LocalThemeColorOption
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
-import com.example.ui.theme.isRoyalIndigoSignature
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
 import java.text.SimpleDateFormat
@@ -215,157 +221,126 @@ internal fun formatStreakDurationLabel(days: Int, isBangla: Boolean): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun resolveActiveMonthExpenseRange(language: AppLanguage): Pair<Pair<Long, Long>, String> {
+    val tz = FinancialIntegrityValidator.resolveActiveTimeZone()
+    val nowCal = FinancialIntegrityValidator.resolveActiveCalendar()
+    val year = nowCal.get(Calendar.YEAR)
+    val month = nowCal.get(Calendar.MONTH)
+
+    val startCal = Calendar.getInstance(tz).apply {
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, month)
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val endCal = Calendar.getInstance(tz).apply {
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, month)
+        set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }
+    val monthFmt = SimpleDateFormat("MMM yyyy", Locale.US)
+    val label = DateFormatter.localizeText(monthFmt.format(startCal.time), language)
+    return (startCal.timeInMillis to endCal.timeInMillis) to label
+}
+
 @Composable
-fun SpendingStreakBottomSheet(
-    transactions: List<TransactionEntity>,
-    budgets: List<BudgetEntity>,
-    currencySymbol: String,
-    isBalanceVisible: Boolean,
-    language: AppLanguage,
-    isBangla: Boolean,
-    isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
-    onDismiss: () -> Unit,
-    onViewFullInsights: () -> Unit
+fun SpendingStreakScreen(
+    viewModel: MainViewModel,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val themeColor = LocalThemeColorOption.current
-    val isRoyalIndigo = themeColor.isRoyalIndigoSignature()
+    val transactions by viewModel.transactions.collectAsState()
+    val budgets by viewModel.budgets.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    val widgetSettings by viewModel.widgetSettings.collectAsState()
+    val currentSubScreen by viewModel.currentSubScreen.collectAsState()
+
+    val isBalanceVisible = !widgetSettings.hideBalance
+    val language = settings?.language ?: AppLanguage.ENGLISH
+    val isBangla = language == AppLanguage.BANGLA
+    val currencySymbol = settings?.currencySymbol ?: "৳"
+    val isDarkTheme = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+
     val primaryColor = MaterialTheme.colorScheme.primary
     val primaryTint = if (isDarkTheme) lerp(primaryColor, Color.White, 0.28f) else primaryColor
     val greenTint = if (isDarkTheme) Color(0xFF34D399) else Color(0xFF059669)
     val redTint = if (isDarkTheme) Color(0xFFF87171) else Color(0xFFDC2626)
     val amberTint = if (isDarkTheme) Color(0xFFFBBF24) else Color(0xFFD97706)
 
-    val sheetContainerColor = remember(isDarkTheme, isRoyalIndigo, primaryColor) {
-        if (isDarkTheme) {
-            if (isRoyalIndigo) Color(0xFF141522) else lerp(Color(0xFF121720), primaryColor, 0.06f)
-        } else {
-            if (isRoyalIndigo) Color(0xFFF6F7FB) else lerp(Color(0xFFF6F8FA), primaryColor, 0.03f)
-        }
-    }
-
     val summary = remember(transactions, budgets) {
         computeSpendingStreakSummary(transactions, budgets)
     }
-
     val dayFormat = remember { SimpleDateFormat("dd MMM", Locale.US) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = sheetContainerColor,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 10.dp, bottom = 4.dp)
-                    .size(width = 40.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isDarkTheme) Color.White.copy(alpha = 0.22f)
-                        else Color(0xFF0F172A).copy(alpha = 0.16f)
-                    )
+    val listState = viewModel.rememberScreenLazyListState(
+        screenOverride = SubScreen.SPENDING_STREAK
+    )
+    val scrollLayout = rememberScrollAwareGlassLayout(
+        listState = listState,
+        defaultHeaderHeight = 68.dp,
+        extraTopGap = 12.dp,
+        bottomNavClearance = 32.dp
+    )
+
+    // Prevent rapid double-taps from double-popping or double-pushing routes.
+    var lastNavActionMs by remember { mutableLongStateOf(0L) }
+    val safeBack: () -> Unit = {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastNavActionMs > 420L) {
+            lastNavActionMs = now
+            onBack()
+        }
+    }
+    val safeOpenFilteredInsights: () -> Unit = {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastNavActionMs > 420L) {
+            lastNavActionMs = now
+            val (range, rangeLabel) = resolveActiveMonthExpenseRange(language)
+            viewModel.openFilteredReports(
+                category = null,
+                dateRange = range,
+                dateRangeLabel = rangeLabel,
+                filterType = ActivityFilterType.EXPENSES
             )
         }
+    }
+
+    BackHandler(enabled = currentSubScreen == SubScreen.SPENDING_STREAK) {
+        safeBack()
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("spending_streak_screen")
     ) {
-        DisableSheetForceDark()
-
-        Column(
+        LazyColumn(
+            state = listState,
             modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .testTag("spending_streak_bottom_sheet")
+                .fillMaxSize()
+                .recordFrostedBackdrop(
+                    scrollLayout.backdropState,
+                    listState,
+                    scrollLayout.contentGraphicsLayer
+                )
+                .testTag("spending_streak_lazy_column"),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = scrollLayout.contentPadding.calculateTopPadding(),
+                bottom = scrollLayout.contentPadding.calculateBottomPadding()
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Sheet Header
-            val titleText = if (isBangla) "ব্যয় নিয়ন্ত্রণ স্ট্রিক" else "Spending streak"
-            val subtitleText = if (isBangla) {
-                "দৈনিক গড় ব্যয়ের নিচে থাকার ধারাবাহিকতা"
-            } else {
-                "Days under your daily spending average"
-            }
-            val closeDesc = if (isBangla) "বন্ধ করুন" else "Close"
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isDarkTheme) Color(0xFFFB923C).copy(alpha = 0.18f) else Color(0xFFFFEDD5),
-                    border = BorderStroke(
-                        0.75.dp,
-                        if (isDarkTheme) Color(0xFFFB923C).copy(alpha = 0.30f) else Color(0xFFFED7AA)
-                    ),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(text = "🔥", fontSize = 22.sp)
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = titleText,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = bilingualFontFamily(titleText, OutfitFontFamily),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 19.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                    Text(
-                        text = subtitleText,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = bilingualFontFamily(subtitleText, OutfitFontFamily),
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(
-                                alpha = if (isDarkTheme) 0.45f else 0.65f
-                            )
-                        )
-                        .border(
-                            0.75.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                            CircleShape
-                        )
-                        .clickable(onClick = onDismiss)
-                        .testTag("spending_streak_sheet_close"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = closeDesc,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            // Scrollable Body
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // 1. Summary Tiles: Current Streak | Best Streak | Daily Average
+            // 1. Summary Tiles: Current Streak | Best Streak | Daily Average
+            item(key = "streak_summary_tiles") {
                 val currentLabel = if (isBangla) "বর্তমান" else "Current"
                 val bestLabel = if (isBangla) "সর্বোচ্চ" else "Best"
                 val avgLabel = if (isBangla) "দৈনিক গড়" else "Daily Avg"
@@ -415,8 +390,10 @@ fun SpendingStreakBottomSheet(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
 
-                // 2. Today's Pace Indicator
+            // 2. Today's Pace Indicator
+            item(key = "streak_today_pace") {
                 TranslucentCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -590,8 +567,10 @@ fun SpendingStreakBottomSheet(
                         )
                     }
                 }
+            }
 
-                // 3. Recent Day-by-Day Streak Tracker
+            // 3. Recent Day-by-Day Streak Tracker
+            item(key = "streak_recent_days") {
                 TranslucentCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -839,17 +818,11 @@ fun SpendingStreakBottomSheet(
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(4.dp))
             }
 
-            // 4. Subtle Bottom Action Button: View Full Insights
-            val insightsBtnLabel = if (isBangla) "বিস্তারিত ইনসাইটস দেখুন" else "View Full Insights"
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
+            // 4. Action Button: View Full Insights (pushes Filtered Reports above Spending Streak)
+            item(key = "streak_view_full_insights") {
+                val insightsBtnLabel = if (isBangla) "বিস্তারিত ইনসাইটস দেখুন" else "View Full Insights"
                 Surface(
                     shape = CircleShape,
                     color = primaryColor.copy(alpha = if (isDarkTheme) 0.18f else 0.10f),
@@ -859,10 +832,11 @@ fun SpendingStreakBottomSheet(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(top = 4.dp)
                         .minimumInteractiveComponentSize()
                         .height(48.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onViewFullInsights)
+                        .clickable(onClick = safeOpenFilteredInsights)
                         .testTag("spending_streak_view_insights_button")
                 ) {
                     Row(
@@ -896,6 +870,99 @@ fun SpendingStreakBottomSheet(
                             modifier = Modifier.size(12.dp)
                         )
                     }
+                }
+            }
+        }
+
+        // Liquid Glass Fixed Header with status-bar/cutout inset & scroll-beneath frost
+        val titleText = if (isBangla) "ব্যয় নিয়ন্ত্রণ স্ট্রিক" else "Spending streak"
+        val subtitleText = if (isBangla) {
+            "দৈনিক গড় ব্যয়ের নিচে থাকার ধারাবাহিকতা"
+        } else {
+            "Days under your daily spending average"
+        }
+        val backDesc = if (isBangla) "ফিরে যান" else "Back"
+
+        ScrollAwareFixedHeader(
+            layoutState = scrollLayout,
+            testTag = "spending_streak_header",
+            alwaysFrosted = true
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isDarkTheme) {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                            } else {
+                                Color.White.copy(alpha = 0.85f)
+                            }
+                        )
+                        .border(
+                            0.75.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
+                            CircleShape
+                        )
+                        .clickable(onClick = safeBack)
+                        .testTag("spending_streak_back_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = backDesc,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Surface(
+                    shape = CircleShape,
+                    color = if (isDarkTheme) Color(0xFFFB923C).copy(alpha = 0.18f) else Color(0xFFFFEDD5),
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (isDarkTheme) Color(0xFFFB923C).copy(alpha = 0.30f) else Color(0xFFFED7AA)
+                    ),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(text = "🔥", fontSize = 18.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = bilingualFontFamily(titleText, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = bilingualFontFamily(subtitleText, OutfitFontFamily),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

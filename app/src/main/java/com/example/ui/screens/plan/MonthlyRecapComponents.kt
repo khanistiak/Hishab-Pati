@@ -635,11 +635,11 @@ internal fun TopCategoriesBentoCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Tinted 38.dp entity squircle icon
+                        // Tinted 38.dp circular entity icon
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(CircleShape)
                                 .background(accentColor.copy(alpha = if (palette.isDark) 0.22f else 0.12f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -785,11 +785,11 @@ internal fun WalletUsageBentoCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Tinted 38.dp entity squircle icon
+                    // Tinted 38.dp circular entity icon
                     Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(CircleShape)
                             .background(accentColor.copy(alpha = if (palette.isDark) 0.22f else 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {

@@ -275,7 +275,7 @@ fun TransactionDetailsSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = CircleShape,
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.12f),
                                     modifier = Modifier.size(40.dp)
                                 ) {

@@ -5,8 +5,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -70,6 +74,7 @@ import androidx.compose.material3.Surface
 import com.example.ui.components.CompactSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.WalletCardDesign
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.noteFieldValue
 import com.example.data.local.entity.savingsInstallmentAmount
@@ -109,8 +115,11 @@ import com.example.ui.components.HishabPatiDatePickerDialog
 import com.example.ui.components.HishabPatiDatePickerStyle
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.pill3DActive
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
@@ -280,12 +289,18 @@ fun EditAccountScreen(
     var selectedColorHex by remember(account?.id) {
         mutableStateOf(
             account?.colorHex ?: when (selectedType) {
-                AccountType.CREDIT_CARD -> "#1E293B"
-                AccountType.CASH -> "#059669"
-                AccountType.MFS -> "#E2136E"
-                else -> "#2563EB"
+                AccountType.CREDIT_CARD -> "#475569"
+                AccountType.CASH -> "#10B981"
+                AccountType.MFS -> "#DB2777"
+                else -> "#2E3FA8"
             }
         )
+    }
+    var hasCustomColor by remember(account?.id) {
+        mutableStateOf(account?.resolveCustomCardColor() != null)
+    }
+    var selectedCardDesignOverride by remember(account?.id) {
+        mutableStateOf(account?.cardDesignOverride())
     }
     var includeInTotal by remember(account?.id) {
         mutableStateOf(account?.includeInTotal ?: true)
@@ -468,7 +483,7 @@ fun EditAccountScreen(
         try {
             Color(android.graphics.Color.parseColor(selectedColorHex))
         } catch (_: Exception) {
-            Color(0xFF2563EB)
+            Color(0xFF2E3FA8)
         }
     }
 
@@ -636,6 +651,11 @@ fun EditAccountScreen(
                                 trimmedInstitution
                             }
 
+                            notesBuilder.add("CustomColor:$hasCustomColor")
+                            selectedCardDesignOverride?.let { design ->
+                                notesBuilder.add("CardDesign:${design.storageKey}")
+                            }
+
                             viewModel.saveAccount(
                                 id = account?.id,
                                 name = name.trim().ifBlank {
@@ -712,19 +732,21 @@ fun EditAccountScreen(
                     .testTag("edit_account_lazy_column"),
                 contentPadding = glassLayout.contentPadding
             ) {
-                // 1. Live Bespoke Category Card Preview
+                // 1. Live Bespoke Category Card Preview (Spacious full-width proportions)
                 item {
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 8.dp)
                     ) {
+                        val previewHeight = resolveLargePaymentCardHeight(maxWidth)
                         val liveCardModel = AccountCardVisualModel(
                             name = name,
                             institution = if (selectedType == AccountType.MFS || selectedType == AccountType.OTHER) cleanMfsInstitution else institution,
                             type = selectedType,
                             balance = previewAmount,
                             baseColor = previewColor,
+                            customColor = if (hasCustomColor) previewColor else null,
                             last4 = previewLast4,
                             network = cardNetwork,
                             subtype = bankSubtype,
@@ -738,17 +760,21 @@ fun EditAccountScreen(
                             language = language,
                             cornerRadius = 22.dp,
                             shadowElevation = 6.dp,
+                            cardDesignOverride = selectedCardDesignOverride,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(186.dp)
+                                .height(previewHeight)
                                 .testTag("edit_account_live_preview_card")
                         )
                     }
                 }
 
-            // 3. Category Selector Tabs: [Account] [Credit Card] [Cash] [MFS]
+            // 3. Category Selector Tabs: [Account] [Credit Card] [Cash] [MFS] (3D pills)
             item {
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 val visibleTabs = remember { EditAccountTab.entries.toList() }
+                val tabCorner = 14.dp
+                val tabShape = RoundedCornerShape(tabCorner)
 
                 Row(
                     modifier = Modifier
@@ -767,69 +793,78 @@ fun EditAccountScreen(
                             EditAccountTab.MFS -> 0.80f
                         }
                         val tabLabel = if (isBn) tab.labelBn else tab.label
-                        Surface(
+                        Box(
                             modifier = Modifier
                                 .weight(tabWeight)
                                 .height(44.dp)
-                                .testTag("account_tab_${tab.name.lowercase()}"),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                            shadowElevation = if (isSelected) 3.dp else 1.dp,
-                            border = if (!isSelected) BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                            ) else null,
-                            onClick = {
-                                selectedTab = tab
-                                selectedType = when (tab) {
-                                    EditAccountTab.ACCOUNT -> AccountType.BANK
-                                    EditAccountTab.CREDIT_CARD -> AccountType.CREDIT_CARD
-                                    EditAccountTab.CASH -> AccountType.CASH
-                                    EditAccountTab.MFS -> AccountType.MFS
-                                }
-                                if (tab == EditAccountTab.MFS) {
-                                    if (institution.isBlank() || isDisallowedMfsProvider(institution)) {
-                                        institution = "bKash"
-                                        selectedColorHex = "#E2136E"
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.pill3DActive(
+                                            baseColor = MaterialTheme.colorScheme.primary,
+                                            cornerRadius = tabCorner,
+                                            isDark = isDark
+                                        )
+                                    } else {
+                                        Modifier
+                                            .background(segmentedTrackBackground(isDark), tabShape)
+                                            .border(1.dp, segmentedTrackBorder(isDark), tabShape)
                                     }
-                                } else if (tab != EditAccountTab.CASH && isDisallowedMfsProvider(institution)) {
-                                    institution = ""
-                                }
-                                if (isNewAccount) {
-                                    val mfsDefaultColors = AllConfigurableMfsProviders.map { it.brandColorHex }
-                                    val tabDefaults = listOf("#2563EB", "#1E293B", "#059669", "#4F46E5")
-                                    when (tab) {
-                                        EditAccountTab.ACCOUNT -> if (selectedColorHex in tabDefaults || selectedColorHex in mfsDefaultColors) selectedColorHex = "#2563EB"
-                                        EditAccountTab.CREDIT_CARD -> if (selectedColorHex in tabDefaults || selectedColorHex in mfsDefaultColors) selectedColorHex = "#1E293B"
-                                        EditAccountTab.CASH -> if (selectedColorHex in tabDefaults || selectedColorHex in mfsDefaultColors) selectedColorHex = "#059669"
-                                        EditAccountTab.MFS -> if (selectedColorHex in tabDefaults) {
-                                            if (institution.isBlank() || isDisallowedMfsProvider(institution)) institution = "bKash"
-                                            selectedColorHex = AllConfigurableMfsProviders.firstOrNull { it.name.equals(institution, ignoreCase = true) }?.brandColorHex ?: "#E2136E"
+                                )
+                                .clip(tabShape)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    selectedTab = tab
+                                    selectedType = when (tab) {
+                                        EditAccountTab.ACCOUNT -> AccountType.BANK
+                                        EditAccountTab.CREDIT_CARD -> AccountType.CREDIT_CARD
+                                        EditAccountTab.CASH -> AccountType.CASH
+                                        EditAccountTab.MFS -> AccountType.MFS
+                                    }
+                                    if (tab == EditAccountTab.MFS) {
+                                        if (institution.isBlank() || isDisallowedMfsProvider(institution)) {
+                                            institution = "bKash"
+                                            selectedColorHex = "#E2136E"
+                                        }
+                                    } else if (tab != EditAccountTab.CASH && isDisallowedMfsProvider(institution)) {
+                                        institution = ""
+                                    }
+                                    if (isNewAccount) {
+                                        val mfsDefaultColors = AllConfigurableMfsProviders.map { it.brandColorHex }
+                                        val tabDefaults = listOf(
+                                            "#2563EB", "#1E293B", "#475569", "#059669", "#4F46E5",
+                                            "#3949AB", "#2E3FA8", "#5C6BC0", "#1E2A78",
+                                            "#D97706", "#B45309", "#10B981", "#DB2777"
+                                        )
+                                        when (tab) {
+                                            EditAccountTab.ACCOUNT -> if (selectedColorHex in tabDefaults || selectedColorHex in mfsDefaultColors) selectedColorHex = "#2E3FA8"
+                                            EditAccountTab.CREDIT_CARD -> if (selectedColorHex in tabDefaults || selectedColorHex in mfsDefaultColors) selectedColorHex = "#475569"
+                                            EditAccountTab.CASH -> if (selectedColorHex in tabDefaults || selectedColorHex in mfsDefaultColors) selectedColorHex = "#10B981"
+                                            EditAccountTab.MFS -> if (selectedColorHex in tabDefaults) {
+                                                if (institution.isBlank() || isDisallowedMfsProvider(institution)) institution = "bKash"
+                                                selectedColorHex = AllConfigurableMfsProviders.firstOrNull { it.name.equals(institution, ignoreCase = true) }?.brandColorHex ?: "#DB2777"
+                                            }
                                         }
                                     }
                                 }
-                            }
+                                .padding(horizontal = 4.dp)
+                                .testTag("account_tab_${tab.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = tabLabel,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = bilingualFontFamily(tabLabel, OutfitFontFamily),
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        fontSize = if (isBn) 11.5.sp else 12.sp,
-                                        letterSpacing = (-0.1).sp
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text(
+                                text = tabLabel,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(tabLabel, OutfitFontFamily),
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                    fontSize = if (isBn) 11.5.sp else 12.sp,
+                                    letterSpacing = (-0.1).sp
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -1825,6 +1860,19 @@ fun EditAccountScreen(
                             .padding(16.dp)
                     ) {
                         val activeCategoryDesign = com.example.ui.theme.LocalCategoryCardDesigns.current.forType(selectedType)
+                        val effectiveCardDesign = selectedCardDesignOverride ?: activeCategoryDesign
+                        val hasAppearanceOverride = hasCustomColor || selectedCardDesignOverride != null
+                        val luxuryDesignOptions = remember {
+                            listOf(
+                                WalletCardDesign.MIDNIGHT_OBSIDIAN,
+                                WalletCardDesign.LIQUID_MERCURY,
+                                WalletCardDesign.EMERALD_FLUTED,
+                                WalletCardDesign.BURGUNDY_KINTSUGI,
+                                WalletCardDesign.NAVY_CHEVRON,
+                                WalletCardDesign.BI_TONAL_ANGLE,
+                                WalletCardDesign.CROSSED_SPLIT
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1839,9 +1887,9 @@ fun EditAccountScreen(
                                     )
                                 )
                                 val designBadgeText = if (isBn) {
-                                    "ডিজাইন: ${activeCategoryDesign.displayLabel(true)} · ব্যক্তিগত রঙ"
+                                    "ডিজাইন: ${effectiveCardDesign.displayLabel(true)}" + if (hasCustomColor) " · ব্যক্তিগত রঙ" else " · ডিফল্ট প্যালেট"
                                 } else {
-                                    "Design: ${activeCategoryDesign.displayLabel(false)} · Custom color"
+                                    "Design: ${effectiveCardDesign.displayLabel(false)}" + if (hasCustomColor) " · Custom color" else " · Preset palette"
                                 }
                                 Text(
                                     text = designBadgeText,
@@ -1855,17 +1903,98 @@ fun EditAccountScreen(
                                 )
                             }
 
-                            Text(
-                                text = currentColorName,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = com.example.ui.theme.OutfitFontFamily,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
+                            if (hasAppearanceOverride) {
+                                val resetText = if (isBn) "ডিফল্টে ফিরুন" else "Reset to default"
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            hasCustomColor = false
+                                            selectedCardDesignOverride = null
+                                            selectedColorHex = when (selectedType) {
+                                                AccountType.CREDIT_CARD -> "#475569"
+                                                AccountType.CASH -> "#10B981"
+                                                AccountType.MFS -> AllConfigurableMfsProviders.firstOrNull {
+                                                    it.name.equals(institution, ignoreCase = true)
+                                                }?.brandColorHex ?: "#DB2777"
+                                                else -> "#2E3FA8"
+                                            }
+                                        }
+                                        .testTag("edit_account_reset_card_appearance")
+                                ) {
+                                    Text(
+                                        text = resetText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = com.example.ui.theme.bilingualFontFamily(resetText, com.example.ui.theme.OutfitFontFamily),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.sp
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = currentColorName,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = com.example.ui.theme.OutfitFontFamily,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 )
-                            )
+                            }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Per-account luxury card style selector
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            item(key = "card_style_default") {
+                                val isDefaultSelected = selectedCardDesignOverride == null
+                                val defaultLabel = if (isBn) "ক্যাটাগরি ডিফল্ট" else "Category default"
+                                FilterChip(
+                                    selected = isDefaultSelected,
+                                    onClick = { selectedCardDesignOverride = null },
+                                    label = {
+                                        Text(
+                                            text = defaultLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = com.example.ui.theme.bilingualFontFamily(defaultLabel, com.example.ui.theme.OutfitFontFamily),
+                                                fontWeight = if (isDefaultSelected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("edit_account_card_style_default")
+                                )
+                            }
+                            items(luxuryDesignOptions, key = { it.storageKey }) { design ->
+                                val isSelectedDesign = selectedCardDesignOverride == design
+                                val styleLabel = design.displayLabel(isBn)
+                                FilterChip(
+                                    selected = isSelectedDesign,
+                                    onClick = { selectedCardDesignOverride = design },
+                                    label = {
+                                        Text(
+                                            text = styleLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = com.example.ui.theme.bilingualFontFamily(styleLabel, com.example.ui.theme.OutfitFontFamily),
+                                                fontWeight = if (isSelectedDesign) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("edit_account_card_style_${design.storageKey}")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1877,7 +2006,7 @@ fun EditAccountScreen(
                                 } catch (_: Exception) {
                                     Color(0xFF2563EB)
                                 }
-                                val isSelected = selectedColorHex.equals(preset.hex, ignoreCase = true)
+                                val isSelected = hasCustomColor && selectedColorHex.equals(preset.hex, ignoreCase = true)
 
                                 val isLightSwatch = color.luminance() > 0.48f
                                 Box(
@@ -1885,7 +2014,10 @@ fun EditAccountScreen(
                                         .size(44.dp)
                                         .clip(CircleShape)
                                         .background(color)
-                                        .clickable { selectedColorHex = preset.hex }
+                                        .clickable {
+                                            selectedColorHex = preset.hex
+                                            hasCustomColor = true
+                                        }
                                         .then(
                                             if (isSelected) {
                                                 Modifier.border(2.5.dp, MaterialTheme.colorScheme.onBackground, CircleShape)
@@ -2261,7 +2393,10 @@ fun EditAccountScreen(
         WalletColorPickerDialog(
             selectedColorHex = selectedColorHex,
             currentColorName = currentColorName,
-            onColorSelected = { selectedColorHex = it },
+            onColorSelected = {
+                selectedColorHex = it
+                hasCustomColor = true
+            },
             onDismiss = { showColorPaletteDialog = false }
         )
     }

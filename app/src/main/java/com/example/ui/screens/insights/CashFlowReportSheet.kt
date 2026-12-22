@@ -340,12 +340,12 @@ fun CashFlowReportModalSheet(
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
-                                .clip(RoundedCornerShape(13.dp))
+                                .clip(CircleShape)
                                 .background(headerAccentColor.copy(alpha = if (isDark) 0.18f else 0.12f))
                                 .border(
                                     width = 1.dp,
                                     color = headerAccentColor.copy(alpha = 0.32f),
-                                    shape = RoundedCornerShape(13.dp)
+                                    shape = CircleShape
                                 ),
                             contentAlignment = Alignment.Center
                         ) {

@@ -1,12 +1,18 @@
 package com.example.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,16 +21,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,9 +53,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +68,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -72,11 +84,20 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.ThemeMode
 import com.example.ui.MainViewModel
 import com.example.ui.components.BentoCardDefaults
+import com.example.ui.components.pill3DActive
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import com.example.ui.screens.accounts.AccountCardPatternCanvas
 import com.example.ui.screens.accounts.AccountCardVisualModel
 import com.example.ui.screens.accounts.Card3DLightingOverlay
 import com.example.ui.screens.accounts.HishabPatiAccountCard
+import com.example.ui.screens.accounts.ID1_CARD_ASPECT_RATIO
+import com.example.ui.screens.accounts.build3DSpecularRimBrush
 import com.example.ui.screens.accounts.buildAccountCardGradient
+import com.example.ui.screens.accounts.id1CornerRadius
+import com.example.ui.screens.accounts.isLuxuryMetalDesign
+import com.example.ui.screens.accounts.isMetallicGoldCard
+import com.example.ui.screens.accounts.resolveLargePaymentCardHeight
 import com.example.ui.screens.accounts.toCardVisualModel
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
@@ -94,6 +115,14 @@ private data class CardCategoryMeta(
     val defaultPreviewColor: Color
 )
 
+private data class CardDesignTabSnapshot(
+    val type: AccountType,
+    val meta: CardCategoryMeta,
+    val selectedDesign: WalletCardDesign,
+    val previewModel: AccountCardVisualModel,
+    val unifiedColor: Color
+)
+
 private val AllCardCategories = listOf(
     CardCategoryMeta(
         type = AccountType.BANK,
@@ -102,7 +131,7 @@ private val AllCardCategories = listOf(
         fullLabelEn = "Bank Account",
         fullLabelBn = "ব্যাংক অ্যাকাউন্ট",
         icon = Icons.Default.AccountBalance,
-        defaultPreviewColor = Color(0xFF2563EB)
+        defaultPreviewColor = Color(0xFF2E3FA8)
     ),
     CardCategoryMeta(
         type = AccountType.CREDIT_CARD,
@@ -111,7 +140,7 @@ private val AllCardCategories = listOf(
         fullLabelEn = "Credit Card",
         fullLabelBn = "ক্রেডিট কার্ড",
         icon = Icons.Default.CreditCard,
-        defaultPreviewColor = Color(0xFF1E293B)
+        defaultPreviewColor = Color(0xFF475569)
     ),
     CardCategoryMeta(
         type = AccountType.CASH,
@@ -120,7 +149,7 @@ private val AllCardCategories = listOf(
         fullLabelEn = "Cash",
         fullLabelBn = "নগদ টাকা",
         icon = Icons.Default.Payments,
-        defaultPreviewColor = Color(0xFF059669)
+        defaultPreviewColor = Color(0xFF10B981)
     ),
     CardCategoryMeta(
         type = AccountType.MFS,
@@ -129,7 +158,7 @@ private val AllCardCategories = listOf(
         fullLabelEn = "MFS Wallet",
         fullLabelBn = "MFS ওয়ালেট",
         icon = Icons.Default.PhoneAndroid,
-        defaultPreviewColor = Color(0xFFE2136E)
+        defaultPreviewColor = Color(0xFFDB2777)
     )
 )
 
@@ -150,6 +179,13 @@ private fun WalletCardDesign.subtitleLabel(isBangla: Boolean): String = when (th
     WalletCardDesign.AURORA_MIST -> if (isBangla) "নরম ল্যাভেন্ডার ও মিন্ট গ্রেডিয়েন্ট ঢেউ" else "Pastel lavender & mint mist waves"
     WalletCardDesign.BRONZE_DUNES -> if (isBangla) "সোনালী ও ব্রোঞ্জ বালিয়াড়ির স্তর" else "Warm bronze & gold dune contours"
     WalletCardDesign.INDIGO_GRID -> if (isBangla) "রয়্যাল ইন্ডিগোতে সূক্ষ্ম গ্রিড ও ক্রসহেয়ার" else "Fine coordinate grid & crosshairs"
+    WalletCardDesign.MIDNIGHT_OBSIDIAN -> if (isBangla) "অবসিডিয়ান ম্যাট ও টপোগ্রাফিক রেখা" else "Matte obsidian topographic relief"
+    WalletCardDesign.LIQUID_MERCURY -> if (isBangla) "তরল ক্রোম ও মিরর ফ্লুইড ঢেউ" else "Organic liquid chrome mirror wave"
+    WalletCardDesign.EMERALD_FLUTED -> if (isBangla) "এমেরাল্ড মেটাল ও ফ্লুটেড রিবস" else "Satin emerald & fluted metal ribs"
+    WalletCardDesign.BURGUNDY_KINTSUGI -> if (isBangla) "বার্গান্ডি সাফিয়ানো ও সোনালী রেখা" else "Saffiano oxblood & gold seam"
+    WalletCardDesign.NAVY_CHEVRON -> if (isBangla) "মিডনাইট নেভি ও নীল শেভরন" else "Midnight navy concentric chevrons"
+    WalletCardDesign.BI_TONAL_ANGLE -> if (isBangla) "চারকোল ও কোরাল ডাবল অ্যাঙ্গেল" else "Charcoal & coral double split"
+    WalletCardDesign.CROSSED_SPLIT -> if (isBangla) "কোণাকুণি ডুয়াল-প্যানেল কাট" else "Diagonal dual-panel cut"
 }
 
 @Composable
@@ -186,36 +222,50 @@ fun CardDesignSettingsScreen(
     }
 
     var selectedCategory by remember { mutableStateOf(AccountType.BANK) }
-    val selectedCategoryMeta = remember(selectedCategory) {
-        AllCardCategories.firstOrNull { it.type == selectedCategory } ?: AllCardCategories.first()
-    }
-    val selectedDesign = categoryCardDesigns.forType(selectedCategory)
-
     val designPages = remember { WalletCardDesign.entries.chunked(4) }
-    val initialPageForCategory = remember(selectedCategory) {
-        designPages.indexOfFirst { page -> selectedDesign in page }.coerceAtLeast(0)
-    }
-    val pagerState = rememberPagerState(
-        initialPage = initialPageForCategory,
+
+    // Dedicated pager state per category so switching tabs lands immediately on that
+    // category's saved design page without a 1-frame jump or cross-category scroll flash.
+    val bankPagerState = rememberPagerState(
+        initialPage = designPages.indexOfFirst { categoryCardDesigns.forType(AccountType.BANK) in it }.coerceAtLeast(0),
+        pageCount = { designPages.size }
+    )
+    val creditPagerState = rememberPagerState(
+        initialPage = designPages.indexOfFirst { categoryCardDesigns.forType(AccountType.CREDIT_CARD) in it }.coerceAtLeast(0),
+        pageCount = { designPages.size }
+    )
+    val cashPagerState = rememberPagerState(
+        initialPage = designPages.indexOfFirst { categoryCardDesigns.forType(AccountType.CASH) in it }.coerceAtLeast(0),
+        pageCount = { designPages.size }
+    )
+    val mfsPagerState = rememberPagerState(
+        initialPage = designPages.indexOfFirst { categoryCardDesigns.forType(AccountType.MFS) in it }.coerceAtLeast(0),
         pageCount = { designPages.size }
     )
 
-    // Scroll horizontally to show the active category's selected design when switching tabs
-    LaunchedEffect(selectedCategory) {
-        val targetPage = designPages.indexOfFirst { page -> selectedDesign in page }.coerceAtLeast(0)
-        if (pagerState.currentPage != targetPage) {
-            pagerState.animateScrollToPage(targetPage)
-        }
+    fun pagerForCategory(type: AccountType): PagerState = when (type) {
+        AccountType.BANK -> bankPagerState
+        AccountType.CREDIT_CARD -> creditPagerState
+        AccountType.CASH -> cashPagerState
+        AccountType.MFS -> mfsPagerState
+        AccountType.OTHER -> bankPagerState
     }
+
+    val activePagerState = pagerForCategory(selectedCategory)
 
     BackHandler {
         onBack()
     }
 
-    val previewAccountModel = remember(selectedCategory, accounts, language) {
+    // Build preview, meta, design, and tint as a single atomic snapshot so no stale frame
+    // from the previous category can ever briefly appear during a tab switch.
+    val activeSnapshot = remember(selectedCategory, categoryCardDesigns, accounts, language) {
+        val meta = AllCardCategories.firstOrNull { it.type == selectedCategory } ?: AllCardCategories.first()
+        val design = categoryCardDesigns.forType(selectedCategory)
+        val unifiedColor = meta.defaultPreviewColor
         val existingAccount = accounts.firstOrNull { !it.isHidden && it.type == selectedCategory }
             ?: accounts.firstOrNull { it.type == selectedCategory }
-        if (existingAccount != null) {
+        val baseModel = if (existingAccount != null) {
             existingAccount.toCardVisualModel()
         } else {
             when (selectedCategory) {
@@ -224,7 +274,7 @@ fun CardDesignSettingsScreen(
                     institution = "CITY BANK PLC",
                     type = AccountType.BANK,
                     balance = 142500.0,
-                    baseColor = Color(0xFF2563EB),
+                    baseColor = Color(0xFF2E3FA8),
                     last4 = "4821",
                     subtype = if (isBangla) "সেভিংস" else "Savings"
                 )
@@ -233,7 +283,7 @@ fun CardDesignSettingsScreen(
                     institution = "EASTERN BANK PLC",
                     type = AccountType.CREDIT_CARD,
                     balance = 38400.0,
-                    baseColor = Color(0xFF1E293B),
+                    baseColor = Color(0xFF475569),
                     last4 = "9042",
                     network = "VISA"
                 )
@@ -242,7 +292,7 @@ fun CardDesignSettingsScreen(
                     institution = "",
                     type = AccountType.CASH,
                     balance = 14850.0,
-                    baseColor = Color(0xFF059669),
+                    baseColor = Color(0xFF10B981),
                     location = if (isBangla) "দৈনন্দিন ওয়ালেট" else "Everyday Wallet"
                 )
                 AccountType.MFS -> AccountCardVisualModel(
@@ -250,7 +300,7 @@ fun CardDesignSettingsScreen(
                     institution = "bKash",
                     type = AccountType.MFS,
                     balance = 26700.0,
-                    baseColor = Color(0xFFE2136E),
+                    baseColor = Color(0xFFDB2777),
                     last4 = "7319",
                     tier = "Personal"
                 )
@@ -259,11 +309,35 @@ fun CardDesignSettingsScreen(
                     institution = "",
                     type = AccountType.BANK,
                     balance = 25000.0,
-                    baseColor = Color(0xFF4F46E5)
+                    baseColor = Color(0xFF2E3FA8)
                 )
             }
         }
+        CardDesignTabSnapshot(
+            type = selectedCategory,
+            meta = meta,
+            selectedDesign = design,
+            previewModel = baseModel.copy(
+                baseColor = unifiedColor,
+                customColor = unifiedColor
+            ),
+            unifiedColor = unifiedColor
+        )
     }
+
+    // Keep the top-level category color synchronized for the sliding 3D tab pill
+    val targetPillColor = remember(activeSnapshot.type, isDarkAppearance) {
+        when (activeSnapshot.type) {
+            AccountType.BANK -> Color(0xFF2E3FA8)
+            AccountType.CREDIT_CARD -> Color(0xFF475569)
+            AccountType.CASH -> if (isDarkAppearance) Color(0xFF10B981) else Color(0xFF059669)
+            AccountType.MFS -> Color(0xFFDB2777)
+            AccountType.OTHER -> Color(0xFF2E3FA8)
+        }
+    }
+    val density = LocalDensity.current
+    val tabOffsetsPx = remember { mutableStateMapOf<Int, Float>() }
+    val tabWidthsPx = remember { mutableStateMapOf<Int, Float>() }
 
     BoxWithConstraints(
         modifier = modifier
@@ -277,8 +351,9 @@ fun CardDesignSettingsScreen(
         val needsTinySplitScroll = safeHeight < 540.dp
 
         val sectionSpacing = ((safeHeight - 560.dp) * 0.032f + 8.dp).coerceIn(8.dp, 14.dp)
-        val previewHeight = (safeHeight * 0.245f).coerceIn(150.dp, 190.dp)
-        val swatchHeight = (safeHeight * 0.102f).coerceIn(56.dp, 80.dp)
+        val previewCardWidth = (maxWidth.coerceAtMost(600.dp) - 40.dp).coerceAtLeast(240.dp)
+        val previewHeight = resolveLargePaymentCardHeight(previewCardWidth)
+        val swatchHeight = (safeHeight * 0.100f).coerceIn(56.dp, 78.dp)
         val tabHeight = if (isCompactHeight) 38.dp else 42.dp
         val gridRowGap = if (isCompactHeight) 8.dp else 10.dp
 
@@ -352,7 +427,7 @@ fun CardDesignSettingsScreen(
                     )
                 }
 
-                val currentPageNum = CurrencyFormatter.formatNumber(pagerState.currentPage + 1, language)
+                val currentPageNum = CurrencyFormatter.formatNumber(activePagerState.currentPage + 1, language)
                 val totalPagesNum = CurrencyFormatter.formatNumber(designPages.size, language)
                 val pageBadgeText = "$currentPageNum/$totalPagesNum"
                 Surface(
@@ -377,193 +452,294 @@ fun CardDesignSettingsScreen(
                 }
             }
 
-            // 2. Category Switcher Pill (Bank | Credit | Cash | MFS)
-            Surface(
+            // 2. Smooth Sliding Category Switcher Pill (Bank | Credit | Cash | MFS)
+            val switcherShape = RoundedCornerShape(16.dp)
+            val tabShape = RoundedCornerShape(12.dp)
+            val selectedTabIndex = AllCardCategories.indexOfFirst { it.type == activeSnapshot.type }.coerceAtLeast(0)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = BentoCardDefaults.containerColor(isDarkAppearance),
-                border = BentoCardDefaults.borderStroke(isDarkAppearance),
-                shadowElevation = BentoCardDefaults.DefaultElevation
+                    .padding(horizontal = 20.dp)
+                    .background(segmentedTrackBackground(isDarkAppearance), switcherShape)
+                    .border(1.dp, segmentedTrackBorder(isDarkAppearance), switcherShape)
+                    .padding(4.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    AllCardCategories.forEach { category ->
-                        val isSelected = selectedCategory == category.type
-                        val tabLabel = if (isBangla) category.shortLabelBn else category.shortLabelEn
-                        val tabBg by animateColorAsState(
-                            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            animationSpec = tween(180),
-                            label = "card_tab_bg"
-                        )
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(tabHeight)
-                                .testTag("card_design_tab_${category.type.name.lowercase()}"),
-                            shape = RoundedCornerShape(12.dp),
-                            color = tabBg,
-                            shadowElevation = if (isSelected) 2.dp else 0.dp,
-                            onClick = {
-                                AppHaptics.performTap(view, hapticsEnabled)
-                                selectedCategory = category.type
-                            }
-                        ) {
-                            Row(
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val tabGap = 4.dp
+                    val tabCount = AllCardCategories.size
+                    val fallbackTabWidth = (maxWidth - tabGap * (tabCount - 1)) / tabCount
+                    val targetOffsetDp = with(density) {
+                        (tabOffsetsPx[selectedTabIndex] ?: ((fallbackTabWidth + tabGap).toPx() * selectedTabIndex)).toDp()
+                    }
+                    val targetWidthDp = with(density) {
+                        (tabWidthsPx[selectedTabIndex] ?: fallbackTabWidth.toPx()).toDp()
+                    }
+                    val indicatorOffset by animateDpAsState(
+                        targetValue = targetOffsetDp,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "card_tab_3d_offset"
+                    )
+                    val indicatorWidth by animateDpAsState(
+                        targetValue = targetWidthDp,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "card_tab_3d_width"
+                    )
+                    val animatedPillColor by animateColorAsState(
+                        targetValue = targetPillColor,
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        label = "card_tab_3d_color"
+                    )
+
+                    // Continuous sliding 3D pill with diffused color-matched bottom glow
+                    Box(
+                        modifier = Modifier
+                            .offset(x = indicatorOffset)
+                            .width(indicatorWidth)
+                            .height(tabHeight)
+                            .pill3DActive(
+                                baseColor = animatedPillColor,
+                                cornerRadius = 12.dp,
+                                isDark = isDarkAppearance
+                            )
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(tabGap)
+                    ) {
+                        AllCardCategories.forEachIndexed { index, category ->
+                            val isSelected = activeSnapshot.type == category.type
+                            val tabLabel = if (isBangla) category.shortLabelBn else category.shortLabelEn
+                            val tabContentTint by animateColorAsState(
+                                targetValue = if (isSelected) {
+                                    Color.White
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                },
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                label = "card_tab_content_tint_$index"
+                            )
+                            val tabInteraction = remember { MutableInteractionSource() }
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 4.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .weight(1f)
+                                    .height(tabHeight)
+                                    .onGloballyPositioned { coordinates ->
+                                        val parentX = coordinates.positionInParent().x
+                                        val w = coordinates.size.width.toFloat()
+                                        if (tabOffsetsPx[index] != parentX) tabOffsetsPx[index] = parentX
+                                        if (tabWidthsPx[index] != w) tabWidthsPx[index] = w
+                                    }
+                                    .clip(tabShape)
+                                    .clickable(
+                                        interactionSource = tabInteraction,
+                                        indication = null,
+                                        onClick = {
+                                            if (selectedCategory != category.type) {
+                                                AppHaptics.performTap(view, hapticsEnabled)
+                                                selectedCategory = category.type
+                                            }
+                                        }
+                                    )
+                                    .testTag("card_design_tab_${category.type.name.lowercase()}"),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = category.icon,
-                                    contentDescription = tabLabel,
-                                    tint = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                                    },
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = tabLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = bilingualFontFamily(tabLabel, OutfitFontFamily),
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                                        },
-                                        fontSize = 12.sp
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = category.icon,
+                                        contentDescription = tabLabel,
+                                        tint = tabContentTint,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = tabLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = bilingualFontFamily(tabLabel, OutfitFontFamily),
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = tabContentTint,
+                                            fontSize = 12.sp
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 3. Full Live Card Preview for Selected Category
-            HishabPatiAccountCard(
-                model = previewAccountModel,
-                currencySymbol = currencySymbol,
-                language = language,
-                cornerRadius = 22.dp,
-                shadowElevation = 8.dp,
-                cardDesignOverride = selectedDesign,
+            // 3. Full-width spacious Live Card Preview with smooth atomic Crossfade
+            //    Keep the elevation outside Crossfade so shadows never flicker during fades.
+            val livePreviewShadowColor by animateColorAsState(
+                targetValue = activeSnapshot.unifiedColor,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "card_preview_shadow_color"
+            )
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .height(previewHeight)
-                    .testTag("card_design_live_preview")
-            )
-
-            // 4. Design Section Title + Selected Badge
-            val sectionTitle = if (isBangla) {
-                "${selectedCategoryMeta.fullLabelBn} ডিজাইন"
-            } else {
-                "${selectedCategoryMeta.fullLabelEn.uppercase()} DESIGN"
-            }
-            val activeName = selectedDesign.displayLabel(isBangla)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .background(Color.Transparent, RoundedCornerShape(22.dp))
+                    .let { base ->
+                        base.pill3DActive(
+                            baseColor = livePreviewShadowColor.copy(alpha = if (isDarkAppearance) 0.30f else 0.20f),
+                            cornerRadius = 22.dp,
+                            isDark = isDarkAppearance,
+                            shadowScale = 0.8f
+                        )
+                    }
             ) {
-                Text(
-                    text = sectionTitle,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = bilingualFontFamily(sectionTitle, OutfitFontFamily),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.56f),
-                        letterSpacing = 0.9.sp,
-                        fontSize = 11.sp
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkAppearance) 0.20f else 0.09f)
-                ) {
-                    Text(
-                        text = activeName,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = bilingualFontFamily(activeName, OutfitFontFamily),
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDarkAppearance) {
-                                androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.36f)
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            fontSize = 11.5.sp
-                        ),
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                Crossfade(
+                    targetState = activeSnapshot,
+                    animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                    label = "card_design_live_preview_crossfade",
+                    modifier = Modifier.fillMaxSize()
+                ) { snapshot ->
+                    HishabPatiAccountCard(
+                        model = snapshot.previewModel,
+                        currencySymbol = currencySymbol,
+                        language = language,
+                        cornerRadius = 22.dp,
+                        shadowElevation = 0.dp,
+                        cardDesignOverride = snapshot.selectedDesign,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("card_design_live_preview")
                     )
                 }
             }
 
-            // 5. Horizontally Scrollable 2x2 Design Selector (4 designs visible per page)
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                pageSpacing = 12.dp,
+            // 4. Design Section Title + Selected Badge (synchronized Crossfade)
+            Crossfade(
+                targetState = activeSnapshot,
+                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                label = "card_design_header_crossfade",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) { snapshot ->
+                val sectionTitle = if (isBangla) {
+                    "${snapshot.meta.fullLabelBn} ডিজাইন"
+                } else {
+                    "${snapshot.meta.fullLabelEn.uppercase()} DESIGN"
+                }
+                val activeName = snapshot.selectedDesign.displayLabel(isBangla)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(sectionTitle, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.56f),
+                            letterSpacing = 0.9.sp,
+                            fontSize = 11.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkAppearance) 0.20f else 0.09f)
+                    ) {
+                        Text(
+                            text = activeName,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = bilingualFontFamily(activeName, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDarkAppearance) {
+                                    androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.36f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                fontSize = 11.5.sp
+                            ),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            // 5. Horizontally Scrollable 2x2 Design Selector with fast category Crossfade
+            //    Keyed strictly by category so tapping a swatch updates immediately with zero fade.
+            Crossfade(
+                targetState = activeSnapshot.type,
+                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                label = "card_design_grid_crossfade",
                 modifier = Modifier
                     .fillMaxWidth()
                     .let { base ->
                         if (!needsTinySplitScroll) base.weight(1f, fill = false) else base
                     }
-                    .testTag("card_design_pager")
-            ) { pageIndex ->
-                val pageDesigns = designPages[pageIndex]
-                val rows = pageDesigns.chunked(2)
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(gridRowGap)
-                ) {
-                    rows.forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            pair.forEach { design ->
-                                val isDesignSelected = selectedDesign == design
-                                CardDesignGridOptionCard(
-                                    design = design,
-                                    categoryType = selectedCategory,
-                                    previewColor = previewAccountModel.baseColor,
-                                    swatchHeight = swatchHeight,
-                                    isSelected = isDesignSelected,
-                                    isDark = isDarkAppearance,
-                                    isBangla = isBangla,
-                                    onClick = {
-                                        AppHaptics.performTap(view, hapticsEnabled)
-                                        viewModel.setCategoryCardDesign(selectedCategory, design)
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("card_design_option_${design.storageKey}")
-                                )
-                            }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+            ) { tabCategory ->
+                val tabMeta = AllCardCategories.firstOrNull { it.type == tabCategory } ?: AllCardCategories.first()
+                val tabColor = tabMeta.defaultPreviewColor
+                val tabSelectedDesign = categoryCardDesigns.forType(tabCategory)
+                val tabPagerState = pagerForCategory(tabCategory)
+                HorizontalPager(
+                    state = tabPagerState,
+                    beyondViewportPageCount = 1,
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    pageSpacing = 12.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("card_design_pager")
+                ) { pageIndex ->
+                    val pageDesigns = designPages[pageIndex]
+                    val rows = pageDesigns.chunked(2)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(gridRowGap)
+                    ) {
+                        rows.forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pair.forEach { design ->
+                                    val isDesignSelected = tabSelectedDesign == design
+                                    CardDesignGridOptionCard(
+                                        design = design,
+                                        categoryType = tabCategory,
+                                        previewColor = tabColor,
+                                        customColor = tabColor,
+                                        swatchHeight = swatchHeight,
+                                        isSelected = isDesignSelected,
+                                        isDark = isDarkAppearance,
+                                        isBangla = isBangla,
+                                        onClick = {
+                                            AppHaptics.performTap(view, hapticsEnabled)
+                                            viewModel.setCategoryCardDesign(tabCategory, design)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("card_design_option_${design.storageKey}")
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -579,7 +755,7 @@ fun CardDesignSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 designPages.indices.forEach { index ->
-                    val isPageSelected = pagerState.currentPage == index
+                    val isPageSelected = activePagerState.currentPage == index
                     val dotWidth by animateDpAsState(
                         targetValue = if (isPageSelected) 22.dp else 7.dp,
                         animationSpec = tween(220),
@@ -604,7 +780,7 @@ fun CardDesignSettingsScreen(
                             .clickable {
                                 AppHaptics.performTap(view, hapticsEnabled)
                                 coroutineScope.launch {
-                                    pagerState.animateScrollToPage(index)
+                                    activePagerState.animateScrollToPage(index)
                                 }
                             }
                             .testTag("card_design_page_dot_$index")
@@ -661,6 +837,7 @@ private fun CardDesignGridOptionCard(
     design: WalletCardDesign,
     categoryType: AccountType,
     previewColor: Color,
+    customColor: Color?,
     swatchHeight: Dp,
     isSelected: Boolean,
     isDark: Boolean,
@@ -688,10 +865,12 @@ private fun CardDesignGridOptionCard(
     }
 
     Surface(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = containerBg,
-        shadowElevation = if (isSelected) 4.dp else 1.5.dp,
+        shadowElevation = 0.dp,
         border = if (isSelected) {
             BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
         } else {
@@ -704,25 +883,37 @@ private fun CardDesignGridOptionCard(
                 .padding(7.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val isLuxurySwatch = design.isLuxuryMetalDesign()
+            val swatchShape = RoundedCornerShape(13.dp)
+            val swatchRimBrush = remember { build3DSpecularRimBrush() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(swatchHeight)
-                    .clip(RoundedCornerShape(13.dp))
+                    .clip(swatchShape)
                     .background(swatchGradient)
+                    .border(
+                        width = if (isLuxurySwatch) 0.85.dp else 0.6.dp,
+                        brush = swatchRimBrush,
+                        shape = swatchShape
+                    )
             ) {
-                val isLightSwatchSurface = previewColor.luminance() > 0.48f
+                val isGoldSwatch = !isLuxurySwatch && isMetallicGoldCard(previewColor)
+                val isLightSwatchSurface = !isLuxurySwatch && (isGoldSwatch || previewColor.luminance() > 0.48f)
+                val swatchDarkInk = if (isGoldSwatch) Color(0xFF5C3E0E) else Color(0xFF1E293B)
+                val swatchDarkShadow = if (isGoldSwatch) Color(0xFF5C3E0E) else Color(0xFF334155)
                 AccountCardPatternCanvas(
                     type = categoryType,
                     design = design,
                     isMini = false,
                     useDarkAccentInk = isLightSwatchSurface,
-                    darkAccentInkColor = Color(0xFF1E293B),
+                    darkAccentInkColor = swatchDarkInk,
+                    customColor = customColor,
                     modifier = Modifier.fillMaxSize()
                 )
                 Card3DLightingOverlay(
                     isLightSurface = isLightSwatchSurface,
-                    darkShadowTint = Color(0xFF334155),
+                    darkShadowTint = swatchDarkShadow,
                     modifier = Modifier.fillMaxSize()
                 )
 

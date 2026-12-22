@@ -528,7 +528,7 @@ fun WidgetSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = CircleShape,
                                 color = primaryColor.copy(alpha = if (isDark) 0.18f else 0.11f),
                                 modifier = Modifier.size(38.dp)
                             ) {
@@ -1919,7 +1919,7 @@ private fun WidgetSelectableOptionRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             color = effectiveTint.copy(alpha = if (isDark) 0.18f else 0.11f),
             modifier = Modifier.size(38.dp)
         ) {

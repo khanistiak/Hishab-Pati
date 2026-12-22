@@ -310,10 +310,14 @@ object FinancialIntegrityValidator {
         anchorYear: Int,
         anchorMonthZeroBased: Int,
         billingCycleStartDay: Int,
-        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride,
+        cycleDurationDays: Int = 0,
+        cycleEndDay: Int = 0
     ): BillingCyclePeriod {
         val tz = resolveActiveTimeZone(overrideTimeZone)
         val configured = billingCycleStartDay.coerceIn(1, 31)
+        val validDurationDays = cycleDurationDays.coerceIn(0, 31)
+        val validEndDay = cycleEndDay.coerceIn(0, 31)
 
         // Normalize anchorYear/anchorMonthZeroBased safely if out of 0..11 range
         val anchorNormCal = Calendar.getInstance(tz).apply {
@@ -340,18 +344,42 @@ object FinancialIntegrityValidator {
         }
         val startMillis = startCal.timeInMillis
 
-        val nextAnchorYear = if (normMonth == Calendar.DECEMBER) normYear + 1 else normYear
-        val nextAnchorMonth = if (normMonth == Calendar.DECEMBER) Calendar.JANUARY else normMonth + 1
-        val clampedNextStartDay = configured.coerceIn(1, maxDayInMonth(nextAnchorYear, nextAnchorMonth, tz))
-
-        val endExclusiveCal = Calendar.getInstance(tz).apply {
-            set(Calendar.YEAR, nextAnchorYear)
-            set(Calendar.MONTH, nextAnchorMonth)
-            set(Calendar.DAY_OF_MONTH, clampedNextStartDay)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+        val endExclusiveCal: Calendar = when {
+            validEndDay in 1..31 -> {
+                val endInSameMonth = validEndDay >= clampedStartDay
+                val endYearAnchor = if (endInSameMonth) normYear else if (normMonth == Calendar.DECEMBER) normYear + 1 else normYear
+                val endMonthAnchor = if (endInSameMonth) normMonth else if (normMonth == Calendar.DECEMBER) Calendar.JANUARY else normMonth + 1
+                val clampedEnd = validEndDay.coerceIn(1, maxDayInMonth(endYearAnchor, endMonthAnchor, tz))
+                Calendar.getInstance(tz).apply {
+                    set(Calendar.YEAR, endYearAnchor)
+                    set(Calendar.MONTH, endMonthAnchor)
+                    set(Calendar.DAY_OF_MONTH, clampedEnd)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                    add(Calendar.DAY_OF_MONTH, 1)
+                }
+            }
+            validDurationDays > 0 -> {
+                (startCal.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_MONTH, validDurationDays)
+                }
+            }
+            else -> {
+                val nextAnchorYear = if (normMonth == Calendar.DECEMBER) normYear + 1 else normYear
+                val nextAnchorMonth = if (normMonth == Calendar.DECEMBER) Calendar.JANUARY else normMonth + 1
+                val clampedNextStartDay = configured.coerceIn(1, maxDayInMonth(nextAnchorYear, nextAnchorMonth, tz))
+                Calendar.getInstance(tz).apply {
+                    set(Calendar.YEAR, nextAnchorYear)
+                    set(Calendar.MONTH, nextAnchorMonth)
+                    set(Calendar.DAY_OF_MONTH, clampedNextStartDay)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+            }
         }
         val endExclusiveMillis = endExclusiveCal.timeInMillis
 
@@ -362,6 +390,7 @@ object FinancialIntegrityValidator {
             .toInt()
             .coerceAtLeast(1)
 
+        val hasCustomDuration = validDurationDays > 0 || validEndDay in 1..31
         return BillingCyclePeriod(
             anchorYear = normYear,
             anchorMonth = normMonth,
@@ -374,7 +403,7 @@ object FinancialIntegrityValidator {
             endMonth = inclusiveEndCal.get(Calendar.MONTH),
             endDay = inclusiveEndCal.get(Calendar.DAY_OF_MONTH),
             totalDays = totalDays,
-            isCustom = configured > 1,
+            isCustom = configured > 1 || hasCustomDuration,
             configuredStartDay = configured
         )
     }
@@ -384,9 +413,18 @@ object FinancialIntegrityValidator {
         anchorYear: Int,
         anchorMonthZeroBased: Int,
         billingCycleStartDay: Int,
-        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride,
+        cycleDurationDays: Int = 0,
+        cycleEndDay: Int = 0
     ): Boolean {
-        val period = getBillingCyclePeriod(anchorYear, anchorMonthZeroBased, billingCycleStartDay, overrideTimeZone)
+        val period = getBillingCyclePeriod(
+            anchorYear = anchorYear,
+            anchorMonthZeroBased = anchorMonthZeroBased,
+            billingCycleStartDay = billingCycleStartDay,
+            overrideTimeZone = overrideTimeZone,
+            cycleDurationDays = cycleDurationDays,
+            cycleEndDay = cycleEndDay
+        )
         return timestamp in period.startMillis until period.endExclusiveMillis
     }
 
@@ -463,6 +501,231 @@ object FinancialIntegrityValidator {
             val sYr = if (isBangla) toBn(period.startYear) else period.startYear.toString()
             val eYr = if (isBangla) toBn(period.endYear) else period.endYear.toString()
             if (isBangla) "$startD $startM, $sYr – $endD $endM, $eYr" else "$startM $startD, $sYr – $endM $endD, $eYr"
+        }
+    }
+
+    data class BudgetDateWindow(
+        val startMillis: Long,
+        val endInclusiveMillis: Long,
+        val endExclusiveMillis: Long,
+        val totalDays: Int,
+        val hasCustomEndDate: Boolean,
+        val startYear: Int,
+        val startMonth: Int,
+        val startDay: Int,
+        val endYear: Int,
+        val endMonth: Int,
+        val endDay: Int
+    )
+
+    fun normalizeDayStartMillis(
+        millis: Long,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+    ): Long {
+        val tz = resolveActiveTimeZone(overrideTimeZone)
+        return Calendar.getInstance(tz).apply {
+            timeInMillis = millis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    fun addDaysStartMillis(
+        startDayMillis: Long,
+        daysToAdd: Int,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+    ): Long {
+        val tz = resolveActiveTimeZone(overrideTimeZone)
+        return Calendar.getInstance(tz).apply {
+            timeInMillis = normalizeDayStartMillis(startDayMillis, tz)
+            add(Calendar.DAY_OF_MONTH, daysToAdd)
+        }.timeInMillis
+    }
+
+    fun endOfMonthDayStartMillis(
+        referenceDayMillis: Long,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+    ): Long {
+        val tz = resolveActiveTimeZone(overrideTimeZone)
+        return Calendar.getInstance(tz).apply {
+            timeInMillis = normalizeDayStartMillis(referenceDayMillis, tz)
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+    }
+
+    fun daysBetweenInclusive(
+        startDayMillis: Long,
+        endDayMillis: Long,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+    ): Int {
+        val s = normalizeDayStartMillis(startDayMillis, overrideTimeZone)
+        val e = normalizeDayStartMillis(endDayMillis, overrideTimeZone)
+        return (kotlin.math.round((e - s) / 86_400_000.0).toInt() + 1).coerceAtLeast(1)
+    }
+
+    fun isValidBudgetDateRange(
+        startDateMillis: Long,
+        endDateMillis: Long?,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride
+    ): Boolean {
+        if (endDateMillis == null || endDateMillis <= 0L) return true
+        val startDay = normalizeDayStartMillis(startDateMillis, overrideTimeZone)
+        val endDay = normalizeDayStartMillis(endDateMillis, overrideTimeZone)
+        return endDay >= startDay
+    }
+
+    /**
+     * Resolves the inclusive active window for a budget:
+     * - When [budget.endDateMillis] is set (> 0), always uses `[startDate, endDate]` inclusive.
+     * - When [budget.endDateMillis] is null:
+     *   - If [useFallbackCycleWhenNoCustomEnd] is false and [budget.startDateMillis] > 0, preserves
+     *     the 30-day window from `startDate` (`[startDate, startDate + 29 days]` inclusive).
+     *   - Otherwise falls back to the global billing cycle window for the given anchor month/start day.
+     */
+    fun resolveBudgetDateWindow(
+        budget: BudgetEntity,
+        fallbackAnchorYear: Int,
+        fallbackAnchorMonthZeroBased: Int,
+        fallbackBillingCycleStartDay: Int,
+        useFallbackCycleWhenNoCustomEnd: Boolean = false,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride,
+        fallbackBillingCycleDurationDays: Int = 0,
+        fallbackBillingCycleEndDay: Int = 0
+    ): BudgetDateWindow {
+        val tz = resolveActiveTimeZone(overrideTimeZone)
+        val fallbackCycle = getBillingCyclePeriod(
+            anchorYear = fallbackAnchorYear,
+            anchorMonthZeroBased = fallbackAnchorMonthZeroBased,
+            billingCycleStartDay = fallbackBillingCycleStartDay,
+            overrideTimeZone = tz,
+            cycleDurationDays = fallbackBillingCycleDurationDays,
+            cycleEndDay = fallbackBillingCycleEndDay
+        )
+
+        val hasCustomEnd = budget.endDateMillis != null && budget.endDateMillis > 0L
+        if (hasCustomEnd) {
+            val rawStart = if (budget.startDateMillis > 0L) budget.startDateMillis else fallbackCycle.startMillis
+            val startDayMillis = normalizeDayStartMillis(rawStart, tz)
+            val endDayMillis = normalizeDayStartMillis(budget.endDateMillis!!, tz).coerceAtLeast(startDayMillis)
+            val endExclusiveMillis = addDaysStartMillis(endDayMillis, 1, tz)
+            val startCal = Calendar.getInstance(tz).apply { timeInMillis = startDayMillis }
+            val endCal = Calendar.getInstance(tz).apply { timeInMillis = endDayMillis }
+            val totalDays = (kotlin.math.round((endExclusiveMillis - startDayMillis) / 86_400_000.0).toInt())
+                .coerceAtLeast(1)
+            return BudgetDateWindow(
+                startMillis = startDayMillis,
+                endInclusiveMillis = endExclusiveMillis - 1L,
+                endExclusiveMillis = endExclusiveMillis,
+                totalDays = totalDays,
+                hasCustomEndDate = true,
+                startYear = startCal.get(Calendar.YEAR),
+                startMonth = startCal.get(Calendar.MONTH),
+                startDay = startCal.get(Calendar.DAY_OF_MONTH),
+                endYear = endCal.get(Calendar.YEAR),
+                endMonth = endCal.get(Calendar.MONTH),
+                endDay = endCal.get(Calendar.DAY_OF_MONTH)
+            )
+        }
+
+        if (!useFallbackCycleWhenNoCustomEnd && budget.startDateMillis > 0L) {
+            val startDayMillis = normalizeDayStartMillis(budget.startDateMillis, tz)
+            val endDayMillis = addDaysStartMillis(startDayMillis, 29, tz)
+            val endExclusiveMillis = addDaysStartMillis(endDayMillis, 1, tz)
+            val startCal = Calendar.getInstance(tz).apply { timeInMillis = startDayMillis }
+            val endCal = Calendar.getInstance(tz).apply { timeInMillis = endDayMillis }
+            return BudgetDateWindow(
+                startMillis = startDayMillis,
+                endInclusiveMillis = endExclusiveMillis - 1L,
+                endExclusiveMillis = endExclusiveMillis,
+                totalDays = 30,
+                hasCustomEndDate = false,
+                startYear = startCal.get(Calendar.YEAR),
+                startMonth = startCal.get(Calendar.MONTH),
+                startDay = startCal.get(Calendar.DAY_OF_MONTH),
+                endYear = endCal.get(Calendar.YEAR),
+                endMonth = endCal.get(Calendar.MONTH),
+                endDay = endCal.get(Calendar.DAY_OF_MONTH)
+            )
+        }
+
+        return BudgetDateWindow(
+            startMillis = fallbackCycle.startMillis,
+            endInclusiveMillis = fallbackCycle.endExclusiveMillis - 1L,
+            endExclusiveMillis = fallbackCycle.endExclusiveMillis,
+            totalDays = fallbackCycle.totalDays,
+            hasCustomEndDate = false,
+            startYear = fallbackCycle.startYear,
+            startMonth = fallbackCycle.startMonth,
+            startDay = fallbackCycle.startDay,
+            endYear = fallbackCycle.endYear,
+            endMonth = fallbackCycle.endMonth,
+            endDay = fallbackCycle.endDay
+        )
+    }
+
+    fun isInBudgetDateWindow(timestamp: Long, window: BudgetDateWindow): Boolean {
+        return timestamp in window.startMillis until window.endExclusiveMillis
+    }
+
+    fun daysElapsedInBudgetWindow(
+        window: BudgetDateWindow,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        val todayStart = normalizeDayStartMillis(nowMillis, overrideTimeZone)
+        return when {
+            todayStart < window.startMillis -> 0
+            todayStart >= window.endExclusiveMillis -> window.totalDays
+            else -> (kotlin.math.round((todayStart - window.startMillis) / 86_400_000.0).toInt() + 1)
+                .coerceIn(1, window.totalDays)
+        }
+    }
+
+    fun daysRemainingInBudgetWindow(
+        window: BudgetDateWindow,
+        overrideTimeZone: java.util.TimeZone? = explicitTimeZoneOverride,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        val todayStart = normalizeDayStartMillis(nowMillis, overrideTimeZone)
+        return when {
+            todayStart >= window.endExclusiveMillis -> 0
+            todayStart < window.startMillis -> window.totalDays
+            else -> kotlin.math.round((window.endExclusiveMillis - todayStart) / 86_400_000.0).toInt()
+                .coerceIn(1, window.totalDays)
+        }
+    }
+
+    fun formatBudgetDateWindowRange(
+        window: BudgetDateWindow,
+        isBangla: Boolean,
+        includeYear: Boolean = false
+    ): String {
+        val enMonths = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        val bnMonths = arrayOf("জানু", "ফেব্রু", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টে", "অক্টো", "নভে", "ডিসে")
+        fun toBn(value: Int): String = value.toString().map { ch ->
+            when (ch) {
+                '0' -> '০'; '1' -> '১'; '2' -> '২'; '3' -> '৩'; '4' -> '৪'
+                '5' -> '৫'; '6' -> '৬'; '7' -> '৭'; '8' -> '৮'; '9' -> '৯'
+                else -> ch
+            }
+        }.joinToString("")
+
+        val startM = if (isBangla) bnMonths[window.startMonth.coerceIn(0, 11)] else enMonths[window.startMonth.coerceIn(0, 11)]
+        val endM = if (isBangla) bnMonths[window.endMonth.coerceIn(0, 11)] else enMonths[window.endMonth.coerceIn(0, 11)]
+        val startD = if (isBangla) toBn(window.startDay) else window.startDay.toString()
+        val endD = if (isBangla) toBn(window.endDay) else window.endDay.toString()
+
+        return if (!includeYear) {
+            if (isBangla) "$startD $startM → $endD $endM" else "$startM $startD → $endM $endD"
+        } else if (window.startYear == window.endYear) {
+            val yr = if (isBangla) toBn(window.endYear) else window.endYear.toString()
+            if (isBangla) "$startD $startM → $endD $endM, $yr" else "$startM $startD → $endM $endD, $yr"
+        } else {
+            val sYr = if (isBangla) toBn(window.startYear) else window.startYear.toString()
+            val eYr = if (isBangla) toBn(window.endYear) else window.endYear.toString()
+            if (isBangla) "$startD $startM, $sYr → $endD $endM, $eYr" else "$startM $startD, $sYr → $endM $endD, $eYr"
         }
     }
 

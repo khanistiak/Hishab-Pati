@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -428,7 +429,7 @@ fun HishabPatiDatePickerDialog(
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(CircleShape)
                                     .background(primaryColor.copy(alpha = if (isDark) 0.24f else 0.15f)),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -474,12 +475,12 @@ fun HishabPatiDatePickerDialog(
                                     isManualInputMode = false
                                 }
                             },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = CircleShape,
                             color = surfaceColor.copy(alpha = if (isDark) 0.7f else 0.9f),
                             border = BorderStroke(1.dp, borderColor),
                             modifier = Modifier
                                 .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(CircleShape)
                                 .testTag("date_picker_mode_toggle")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -673,12 +674,12 @@ fun HishabPatiDatePickerDialog(
                                                 displayedMonth -= 1
                                             }
                                         },
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = CircleShape,
                                         color = surfaceVariantColor.copy(alpha = if (isDark) 0.55f else 0.7f),
                                         border = BorderStroke(1.dp, borderColor),
                                         modifier = Modifier
                                             .size(32.dp)
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(CircleShape)
                                             .testTag("date_picker_prev_month")
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -701,12 +702,12 @@ fun HishabPatiDatePickerDialog(
                                                 displayedMonth += 1
                                             }
                                         },
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = CircleShape,
                                         color = surfaceVariantColor.copy(alpha = if (isDark) 0.55f else 0.7f),
                                         border = BorderStroke(1.dp, borderColor),
                                         modifier = Modifier
                                             .size(32.dp)
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(CircleShape)
                                             .testTag("date_picker_next_month")
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {

@@ -88,7 +88,14 @@ enum class WalletCardDesign(
     CARBON_WEAVE("carbon_weave", "Carbon Weave", "কার্বন ওয়েভ"),
     AURORA_MIST("aurora_mist", "Aurora Mist", "অরোরা মিস্ট"),
     BRONZE_DUNES("bronze_dunes", "Bronze Dunes", "ব্রোঞ্জ ডিউনস"),
-    INDIGO_GRID("indigo_grid", "Indigo Grid", "ইন্ডিগো গ্রিড");
+    INDIGO_GRID("indigo_grid", "Indigo Grid", "ইন্ডিগো গ্রিড"),
+    MIDNIGHT_OBSIDIAN("midnight_obsidian", "Midnight Obsidian", "মিডনাইট অবসিডিয়ান"),
+    LIQUID_MERCURY("liquid_mercury", "Liquid Mercury", "লিকুইড মার্কারি"),
+    EMERALD_FLUTED("emerald_fluted", "Emerald Fluted", "এমেরাল্ড ফ্লুটেড"),
+    BURGUNDY_KINTSUGI("burgundy_kintsugi", "Burgundy Kintsugi", "বার্গান্ডি কিনৎসুগি"),
+    NAVY_CHEVRON("navy_chevron", "Navy Chevron", "নেভি শেভরন"),
+    BI_TONAL_ANGLE("bi_tonal_angle", "Bi-Tonal Angle", "বাই-টোনাল অ্যাঙ্গেল"),
+    CROSSED_SPLIT("crossed_split", "Crossed Split", "ক্রসড স্প্লিট");
 
     fun displayLabel(isBangla: Boolean): String = if (isBangla) banglaLabel else englishLabel
 
@@ -157,6 +164,10 @@ data class ExtendedSettingsState(
     val startOfWeek: Int = Calendar.SATURDAY,
     val useCustomBillingCycle: Boolean = false,
     val billingCycleStartDay: Int = 1,
+    /** 0 = 1 Month (default), >0 = fixed length in days (e.g., 7, 14, 15). */
+    val billingCycleDurationDays: Int = 0,
+    /** 1..31 = explicit end day when user chooses Custom end day; 0 = unset. */
+    val billingCycleEndDay: Int = 0,
 
     // Security & System
     val useScreenLock: Boolean = false,
@@ -174,6 +185,10 @@ data class ExtendedSettingsState(
 ) {
     val effectiveBillingCycleStartDay: Int
         get() = if (useCustomBillingCycle) billingCycleStartDay.coerceIn(1, 31) else 1
+    val effectiveBillingCycleDurationDays: Int
+        get() = if (useCustomBillingCycle && billingCycleEndDay !in 1..31) billingCycleDurationDays.coerceIn(0, 31) else 0
+    val effectiveBillingCycleEndDay: Int
+        get() = if (useCustomBillingCycle) billingCycleEndDay.coerceIn(0, 31) else 0
 
     fun categoryCardDesigns(): CategoryCardDesigns = CategoryCardDesigns(
         bank = WalletCardDesign.fromKey(bankCardDesign, WalletCardDesign.SILK_RIBBON),
@@ -343,24 +358,36 @@ object UserSettingsPreferences {
     fun billingCycleSummaryLabel(
         useCustom: Boolean,
         startDay: Int,
-        language: AppLanguage
+        language: AppLanguage,
+        durationDays: Int = 0,
+        endDay: Int = 0
     ): String {
         val isBangla = language == AppLanguage.BANGLA
         val clampedDay = startDay.coerceIn(1, 31)
+        val clampedDuration = durationDays.coerceIn(0, 31)
+        val clampedEndDay = endDay.coerceIn(0, 31)
         if (!useCustom) {
             return if (isBangla) "ক্যালেন্ডার মাস" else "Calendar Month"
         }
-        return if (isBangla) {
-            val bnDigits = clampedDay.toString().map { ch ->
-                when (ch) {
-                    '0' -> '০'; '1' -> '১'; '2' -> '২'; '3' -> '৩'; '4' -> '৪'
-                    '5' -> '৫'; '6' -> '৬'; '7' -> '৭'; '8' -> '৮'; '9' -> '৯'
-                    else -> ch
-                }
-            }.joinToString("")
-            "কাস্টম ($bnDigits তারিখ)"
-        } else {
-            "Custom (Day $clampedDay)"
+        fun toBnDigits(value: Int): String = value.toString().map { ch ->
+            when (ch) {
+                '0' -> '০'; '1' -> '১'; '2' -> '২'; '3' -> '৩'; '4' -> '৪'
+                '5' -> '৫'; '6' -> '৬'; '7' -> '৭'; '8' -> '৮'; '9' -> '৯'
+                else -> ch
+            }
+        }.joinToString("")
+
+        return when {
+            clampedEndDay in 1..31 -> {
+                if (isBangla) "কাস্টম (${toBnDigits(clampedDay)}–${toBnDigits(clampedEndDay)})"
+                else "Custom (Day $clampedDay–$clampedEndDay)"
+            }
+            clampedDuration > 0 -> {
+                if (isBangla) "কাস্টম (${toBnDigits(clampedDay)} · ${toBnDigits(clampedDuration)} দিন)"
+                else "Custom (Day $clampedDay · ${clampedDuration}d)"
+            }
+            isBangla -> "কাস্টম (${toBnDigits(clampedDay)} তারিখ)"
+            else -> "Custom (Day $clampedDay)"
         }
     }
 
@@ -465,6 +492,8 @@ object UserSettingsPreferences {
                 startOfWeek = validStartOfWeek,
                 useCustomBillingCycle = prefs.getBoolean("useCustomBillingCycle", false),
                 billingCycleStartDay = prefs.getInt("billingCycleStartDay", 1).coerceIn(1, 31),
+                billingCycleDurationDays = prefs.getInt("billingCycleDurationDays", 0).coerceIn(0, 31),
+                billingCycleEndDay = prefs.getInt("billingCycleEndDay", 0).coerceIn(0, 31),
                 useScreenLock = prefs.getBoolean("useScreenLock", false),
                 appLockAutoLockOption = AppLockAutoLockOption.fromKey(
                     prefs.getString("appLockAutoLockOption", AppLockAutoLockOption.INSTANT.storageKey)
@@ -527,6 +556,8 @@ object UserSettingsPreferences {
                 .putInt("startOfWeek", state.startOfWeek)
                 .putBoolean("useCustomBillingCycle", state.useCustomBillingCycle)
                 .putInt("billingCycleStartDay", state.billingCycleStartDay.coerceIn(1, 31))
+                .putInt("billingCycleDurationDays", state.billingCycleDurationDays.coerceIn(0, 31))
+                .putInt("billingCycleEndDay", state.billingCycleEndDay.coerceIn(0, 31))
                 .putBoolean("useScreenLock", state.useScreenLock)
                 .putString("appLockAutoLockOption", AppLockAutoLockOption.fromKey(state.appLockAutoLockOption).storageKey)
                 .putBoolean("hapticFeedbackEnabled", state.hapticFeedbackEnabled)
@@ -946,6 +977,8 @@ object UserSettingsPreferences {
             put("startOfWeek", state.startOfWeek)
             put("useCustomBillingCycle", state.useCustomBillingCycle)
             put("billingCycleStartDay", state.billingCycleStartDay.coerceIn(1, 31))
+            put("billingCycleDurationDays", state.billingCycleDurationDays.coerceIn(0, 31))
+            put("billingCycleEndDay", state.billingCycleEndDay.coerceIn(0, 31))
             put("useScreenLock", state.useScreenLock)
             put("appLockAutoLockOption", AppLockAutoLockOption.fromKey(state.appLockAutoLockOption).storageKey)
             put("hapticFeedbackEnabled", state.hapticFeedbackEnabled)
@@ -1021,6 +1054,8 @@ object UserSettingsPreferences {
                 startOfWeek = validStartOfWeek,
                 useCustomBillingCycle = obj.optBoolean("useCustomBillingCycle", fallback.useCustomBillingCycle),
                 billingCycleStartDay = obj.optInt("billingCycleStartDay", fallback.billingCycleStartDay).coerceIn(1, 31),
+                billingCycleDurationDays = obj.optInt("billingCycleDurationDays", fallback.billingCycleDurationDays).coerceIn(0, 31),
+                billingCycleEndDay = obj.optInt("billingCycleEndDay", fallback.billingCycleEndDay).coerceIn(0, 31),
                 useScreenLock = obj.optBoolean("useScreenLock", fallback.useScreenLock),
                 appLockAutoLockOption = AppLockAutoLockOption.fromKey(
                     if (obj.has("appLockAutoLockOption") && !obj.isNull("appLockAutoLockOption")) {

@@ -1141,7 +1141,7 @@ fun NewSavingsGoalContent(
                     itemsIndexed(goalIcons) { index, iconItem ->
                         val isSelected = selectedIconIndex == index
                         Surface(
-                            shape = RoundedCornerShape(13.dp),
+                            shape = CircleShape,
                             color = if (isSelected) {
                                 activeColor.copy(alpha = 0.22f)
                             } else {
@@ -1154,7 +1154,7 @@ fun NewSavingsGoalContent(
                             },
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(13.dp))
+                                .clip(CircleShape)
                                 .clickable { selectedIconIndex = index }
                                 .testTag("goal_icon_option_${iconItem.name}")
                         ) {

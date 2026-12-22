@@ -38,6 +38,9 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.rounded.CalendarToday
 import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
+import com.example.ui.components.pill3DActive
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.semanticExpenseButtonColor
@@ -625,16 +628,8 @@ internal fun TransactionTypeSegmentedTabs(
     val transferFill = semanticTransferColor(isDark)
     val mutedSlate = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
 
-    val trackBg = if (isDark) {
-        Color(0xFF1E293B).copy(alpha = 0.92f)
-    } else {
-        Color(0xFFE6ECF4)
-    }
-    val trackBorder = if (isDark) {
-        Color.White.copy(alpha = 0.10f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    }
+    val trackBg = segmentedTrackBackground(isDark)
+    val trackBorder = segmentedTrackBorder(isDark)
 
     val activePillColor by animateColorAsState(
         targetValue = when (selectedIndex) {
@@ -650,7 +645,6 @@ internal fun TransactionTypeSegmentedTabs(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(CircleShape)
             .background(trackBg, CircleShape)
             .border(width = 1.dp, color = trackBorder, shape = CircleShape)
             .padding(3.dp)
@@ -667,14 +661,17 @@ internal fun TransactionTypeSegmentedTabs(
                 label = "tabIndicatorOffset"
             )
 
-            // Single clean sliding underlay capsule pill with rich semantic contrast
+            // Single sliding 3D capsule pill with vertical sheen & soft hue-matched bottom glow
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(tabWidth)
                     .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(activePillColor, CircleShape)
+                    .pill3DActive(
+                        baseColor = activePillColor,
+                        cornerRadius = 999.dp,
+                        isDark = isDark
+                    )
             )
 
             // Three foreground tab items with synchronized icon + label tint crossfade

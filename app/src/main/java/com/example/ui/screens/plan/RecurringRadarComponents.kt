@@ -10,7 +10,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -28,19 +31,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -117,6 +124,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.backup.FinancialIntegrityValidator
@@ -139,20 +147,26 @@ import com.example.ui.components.TranslucentCard
 import com.example.ui.components.formatCalculatorDisplayExpression
 import com.example.ui.components.formatEvaluatedNumber
 import com.example.ui.components.getIconForName
+import com.example.ui.components.pill3DActive
 import com.example.ui.components.rememberReducedMotionEnabled
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import com.example.ui.screens.transaction.CategorySelectionSheetStyle
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticExpenseButtonColor
 import com.example.ui.theme.semanticExpenseColor
 import kotlinx.coroutines.launch
+import com.example.ui.theme.semanticIncomeButtonColor
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class RecurringCommitmentRule(
     val id: String,
@@ -1432,73 +1446,109 @@ fun AddRecurringCommitmentSheet(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
 
-                // Semantic Type Toggle: Expenses (Red) / Income (Green)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                // Semantic Type Toggle: Expenses (Red) / Income (Green) — 3D sliding pill
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(segmentedTrackBackground(isDark), RoundedCornerShape(16.dp))
+                        .border(1.dp, segmentedTrackBorder(isDark), RoundedCornerShape(16.dp))
+                        .padding(4.dp)
                 ) {
-                    listOf(
-                        TransactionType.EXPENSE to AppStrings.t("expenses", language),
-                        TransactionType.INCOME to AppStrings.t("income", language)
-                    ).forEach { (type, label) ->
-                        val isSelected = selectedType == type
-                        val semanticAccent = if (type == TransactionType.EXPENSE) expenseAccent else incomeAccent
-                        val pillBg = if (isSelected) {
-                            semanticAccent.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    val isIncomeSelected = selectedType == TransactionType.INCOME
+                    val tabWidth = maxWidth / 2f
+                    val indicatorOffsetX by animateDpAsState(
+                        targetValue = if (isIncomeSelected) tabWidth else 0.dp,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "recurring_type_pill_offset"
+                    )
+                    val activePillColor by animateColorAsState(
+                        targetValue = if (isIncomeSelected) {
+                            semanticIncomeButtonColor(isDark)
                         } else {
-                            unselectedPillBg
-                        }
-                        val pillBorder = if (isSelected) {
-                            BorderStroke(1.5.dp, semanticAccent)
-                        } else {
-                            unselectedPillBorder
-                        }
-                        val textColor = if (isSelected) semanticAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                            semanticExpenseButtonColor(isDark)
+                        },
+                        animationSpec = tween(durationMillis = 220),
+                        label = "recurring_type_pill_color"
+                    )
 
-                        Surface(
-                            onClick = {
-                                selectedType = type
-                                if (type == TransactionType.INCOME) {
-                                    linkedDpsAccountId = ""
-                                    linkedDpsInstrumentId = ""
-                                }
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            color = pillBg,
-                            border = pillBorder,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 44.dp)
-                                .testTag(
-                                    if (type == TransactionType.EXPENSE) "recurring_type_expense"
-                                    else "recurring_type_income"
-                                )
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                            .width(tabWidth)
+                            .fillMaxHeight()
+                            .pill3DActive(
+                                baseColor = activePillColor,
+                                cornerRadius = 12.dp,
+                                isDark = isDark
+                            )
+                    )
+
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        listOf(
+                            TransactionType.EXPENSE to AppStrings.t("expenses", language),
+                            TransactionType.INCOME to AppStrings.t("income", language)
+                        ).forEach { (type, label) ->
+                            val isSelected = selectedType == type
+                            val semanticAccent = if (type == TransactionType.EXPENSE) expenseAccent else incomeAccent
+                            val textColor by animateColorAsState(
+                                targetValue = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = tween(durationMillis = 200),
+                                label = "recurring_type_text_${type.name}"
+                            )
+                            val dotColor by animateColorAsState(
+                                targetValue = if (isSelected) Color.White else semanticAccent.copy(alpha = 0.65f),
+                                animationSpec = tween(durationMillis = 200),
+                                label = "recurring_type_dot_${type.name}"
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        selectedType = type
+                                        if (type == TransactionType.INCOME) {
+                                            linkedDpsAccountId = ""
+                                            linkedDpsInstrumentId = ""
+                                        }
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                    }
+                                    .testTag(
+                                        if (type == TransactionType.EXPENSE) "recurring_type_expense"
+                                        else "recurring_type_income"
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isSelected) semanticAccent
-                                            else semanticAccent.copy(alpha = 0.45f)
-                                        )
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = textColor
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
                                     )
-                                )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = textColor
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
@@ -1792,7 +1842,7 @@ fun AddRecurringCommitmentSheet(
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -2282,7 +2332,7 @@ fun AddRecurringCommitmentSheet(
                                             Box(
                                                 modifier = Modifier
                                                     .size(34.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clip(CircleShape)
                                                     .background(walletAccent.copy(alpha = if (isDark) 0.22f else 0.14f)),
                                                 contentAlignment = Alignment.Center
                                             ) {

@@ -1,10 +1,17 @@
 package com.example.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,9 +19,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,7 +39,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
@@ -51,17 +60,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.WalletCardDesign
+import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.data.model.ThemeColorOption
 import com.example.data.model.ThemeMode
@@ -69,8 +86,15 @@ import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.pill3DActive
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
+import com.example.ui.screens.accounts.AccountCardPatternCanvas
+import com.example.ui.screens.accounts.Card3DLightingOverlay
+import com.example.ui.screens.accounts.EmvChip
+import com.example.ui.screens.accounts.EmvChipStyle
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.OutfitFontFamily
@@ -607,20 +631,12 @@ fun ThemeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.CreditCard,
-                                        contentDescription = cardDesignTitle,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
-                            }
+                            MetallicWeaveMiniCardThumbnail(
+                                primaryColor = MaterialTheme.colorScheme.primary,
+                                isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+                                contentDescription = cardDesignTitle,
+                                modifier = Modifier.testTag("theme_card_design_mini_thumbnail")
+                            )
 
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -677,60 +693,81 @@ fun ThemeScreen(
                         }
                     )
 
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (isDarkAppearance) Color(0xFF1E293B).copy(alpha = 0.92f) else Color(0xFFE6ECF4),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isDarkAppearance) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            val modeItems = listOf(
-                                Triple(ThemeMode.AUTO, if (isBangla) "অটো" else "Auto", Icons.Default.AutoAwesome),
-                                Triple(ThemeMode.LIGHT, if (isBangla) "লাইট" else "Light", Icons.Default.LightMode),
-                                Triple(ThemeMode.DARK, if (isBangla) "ডার্ক" else "Dark", Icons.Default.DarkMode)
-                            )
+                    val modeItems = listOf(
+                        Triple(ThemeMode.AUTO, if (isBangla) "অটো" else "Auto", Icons.Default.AutoAwesome),
+                        Triple(ThemeMode.LIGHT, if (isBangla) "লাইট" else "Light", Icons.Default.LightMode),
+                        Triple(ThemeMode.DARK, if (isBangla) "ডার্ক" else "Dark", Icons.Default.DarkMode)
+                    )
+                    val selectedModeIndex = modeItems.indexOfFirst { it.first == currentMode }.coerceAtLeast(0)
 
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .background(segmentedTrackBackground(isDarkAppearance), RoundedCornerShape(16.dp))
+                            .border(1.dp, segmentedTrackBorder(isDarkAppearance), RoundedCornerShape(16.dp))
+                            .padding(4.dp)
+                    ) {
+                        val tabWidth = maxWidth / modeItems.size.toFloat()
+                        val indicatorOffsetX by animateDpAsState(
+                            targetValue = tabWidth * selectedModeIndex.toFloat(),
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "theme_mode_pill_offset"
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                                .width(tabWidth)
+                                .fillMaxHeight()
+                                .pill3DActive(
+                                    baseColor = MaterialTheme.colorScheme.primary,
+                                    cornerRadius = 12.dp,
+                                    isDark = isDarkAppearance
+                                )
+                        )
+
+                        Row(modifier = Modifier.fillMaxSize()) {
                             modeItems.forEach { (mode, label, icon) ->
                                 val isSelected = currentMode == mode
-                                Surface(
+                                val contentColor by animateColorAsState(
+                                    targetValue = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                    },
+                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                    label = "theme_mode_content_${mode.name}"
+                                )
+                                Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            if (currentMode != mode) {
+                                                AppHaptics.performTap(view, hapticsEnabled)
+                                                viewModel.setThemeMode(mode)
+                                            }
+                                        }
                                         .testTag("theme_mode_${mode.name.lowercase()}"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                    shadowElevation = if (isSelected) 2.dp else 0.dp,
-                                    onClick = {
-                                        AppHaptics.performTap(view, hapticsEnabled)
-                                        viewModel.setThemeMode(mode)
-                                    }
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxSize(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center
                                     ) {
                                         Icon(
                                             imageVector = icon,
                                             contentDescription = label,
-                                            tint = if (isSelected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                                            },
-                                            modifier = Modifier.size(17.dp)
+                                            tint = contentColor,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
@@ -738,11 +775,7 @@ fun ThemeScreen(
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 fontFamily = bilingualFontFamily(label, OutfitFontFamily),
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) {
-                                                    MaterialTheme.colorScheme.onPrimary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                                                },
+                                                color = contentColor,
                                                 fontSize = 13.5.sp
                                             ),
                                             maxLines = 1,
@@ -1196,3 +1229,79 @@ private fun MinimalColourThemeTile(
         }
     }
 }
+
+/**
+ * Compact rounded mini card thumbnail for the Theme -> WALLET CARDS -> Card design row.
+ * Uses the metallic carbon-weave card design harmonized subtly with the active theme color,
+ * diagonal soft light/shadow sheen, and a proportionate left-aligned EMV chip without any
+ * outer badge box or heavy border.
+ */
+@Composable
+private fun MetallicWeaveMiniCardThumbnail(
+    primaryColor: Color,
+    isDark: Boolean,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val cardShape = RoundedCornerShape(8.dp)
+    val baseStart = remember(primaryColor, isDark) {
+        lerp(Color(0xFF252A36), primaryColor, if (isDark) 0.24f else 0.18f)
+    }
+    val baseMid = remember(primaryColor, isDark) {
+        lerp(Color(0xFF171B24), primaryColor, if (isDark) 0.16f else 0.12f)
+    }
+    val baseEnd = remember(primaryColor, isDark) {
+        lerp(Color(0xFF0D1017), primaryColor, 0.08f)
+    }
+
+    Box(
+        modifier = modifier
+            .width(52.dp)
+            .aspectRatio(1.586f)
+            .shadow(
+                elevation = if (isDark) 3.dp else 2.dp,
+                shape = cardShape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = if (isDark) 0.36f else 0.18f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.14f)
+            )
+            .clip(cardShape)
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(baseStart, baseMid, baseEnd),
+                    start = Offset.Zero,
+                    end = Offset.Infinite
+                )
+            )
+            .border(
+                width = 0.5.dp,
+                color = Color.White.copy(alpha = if (isDark) 0.16f else 0.22f),
+                shape = cardShape
+            )
+            .semantics { this.contentDescription = contentDescription }
+    ) {
+        AccountCardPatternCanvas(
+            type = AccountType.BANK,
+            design = WalletCardDesign.CARBON_WEAVE,
+            isMini = true,
+            useDarkAccentInk = false,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        Card3DLightingOverlay(
+            isLightSurface = false,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        EmvChip(
+            width = 11.dp,
+            height = 8.dp,
+            style = EmvChipStyle.SILVER_GOLD,
+            cornerRadius = 2.dp,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 6.dp)
+        )
+    }
+}
+

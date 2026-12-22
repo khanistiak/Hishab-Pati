@@ -6,6 +6,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -26,13 +27,16 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -90,6 +94,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.backup.FinancialIntegrityValidator
@@ -104,11 +109,18 @@ import com.example.ui.InsightsPeriod
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.getIconForName
+import com.example.ui.components.pill3DActive
 import com.example.ui.components.rememberReducedMotionEnabled
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticExpenseButtonColor
 import com.example.ui.theme.semanticExpenseButtonGradient
 import com.example.ui.theme.semanticExpenseColor
 import com.example.ui.theme.semanticExpenseEndColor
 import com.example.ui.theme.semanticExpenseHorizontalGradient
+import com.example.ui.theme.semanticIncomeButtonColor
 import com.example.ui.theme.semanticIncomeButtonGradient
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.theme.semanticIncomeEndColor
@@ -1500,101 +1512,148 @@ fun CategorySpendingCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Top ↓ Expense / ↑ Income Segmented Pill Toggle
-            val toggleTrackBg = if (isDark) Color(0xFF0F172A).copy(alpha = 0.72f) else Color(0xFFF1F5F9)
-            Row(
+            // Top ↓ Expense / ↑ Income 3D Sliding Segmented Pill Toggle
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(toggleTrackBg)
+                    .height(44.dp)
+                    .background(segmentedTrackBackground(isDark), RoundedCornerShape(15.dp))
+                    .border(1.dp, segmentedTrackBorder(isDark), RoundedCornerShape(15.dp))
                     .padding(4.dp)
-                    .testTag("category_type_segmented_toggle"),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .testTag("category_type_segmented_toggle")
             ) {
                 val isExpenseSelected = activeType == TransactionType.EXPENSE
                 val isIncomeSelected = activeType == TransactionType.INCOME
+                val tabWidth = maxWidth / 2f
+                val indicatorOffsetX by animateDpAsState(
+                    targetValue = if (isIncomeSelected) tabWidth else 0.dp,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "insights_category_type_pill_offset"
+                )
+                val activePillColor by animateColorAsState(
+                    targetValue = if (isExpenseSelected) {
+                        semanticExpenseButtonColor(isDark)
+                    } else {
+                        semanticIncomeButtonColor(isDark)
+                    },
+                    animationSpec = tween(durationMillis = 220),
+                    label = "insights_category_type_pill_color"
+                )
+                val expLabel = if (isBn) "ব্যয়" else "Expense"
+                val incLabel = if (isBn) "আয়" else "Income"
+                val expContentColor by animateColorAsState(
+                    targetValue = if (isExpenseSelected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                    animationSpec = tween(durationMillis = 200),
+                    label = "insights_exp_label_color"
+                )
+                val expIconColor by animateColorAsState(
+                    targetValue = if (isExpenseSelected) Color.White else expenseColor,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "insights_exp_icon_color"
+                )
+                val incContentColor by animateColorAsState(
+                    targetValue = if (isIncomeSelected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                    animationSpec = tween(durationMillis = 200),
+                    label = "insights_inc_label_color"
+                )
+                val incIconColor by animateColorAsState(
+                    targetValue = if (isIncomeSelected) Color.White else incomeColor,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "insights_inc_icon_color"
+                )
 
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(
-                            brush = if (isExpenseSelected) {
-                                semanticExpenseButtonGradient(isDark)
-                            } else {
-                                Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                            }
+                        .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                        .width(tabWidth)
+                        .fillMaxHeight()
+                        .pill3DActive(
+                            baseColor = activePillColor,
+                            cornerRadius = 11.dp,
+                            isDark = isDark
                         )
-                        .clickable {
-                            if (activeType != TransactionType.EXPENSE) {
-                                activeType = TransactionType.EXPENSE
-                                onSelectCategory(null)
+                )
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(11.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (activeType != TransactionType.EXPENSE) {
+                                    activeType = TransactionType.EXPENSE
+                                    onSelectCategory(null)
+                                }
                             }
-                        }
-                        .testTag("category_toggle_expense"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            .testTag("category_toggle_expense"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDownward,
-                            contentDescription = null,
-                            tint = if (isExpenseSelected) Color.White else expenseColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = if (isBn) "ব্যয়" else "Expense",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isExpenseSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                color = if (isExpenseSelected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                                fontSize = 12.5.sp
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDownward,
+                                contentDescription = null,
+                                tint = expIconColor,
+                                modifier = Modifier.size(14.dp)
                             )
-                        )
+                            Text(
+                                text = expLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = bilingualFontFamily(expLabel, OutfitFontFamily),
+                                    fontWeight = if (isExpenseSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = expContentColor,
+                                    fontSize = 12.5.sp
+                                )
+                            )
+                        }
                     }
-                }
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(
-                            brush = if (isIncomeSelected) {
-                                semanticIncomeButtonGradient(isDark)
-                            } else {
-                                Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(11.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (activeType != TransactionType.INCOME) {
+                                    activeType = TransactionType.INCOME
+                                    onSelectCategory(null)
+                                }
                             }
-                        )
-                        .clickable {
-                            if (activeType != TransactionType.INCOME) {
-                                activeType = TransactionType.INCOME
-                                onSelectCategory(null)
-                            }
-                        }
-                        .testTag("category_toggle_income"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            .testTag("category_toggle_income"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowUpward,
-                            contentDescription = null,
-                            tint = if (isIncomeSelected) Color.White else incomeColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = if (isBn) "আয়" else "Income",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isIncomeSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                color = if (isIncomeSelected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                                fontSize = 12.5.sp
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowUpward,
+                                contentDescription = null,
+                                tint = incIconColor,
+                                modifier = Modifier.size(14.dp)
                             )
-                        )
+                            Text(
+                                text = incLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = bilingualFontFamily(incLabel, OutfitFontFamily),
+                                    fontWeight = if (isIncomeSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = incContentColor,
+                                    fontSize = 12.5.sp
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -1923,7 +1982,7 @@ fun CategorySpendingCard(
                                     Box(
                                         modifier = Modifier
                                             .size(40.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .clip(CircleShape)
                                             .background(item.color.copy(alpha = if (isDark) 0.22f else 0.14f)),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -2478,7 +2537,7 @@ fun SpendingHighlightsCard(
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(CircleShape)
                                         .background(h.color.copy(alpha = if (isDark) 0.22f else 0.14f)),
                                     contentAlignment = Alignment.Center
                                 ) {

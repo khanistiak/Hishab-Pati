@@ -479,7 +479,7 @@ fun TotalSavingsScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = CircleShape,
                                     color = primary.copy(alpha = 0.12f),
                                     modifier = Modifier.size(48.dp)
                                 ) {
@@ -812,7 +812,7 @@ private fun UnifiedSavingsDetailCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = accent.copy(alpha = if (isDark) 0.20f else 0.12f),
                         modifier = Modifier.size(38.dp)
                     ) {

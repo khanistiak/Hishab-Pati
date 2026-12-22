@@ -922,7 +922,9 @@ fun SettingsScreen(
                     val billingCycleLabel = UserSettingsPreferences.billingCycleSummaryLabel(
                         useCustom = extendedSettings.useCustomBillingCycle,
                         startDay = extendedSettings.billingCycleStartDay,
-                        language = language
+                        language = language,
+                        durationDays = extendedSettings.effectiveBillingCycleDurationDays,
+                        endDay = extendedSettings.effectiveBillingCycleEndDay
                     )
                     SettingsClickableRow(
                         icon = Icons.Default.DateRange,
@@ -1192,11 +1194,13 @@ fun SettingsScreen(
             BillingCycleSheetOverlay(
                 initialUseCustom = extendedSettings.useCustomBillingCycle,
                 initialStartDay = extendedSettings.billingCycleStartDay,
+                initialDurationDays = extendedSettings.billingCycleDurationDays,
+                initialEndDay = extendedSettings.billingCycleEndDay,
                 language = language,
                 isDark = isDark,
                 hapticsEnabled = hapticsEnabled,
-                onSave = { useCustom, startDay ->
-                    viewModel.setBillingCycle(useCustom, startDay)
+                onSave = { useCustom, startDay, durationDays, endDay ->
+                    viewModel.setBillingCycle(useCustom, startDay, durationDays, endDay)
                     showBillingCycleSheet = false
                 },
                 onDismiss = { showBillingCycleSheet = false }

@@ -309,6 +309,9 @@ class JsonBackupManager(
                     put("isManual", b.isManual)
                     put("recurrence", b.recurrence)
                     put("startDateMillis", b.startDateMillis)
+                    if (b.endDateMillis != null && b.endDateMillis > 0L) {
+                        put("endDateMillis", b.endDateMillis)
+                    }
                     put("description", b.description)
                     put("selectedCategories", b.selectedCategories)
                     put("selectedSubcategories", b.selectedSubcategories)
@@ -342,6 +345,9 @@ class JsonBackupManager(
                     put("tags", d.tags)
                     put("includeInBalance", d.includeInBalance)
                     put("bindToWallet", d.bindToWallet)
+                    put("processingFee", d.processingFee)
+                    put("processingFeeRate", d.processingFeeRate)
+                    put("isProcessingFeePercent", d.isProcessingFeePercent)
                 }
             )
         }

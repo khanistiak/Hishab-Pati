@@ -70,6 +70,9 @@ import androidx.compose.material3.Surface
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CompactSwitch
 import com.example.ui.components.bentoCardDepth
+import com.example.ui.components.pill3DActive
+import com.example.ui.components.segmentedTrackBackground
+import com.example.ui.components.segmentedTrackBorder
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -607,87 +610,89 @@ fun CategoriesScreen(
                     }
                 }
 
-                // Segmented Tabs Pill Bar: Expense · N | Income · N | Transfer · N
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = if (isDark) Color(0xFF1E293B).copy(alpha = 0.92f) else Color(0xFFE6ECF4),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                    ),
+                // Segmented Tabs Pill Bar: Expense · N | Income · N | Transfer · N (3D sliding capsule)
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .background(segmentedTrackBackground(isDark), RoundedCornerShape(24.dp))
+                        .border(1.dp, segmentedTrackBorder(isDark), RoundedCornerShape(24.dp))
+                        .padding(4.dp)
                 ) {
-                    Row(
+                    val tabWidth = maxWidth / 3f
+                    val clampedTab = selectedTab.coerceIn(0, 2)
+                    val indicatorOffsetX by animateDpAsState(
+                        targetValue = tabWidth * clampedTab.toFloat(),
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "categories_tab_sliding_pill_offset"
+                    )
+                    val activePillBg by animateColorAsState(
+                        targetValue = when (clampedTab) {
+                            0 -> ExpenseRed
+                            1 -> IncomeGreen
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        animationSpec = tween(durationMillis = 220),
+                        label = "categories_tab_sliding_pill_color"
+                    )
+                    val pillShape = RoundedCornerShape(20.dp)
+                    val inactiveTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                            .width(tabWidth)
+                            .fillMaxHeight()
+                            .pill3DActive(
+                                baseColor = activePillBg,
+                                cornerRadius = 20.dp,
+                                isDark = isDark
+                            )
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val isExp = selectedTab == 0
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isExp) ExpenseRed else Color.Transparent,
-                            shadowElevation = if (isExp) 2.dp else 0.dp,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize(),
-                            onClick = { selectedTab = 0 }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
+                        val tabs = listOf(
+                            0 to (if (isBangla) "খরচ · $expenseCount" else "Expense · $expenseCount"),
+                            1 to (if (isBangla) "আয় · $incomeCount" else "Income · $incomeCount"),
+                            2 to (if (isBangla) "ট্রান্সফার · $transferCount" else "Transfer · $transferCount")
+                        )
+                        tabs.forEach { (idx, label) ->
+                            val isActive = selectedTab == idx
+                            val activeContentColor = if (idx == 2) MaterialTheme.colorScheme.onPrimary else Color.White
+                            val textColor by animateColorAsState(
+                                targetValue = if (isActive) activeContentColor else inactiveTextColor,
+                                animationSpec = tween(durationMillis = 200),
+                                label = "categories_tab_text_color_$idx"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(pillShape)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { selectedTab = idx }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
-                                    text = if (isBangla) "খরচ · $expenseCount" else "Expense · $expenseCount",
+                                    text = label,
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (isExp) FontWeight.Bold else FontWeight.Medium,
+                                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 13.sp,
-                                        color = if (isExp) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
-                                    )
-                                )
-                            }
-                        }
-
-                        val isInc = selectedTab == 1
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isInc) IncomeGreen else Color.Transparent,
-                            shadowElevation = if (isInc) 2.dp else 0.dp,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize(),
-                            onClick = { selectedTab = 1 }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = if (isBangla) "আয় · $incomeCount" else "Income · $incomeCount",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (isInc) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 13.sp,
-                                        color = if (isInc) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
-                                    )
-                                )
-                            }
-                        }
-
-                        val isTrf = selectedTab == 2
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isTrf) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            shadowElevation = if (isTrf) 2.dp else 0.dp,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize(),
-                            onClick = { selectedTab = 2 }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = if (isBangla) "ট্রান্সফার · $transferCount" else "Transfer · $transferCount",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (isTrf) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 13.sp,
-                                        color = if (isTrf) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
-                                    )
+                                        color = textColor
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1356,169 +1361,169 @@ fun AddEditCategoryPanel(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Segmented Type Selector: Income | Expense | Transfer
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = if (isDark) Color(0xFF1E293B).copy(alpha = 0.92f) else Color(0xFFE6ECF4),
-                border = BorderStroke(
-                    1.dp,
-                    if (isDark) Color.White.copy(alpha = 0.10f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                ),
+            // Segmented Type Selector: Income | Expense | Transfer (3D sliding capsule)
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(46.dp)
+                    .background(segmentedTrackBackground(isDark), RoundedCornerShape(24.dp))
+                    .border(1.dp, segmentedTrackBorder(isDark), RoundedCornerShape(24.dp))
+                    .padding(4.dp)
             ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(3.dp)
-                ) {
-                    val tabWidth = maxWidth / 3f
-                    val clampedTabIndex = selectedTypeIndex.coerceIn(0, 2)
-                    val indicatorOffsetX by animateDpAsState(
-                        targetValue = tabWidth * clampedTabIndex.toFloat(),
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "new_category_type_sliding_pill_offset"
-                    )
-                    val pillShape = RoundedCornerShape(20.dp)
-                    val activePillBg by animateColorAsState(
-                        targetValue = when (clampedTabIndex) {
-                            0 -> IncomeGreen
-                            1 -> ExpenseRed
-                            else -> MaterialTheme.colorScheme.primary
-                        },
-                        animationSpec = tween(durationMillis = 220),
-                        label = "new_category_type_sliding_pill_color"
-                    )
-                    val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
+                val tabWidth = maxWidth / 3f
+                val clampedTabIndex = selectedTypeIndex.coerceIn(0, 2)
+                val indicatorOffsetX by animateDpAsState(
+                    targetValue = tabWidth * clampedTabIndex.toFloat(),
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "new_category_type_sliding_pill_offset"
+                )
+                val pillShape = RoundedCornerShape(20.dp)
+                val activePillBg by animateColorAsState(
+                    targetValue = when (clampedTabIndex) {
+                        0 -> IncomeGreen
+                        1 -> ExpenseRed
+                        else -> MaterialTheme.colorScheme.primary
+                    },
+                    animationSpec = tween(durationMillis = 220),
+                    label = "new_category_type_sliding_pill_color"
+                )
+                val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)
 
-                    // Single shared sliding capsule pill underlay behind the 3 tabs
-                    Box(
+                // Single shared sliding 3D capsule pill underlay behind the 3 tabs
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
+                        .width(tabWidth)
+                        .fillMaxHeight()
+                        .pill3DActive(
+                            baseColor = activePillBg,
+                            cornerRadius = 20.dp,
+                            isDark = isDark
+                        )
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Income Tab
+                    val isInc = selectedTypeIndex == 0
+                    val incomeLabel = if (isBangla) "আয়" else "Income"
+                    val incomeTint by animateColorAsState(
+                        targetValue = if (isInc) Color.White else inactiveColor,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "new_category_income_tab_tint"
+                    )
+                    Row(
                         modifier = Modifier
-                            .offset { IntOffset(indicatorOffsetX.roundToPx(), 0) }
-                            .width(tabWidth)
+                            .weight(1f)
                             .fillMaxHeight()
                             .clip(pillShape)
-                            .background(activePillBg)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { selectedTypeIndex = 0 }
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        // Income Tab
-                        val isInc = selectedTypeIndex == 0
-                        val incomeTint by animateColorAsState(
-                            targetValue = if (isInc) Color.White else inactiveColor,
-                            animationSpec = tween(durationMillis = 220),
-                            label = "new_category_income_tab_tint"
+                        Icon(
+                            imageVector = Icons.Default.ArrowDownward,
+                            contentDescription = null,
+                            tint = incomeTint,
+                            modifier = Modifier.size(15.dp)
                         )
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(pillShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { selectedTypeIndex = 0 }
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ArrowDownward,
-                                contentDescription = null,
-                                tint = incomeTint,
-                                modifier = Modifier.size(15.dp)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = incomeLabel,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = bilingualFontFamily(incomeLabel, OutfitFontFamily),
+                                fontWeight = if (isInc) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp,
+                                color = incomeTint
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isBangla) "আয়" else "Income",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (isInc) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 13.sp,
-                                    color = incomeTint
-                                )
-                            )
-                        }
+                        )
+                    }
 
-                        // Expense Tab
-                        val isExp = selectedTypeIndex == 1
-                        val expenseTint by animateColorAsState(
-                            targetValue = if (isExp) Color.White else inactiveColor,
-                            animationSpec = tween(durationMillis = 220),
-                            label = "new_category_expense_tab_tint"
+                    // Expense Tab
+                    val isExp = selectedTypeIndex == 1
+                    val expenseLabel = if (isBangla) "খরচ" else "Expense"
+                    val expenseTint by animateColorAsState(
+                        targetValue = if (isExp) Color.White else inactiveColor,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "new_category_expense_tab_tint"
+                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(pillShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { selectedTypeIndex = 1 }
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowUpward,
+                            contentDescription = null,
+                            tint = expenseTint,
+                            modifier = Modifier.size(15.dp)
                         )
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(pillShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { selectedTypeIndex = 1 }
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ArrowUpward,
-                                contentDescription = null,
-                                tint = expenseTint,
-                                modifier = Modifier.size(15.dp)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = expenseLabel,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = bilingualFontFamily(expenseLabel, OutfitFontFamily),
+                                fontWeight = if (isExp) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp,
+                                color = expenseTint
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isBangla) "খরচ" else "Expense",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (isExp) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 13.sp,
-                                    color = expenseTint
-                                )
-                            )
-                        }
+                        )
+                    }
 
-                        // Transfer Tab
-                        val isTrf = selectedTypeIndex == 2
-                        val transferTint by animateColorAsState(
-                            targetValue = if (isTrf) MaterialTheme.colorScheme.onPrimary else inactiveColor,
-                            animationSpec = tween(durationMillis = 220),
-                            label = "new_category_transfer_tab_tint"
+                    // Transfer Tab
+                    val isTrf = selectedTypeIndex == 2
+                    val transferLabel = if (isBangla) "ট্রান্সফার" else "Transfer"
+                    val transferTint by animateColorAsState(
+                        targetValue = if (isTrf) MaterialTheme.colorScheme.onPrimary else inactiveColor,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "new_category_transfer_tab_tint"
+                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(pillShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { selectedTypeIndex = 2 }
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SwapHoriz,
+                            contentDescription = null,
+                            tint = transferTint,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(pillShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { selectedTypeIndex = 2 }
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = null,
-                                tint = transferTint,
-                                modifier = Modifier.size(16.dp)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = transferLabel,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = bilingualFontFamily(transferLabel, OutfitFontFamily),
+                                fontWeight = if (isTrf) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp,
+                                color = transferTint
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isBangla) "ট্রান্সফার" else "Transfer",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (isTrf) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 13.sp,
-                                    color = transferTint
-                                )
-                            )
-                        }
+                        )
                     }
                 }
             }

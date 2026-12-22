@@ -1589,6 +1589,11 @@ object BackupMigrationEngine {
             val isManual = b.optBoolean("isManual", false)
             val recurrence = b.optString("recurrence", "MONTHLY").ifBlank { "MONTHLY" }
             val startDateMillis = b.optLong("startDateMillis", 0L)
+            val endDateMillis = if (b.has("endDateMillis") && !b.isNull("endDateMillis")) {
+                b.optLong("endDateMillis", 0L).takeIf { it > 0L }
+            } else {
+                null
+            }
             val description = b.optString("description", "")
             val selectedCategories = b.optString("selectedCategories", "")
             val selectedSubcategories = b.optString("selectedSubcategories", "")
@@ -1620,6 +1625,7 @@ object BackupMigrationEngine {
                     isManual = isManual,
                     recurrence = recurrence,
                     startDateMillis = startDateMillis,
+                    endDateMillis = endDateMillis,
                     description = description,
                     selectedCategories = selectedCategories,
                     selectedSubcategories = selectedSubcategories
@@ -1705,7 +1711,14 @@ object BackupMigrationEngine {
                 tentativeCloseDateStr = rawTentativeStr.ifBlank { rawDueDateStr },
                 tags = tags,
                 includeInBalance = d.optBoolean("includeInBalance", true),
-                bindToWallet = d.optBoolean("bindToWallet", false)
+                bindToWallet = d.optBoolean("bindToWallet", false),
+                processingFee = if (debtType == DebtType.BORROWED) {
+                    d.optDouble("processingFee", 0.0).takeIf { !it.isNaN() && !it.isInfinite() && it >= 0.0 } ?: 0.0
+                } else 0.0,
+                processingFeeRate = if (debtType == DebtType.BORROWED) {
+                    d.optDouble("processingFeeRate", 0.0).takeIf { !it.isNaN() && !it.isInfinite() && it >= 0.0 } ?: 0.0
+                } else 0.0,
+                isProcessingFeePercent = debtType == DebtType.BORROWED && d.optBoolean("isProcessingFeePercent", false)
             )
             val resolvedDueMillis = rawDebtEntity.resolvedDueDateMillis()
             val resolvedDueStr = rawDebtEntity.resolvedDueDateStr(com.example.data.model.AppLanguage.ENGLISH)

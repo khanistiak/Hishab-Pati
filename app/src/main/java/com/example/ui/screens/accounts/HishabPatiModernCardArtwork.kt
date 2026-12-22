@@ -21,25 +21,29 @@ internal fun DrawScope.drawNeonPrismPattern(
     pathA: Path,
     pathB: Path,
     isMini: Boolean,
-    useDarkAccentInk: Boolean
+    useDarkAccentInk: Boolean,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
     val scale = (h / 180.dp.toPx()).coerceIn(0.32f, 1.25f)
+    // Preserve signature Neon Prism vivid cyan & violet/magenta beams over a deep backdrop
+    // regardless of category base tint so it never flattens into monochrome.
     val slateMid = Color(0xFF0F172A)
     val slateDeep = Color(0xFF070B14)
     val cyanNeon = if (useDarkAccentInk) Color(0xFF0284C7) else Color(0xFF22D3EE)
-    val violetNeon = if (useDarkAccentInk) Color(0xFF6D28D9) else Color(0xFFA78BFA)
-    val boost = if (isMini) 1.22f else 1.0f
+    val violetNeon = if (useDarkAccentInk) Color(0xFF7C3AED) else Color(0xFFD946EF)
+    val indigoBeam = if (useDarkAccentInk) Color(0xFF6366F1) else Color(0xFFA78BFA)
+    val boost = if (isMini) 1.24f else 1.0f
 
-    // 1. Deep dark slate surface veil anchored on the right half
+    // 1. Deep dark slate backdrop veil anchored on the right half for vivid prism contrast
     drawRect(
         brush = Brush.horizontalGradient(
             colorStops = arrayOf(
                 0.00f to Color.Transparent,
-                0.34f to Color.Transparent,
-                0.66f to slateMid.copy(alpha = if (useDarkAccentInk) 0.06f else 0.30f),
-                1.00f to slateDeep.copy(alpha = if (useDarkAccentInk) 0.12f else 0.46f)
+                0.30f to Color.Transparent,
+                0.60f to slateMid.copy(alpha = if (useDarkAccentInk) 0.08f else 0.44f),
+                1.00f to slateDeep.copy(alpha = if (useDarkAccentInk) 0.14f else 0.68f)
             )
         )
     )
@@ -56,8 +60,8 @@ internal fun DrawScope.drawNeonPrismPattern(
         brush = Brush.linearGradient(
             colorStops = arrayOf(
                 0.00f to Color.Transparent,
-                0.35f to cyanNeon.copy(alpha = (0.16f * boost).coerceAtMost(0.26f)),
-                0.70f to cyanNeon.copy(alpha = (0.11f * boost).coerceAtMost(0.18f)),
+                0.35f to cyanNeon.copy(alpha = (0.30f * boost).coerceAtMost(0.42f)),
+                0.70f to cyanNeon.copy(alpha = (0.20f * boost).coerceAtMost(0.30f)),
                 1.00f to Color.Transparent
             ),
             start = Offset(w * 0.94f, 0f),
@@ -65,7 +69,7 @@ internal fun DrawScope.drawNeonPrismPattern(
         )
     )
 
-    // 3. Crossing violet light beam sweeping upper-center-right -> bottom-right
+    // 3. Crossing violet/magenta light beam sweeping upper-center-right -> bottom-right
     pathB.reset()
     pathB.moveTo(w * 0.58f, 0f)
     pathB.lineTo(w * 0.72f, 0f)
@@ -77,8 +81,8 @@ internal fun DrawScope.drawNeonPrismPattern(
         brush = Brush.linearGradient(
             colorStops = arrayOf(
                 0.00f to Color.Transparent,
-                0.40f to violetNeon.copy(alpha = (0.17f * boost).coerceAtMost(0.27f)),
-                0.75f to violetNeon.copy(alpha = (0.10f * boost).coerceAtMost(0.18f)),
+                0.40f to violetNeon.copy(alpha = (0.32f * boost).coerceAtMost(0.44f)),
+                0.75f to indigoBeam.copy(alpha = (0.20f * boost).coerceAtMost(0.30f)),
                 1.00f to Color.Transparent
             ),
             start = Offset(w * 0.62f, 0f),
@@ -86,16 +90,16 @@ internal fun DrawScope.drawNeonPrismPattern(
         )
     )
 
-    // 4. Crisp crossing beam hairline cores + subtle intersection prism glow
-    val beamStroke = (1.10.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.62.dp.toPx() else 0.70.dp.toPx())
-    val hairStroke = (0.70.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.44.dp.toPx() else 0.48.dp.toPx())
+    // 4. Crisp crossing beam hairline cores + vibrant intersection prism glow
+    val beamStroke = (1.25.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.72.dp.toPx() else 0.82.dp.toPx())
+    val hairStroke = (0.76.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.46.dp.toPx() else 0.54.dp.toPx())
 
     drawLine(
         brush = Brush.linearGradient(
             colors = listOf(
                 Color.Transparent,
-                cyanNeon.copy(alpha = (0.58f * boost).coerceAtMost(0.78f)),
-                Color.White.copy(alpha = if (useDarkAccentInk) 0.20f else 0.44f),
+                cyanNeon.copy(alpha = (0.82f * boost).coerceAtMost(0.95f)),
+                Color.White.copy(alpha = if (useDarkAccentInk) 0.28f else 0.62f),
                 Color.Transparent
             ),
             start = Offset(w * 0.92f, 0f),
@@ -111,8 +115,8 @@ internal fun DrawScope.drawNeonPrismPattern(
         brush = Brush.linearGradient(
             colors = listOf(
                 Color.Transparent,
-                violetNeon.copy(alpha = (0.54f * boost).coerceAtMost(0.74f)),
-                cyanNeon.copy(alpha = 0.26f),
+                violetNeon.copy(alpha = (0.80f * boost).coerceAtMost(0.94f)),
+                cyanNeon.copy(alpha = 0.48f),
                 Color.Transparent
             ),
             start = Offset(w * 0.65f, 0f),
@@ -130,7 +134,7 @@ internal fun DrawScope.drawNeonPrismPattern(
             brush = Brush.linearGradient(
                 colors = listOf(
                     Color.Transparent,
-                    cyanNeon.copy(alpha = 0.28f),
+                    cyanNeon.copy(alpha = 0.46f),
                     Color.Transparent
                 ),
                 start = Offset(w * 0.84f, 0f),
@@ -142,19 +146,20 @@ internal fun DrawScope.drawNeonPrismPattern(
             cap = StrokeCap.Round
         )
 
-        // Subtle intersection light node
+        // Crisp intersection prism light node
         val crossNode = Offset(w * 0.78f, h * 0.42f)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (useDarkAccentInk) 0.16f else 0.30f),
-                    cyanNeon.copy(alpha = 0.16f),
+                    Color.White.copy(alpha = if (useDarkAccentInk) 0.22f else 0.44f),
+                    cyanNeon.copy(alpha = 0.34f),
+                    violetNeon.copy(alpha = 0.14f),
                     Color.Transparent
                 ),
                 center = crossNode,
-                radius = h * 0.14f
+                radius = h * 0.18f
             ),
-            radius = h * 0.14f,
+            radius = h * 0.18f,
             center = crossNode
         )
     }
@@ -169,27 +174,30 @@ internal fun DrawScope.drawTerracottaWavePattern(
     pathA: Path,
     pathB: Path,
     isMini: Boolean,
-    useDarkAccentInk: Boolean
+    useDarkAccentInk: Boolean,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
     val scale = (h / 180.dp.toPx()).coerceIn(0.32f, 1.25f)
-    val coralLight = if (useDarkAccentInk) Color(0xFFEA580C) else Color(0xFFFDA4AF)
-    val coralMid = Color(0xFFEA580C)
-    val terracottaWash = Color(0xFFC2410C)
-    val clayDeep = Color(0xFF7C2D12)
-    val alphaScale = if (useDarkAccentInk) 0.52f else 1.0f
-    val boost = if (isMini) 1.20f else 1.0f
-    val rimStroke = (0.90.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.56.dp.toPx() else 0.60.dp.toPx())
+    // Preserve signature Terracotta Wave warm coral/terracotta layered bands
+    // regardless of category base tint so it never flattens into monochrome.
+    val coralLight = if (useDarkAccentInk) Color(0xFFEA580C) else Color(0xFFFDBA74)
+    val coralMid = Color(0xFFFB7185)
+    val terracottaWash = Color(0xFFEA580C)
+    val clayDeep = Color(0xFF9A3412)
+    val alphaScale = if (useDarkAccentInk) 0.62f else 1.0f
+    val boost = if (isMini) 1.18f else 1.0f
+    val rimStroke = (1.05.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.62.dp.toPx() else 0.72.dp.toPx())
 
     // 1. Gentle warm terracotta right-side atmospheric wash
     drawRect(
         brush = Brush.horizontalGradient(
             colorStops = arrayOf(
                 0.00f to Color.Transparent,
-                0.35f to terracottaWash.copy(alpha = 0.06f * alphaScale),
-                0.72f to terracottaWash.copy(alpha = 0.18f * alphaScale),
-                1.00f to clayDeep.copy(alpha = 0.28f * alphaScale)
+                0.34f to terracottaWash.copy(alpha = 0.10f * alphaScale),
+                0.70f to terracottaWash.copy(alpha = 0.28f * alphaScale),
+                1.00f to clayDeep.copy(alpha = 0.44f * alphaScale)
             )
         )
     )
@@ -208,16 +216,16 @@ internal fun DrawScope.drawTerracottaWavePattern(
         path = pathA,
         brush = Brush.linearGradient(
             colors = listOf(
-                coralMid.copy(alpha = (0.18f * boost * alphaScale).coerceAtMost(0.28f)),
-                terracottaWash.copy(alpha = (0.28f * boost * alphaScale).coerceAtMost(0.38f)),
-                clayDeep.copy(alpha = (0.34f * boost * alphaScale).coerceAtMost(0.42f))
+                coralMid.copy(alpha = (0.36f * boost * alphaScale).coerceAtMost(0.50f)),
+                terracottaWash.copy(alpha = (0.50f * boost * alphaScale).coerceAtMost(0.64f)),
+                clayDeep.copy(alpha = (0.62f * boost * alphaScale).coerceAtMost(0.74f))
             ),
             start = Offset(w * 0.36f, h),
             end = Offset(w, h * 0.15f)
         )
     )
 
-    // Delicate coral crest highlight along back wave
+    // Crisp coral crest highlight along back wave
     pathB.reset()
     pathB.moveTo(w * 0.26f, h)
     pathB.cubicTo(
@@ -227,7 +235,7 @@ internal fun DrawScope.drawTerracottaWavePattern(
     )
     drawPath(
         path = pathB,
-        color = coralLight.copy(alpha = (0.32f * boost).coerceAtMost(0.46f)),
+        color = coralLight.copy(alpha = (0.58f * boost).coerceAtMost(0.78f)),
         style = Stroke(width = rimStroke, cap = StrokeCap.Round)
     )
 
@@ -245,8 +253,8 @@ internal fun DrawScope.drawTerracottaWavePattern(
         path = pathA,
         brush = Brush.linearGradient(
             colors = listOf(
-                terracottaWash.copy(alpha = (0.22f * boost * alphaScale).coerceAtMost(0.32f)),
-                clayDeep.copy(alpha = (0.34f * boost * alphaScale).coerceAtMost(0.44f))
+                terracottaWash.copy(alpha = (0.48f * boost * alphaScale).coerceAtMost(0.62f)),
+                clayDeep.copy(alpha = (0.66f * boost * alphaScale).coerceAtMost(0.78f))
             ),
             start = Offset(w * 0.50f, h),
             end = Offset(w, h * 0.42f)
@@ -266,13 +274,13 @@ internal fun DrawScope.drawTerracottaWavePattern(
         pathB.close()
         drawPath(
             path = pathB,
-            color = clayDeep.copy(alpha = 0.28f * alphaScale)
+            color = Color(0xFF7C2D12).copy(alpha = 0.58f * alphaScale)
         )
         drawLine(
             brush = Brush.linearGradient(
                 colors = listOf(
                     Color.Transparent,
-                    coralLight.copy(alpha = 0.26f),
+                    coralLight.copy(alpha = 0.50f),
                     Color.Transparent
                 ),
                 start = Offset(w * 0.48f, h * 0.96f),
@@ -295,14 +303,36 @@ internal fun DrawScope.drawCarbonWeavePattern(
     pathA: Path,
     pathB: Path,
     isMini: Boolean,
-    useDarkAccentInk: Boolean
+    useDarkAccentInk: Boolean,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
     val scale = (h / 180.dp.toPx()).coerceIn(0.32f, 1.25f)
-    val silverBright = if (useDarkAccentInk) Color(0xFF334155) else Color(0xFFF8FAFC)
-    val silverMid = if (useDarkAccentInk) Color(0xFF475569) else Color(0xFFCBD5E1)
-    val carbonDeep = Color(0xFF0B0F19)
+    val baseHsl = customColor?.toHsl()
+    val silverBright = if (baseHsl != null) {
+        if (useDarkAccentInk) {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.45f).coerceIn(0.10f, 0.50f), 0.24f)
+        } else {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.28f).coerceIn(0.08f, 0.35f), 0.94f)
+        }
+    } else {
+        if (useDarkAccentInk) Color(0xFF334155) else Color(0xFFF8FAFC)
+    }
+    val silverMid = if (baseHsl != null) {
+        if (useDarkAccentInk) {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.50f).coerceIn(0.12f, 0.55f), 0.34f)
+        } else {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.40f).coerceIn(0.14f, 0.48f), 0.82f)
+        }
+    } else {
+        if (useDarkAccentInk) Color(0xFF475569) else Color(0xFFCBD5E1)
+    }
+    val carbonDeep = if (baseHsl != null) {
+        hslToColor(baseHsl.h, (baseHsl.s * 0.65f).coerceIn(0.16f, 0.68f), 0.09f)
+    } else {
+        Color(0xFF0B0F19)
+    }
 
     // 1. Rich dark carbon surface veil anchored smoothly toward the right
     drawRect(
@@ -406,14 +436,40 @@ internal fun DrawScope.drawAuroraMistPattern(
     pathA: Path,
     pathB: Path,
     isMini: Boolean,
-    useDarkAccentInk: Boolean
+    useDarkAccentInk: Boolean,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
     val scale = (h / 180.dp.toPx()).coerceIn(0.32f, 1.25f)
-    val lavenderMist = if (useDarkAccentInk) Color(0xFF7C3AED) else Color(0xFFDDD6FE)
-    val mintMist = if (useDarkAccentInk) Color(0xFF0D9488) else Color(0xFFA7F3D0)
-    val skyMist = if (useDarkAccentInk) Color(0xFF0284C7) else Color(0xFFE0F2FE)
+    val baseHsl = customColor?.toHsl()
+    val lavenderMist = if (baseHsl != null) {
+        if (useDarkAccentInk) {
+            hslToColor(baseHsl.h - 10f, (baseHsl.s * 0.78f).coerceIn(0.28f, 0.85f), 0.36f)
+        } else {
+            hslToColor(baseHsl.h - 10f, (baseHsl.s * 0.72f).coerceIn(0.32f, 0.82f), 0.84f)
+        }
+    } else {
+        if (useDarkAccentInk) Color(0xFF7C3AED) else Color(0xFFDDD6FE)
+    }
+    val mintMist = if (baseHsl != null) {
+        if (useDarkAccentInk) {
+            hslToColor(baseHsl.h + 12f, (baseHsl.s * 0.74f).coerceIn(0.28f, 0.82f), 0.40f)
+        } else {
+            hslToColor(baseHsl.h + 12f, (baseHsl.s * 0.68f).coerceIn(0.30f, 0.80f), 0.79f)
+        }
+    } else {
+        if (useDarkAccentInk) Color(0xFF0D9488) else Color(0xFFA7F3D0)
+    }
+    val skyMist = if (baseHsl != null) {
+        if (useDarkAccentInk) {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.70f).coerceIn(0.26f, 0.80f), 0.44f)
+        } else {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.62f).coerceIn(0.28f, 0.75f), 0.89f)
+        }
+    } else {
+        if (useDarkAccentInk) Color(0xFF0284C7) else Color(0xFFE0F2FE)
+    }
     val boost = if (isMini) 1.20f else 1.0f
     val waveStroke = (0.90.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.55.dp.toPx() else 0.60.dp.toPx())
 
@@ -509,26 +565,30 @@ internal fun DrawScope.drawBronzeDunesPattern(
     pathA: Path,
     pathB: Path,
     isMini: Boolean,
-    useDarkAccentInk: Boolean
+    useDarkAccentInk: Boolean,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
     val scale = (h / 180.dp.toPx()).coerceIn(0.32f, 1.25f)
+    // Preserve signature Bronze Dunes warm golden sand & rich bronze contour bands
+    // regardless of category base tint so it never flattens into monochrome.
     val sandGold = if (useDarkAccentInk) Color(0xFF92400E) else Color(0xFFFDE68A)
     val bronzeMid = Color(0xFFD97706)
     val bronzeDeep = Color(0xFF78350F)
-    val alphaScale = if (useDarkAccentInk) 0.46f else 1.0f
-    val boost = if (isMini) 1.20f else 1.0f
-    val ridgeStroke = (0.95.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.56.dp.toPx() else 0.62.dp.toPx())
+    val umberShadow = Color(0xFF451A03)
+    val alphaScale = if (useDarkAccentInk) 0.58f else 1.0f
+    val boost = if (isMini) 1.18f else 1.0f
+    val ridgeStroke = (1.10.dp.toPx() * scale).coerceAtLeast(if (isMini) 0.62.dp.toPx() else 0.72.dp.toPx())
 
     // 1. Warm bronze ambient right-side shading
     drawRect(
         brush = Brush.horizontalGradient(
             colorStops = arrayOf(
                 0.00f to Color.Transparent,
-                0.36f to bronzeDeep.copy(alpha = 0.06f * alphaScale),
-                0.74f to bronzeDeep.copy(alpha = 0.18f * alphaScale),
-                1.00f to bronzeDeep.copy(alpha = 0.28f * alphaScale)
+                0.34f to bronzeDeep.copy(alpha = 0.10f * alphaScale),
+                0.70f to bronzeDeep.copy(alpha = 0.28f * alphaScale),
+                1.00f to umberShadow.copy(alpha = 0.42f * alphaScale)
             )
         )
     )
@@ -552,15 +612,15 @@ internal fun DrawScope.drawBronzeDunesPattern(
         path = pathA,
         brush = Brush.linearGradient(
             colors = listOf(
-                bronzeMid.copy(alpha = 0.18f * boost * alphaScale),
-                bronzeDeep.copy(alpha = 0.30f * boost * alphaScale)
+                bronzeMid.copy(alpha = (0.42f * boost * alphaScale).coerceAtMost(0.56f)),
+                bronzeDeep.copy(alpha = (0.60f * boost * alphaScale).coerceAtMost(0.74f))
             ),
             start = Offset(w * 0.34f, h),
             end = Offset(w, h * 0.20f)
         )
     )
 
-    // Golden-sand ridge highlight along back dune
+    // Crisp golden-sand ridge highlight along back dune
     pathB.reset()
     pathB.moveTo(w * 0.24f, h)
     pathB.cubicTo(
@@ -575,7 +635,7 @@ internal fun DrawScope.drawBronzeDunesPattern(
     )
     drawPath(
         path = pathB,
-        color = sandGold.copy(alpha = (0.40f * boost).coerceAtMost(0.56f)),
+        color = sandGold.copy(alpha = (0.68f * boost).coerceAtMost(0.86f)),
         style = Stroke(width = ridgeStroke, cap = StrokeCap.Round)
     )
 
@@ -591,7 +651,14 @@ internal fun DrawScope.drawBronzeDunesPattern(
     pathA.close()
     drawPath(
         path = pathA,
-        color = bronzeDeep.copy(alpha = 0.28f * boost * alphaScale)
+        brush = Brush.linearGradient(
+            colors = listOf(
+                bronzeDeep.copy(alpha = (0.58f * boost * alphaScale).coerceAtMost(0.72f)),
+                umberShadow.copy(alpha = (0.68f * boost * alphaScale).coerceAtMost(0.82f))
+            ),
+            start = Offset(w * 0.52f, h),
+            end = Offset(w, h * 0.52f)
+        )
     )
 
     if (!isMini) {
@@ -604,7 +671,7 @@ internal fun DrawScope.drawBronzeDunesPattern(
         )
         drawPath(
             path = pathB,
-            color = sandGold.copy(alpha = 0.34f),
+            color = sandGold.copy(alpha = 0.56f),
             style = Stroke(width = ridgeStroke * 0.85f, cap = StrokeCap.Round)
         )
     }
@@ -617,15 +684,41 @@ internal fun DrawScope.drawBronzeDunesPattern(
  */
 internal fun DrawScope.drawIndigoGridPattern(
     isMini: Boolean,
-    useDarkAccentInk: Boolean
+    useDarkAccentInk: Boolean,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
     val scale = (h / 180.dp.toPx()).coerceIn(0.32f, 1.25f)
-    val indigoDeep = Color(0xFF0B102E)
-    val indigoRoyal = Color(0xFF1E1B4B)
-    val gridInk = if (useDarkAccentInk) Color(0xFF1E3A8A) else Color(0xFFA5B4FC)
-    val brightInk = if (useDarkAccentInk) Color(0xFF0F172A) else Color(0xFFE0E7FF)
+    val baseHsl = customColor?.toHsl()
+    val indigoDeep = if (baseHsl != null) {
+        hslToColor(baseHsl.h, (baseHsl.s * 0.72f).coerceIn(0.20f, 0.78f), 0.10f)
+    } else {
+        Color(0xFF0B102E)
+    }
+    val indigoRoyal = if (baseHsl != null) {
+        hslToColor(baseHsl.h, (baseHsl.s * 0.70f).coerceIn(0.20f, 0.76f), 0.18f)
+    } else {
+        Color(0xFF1E1B4B)
+    }
+    val gridInk = if (baseHsl != null) {
+        if (useDarkAccentInk) {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.80f).coerceIn(0.28f, 0.85f), 0.32f)
+        } else {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.65f).coerceIn(0.28f, 0.80f), 0.82f)
+        }
+    } else {
+        if (useDarkAccentInk) Color(0xFF1E3A8A) else Color(0xFFA5B4FC)
+    }
+    val brightInk = if (baseHsl != null) {
+        if (useDarkAccentInk) {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.65f).coerceIn(0.20f, 0.75f), 0.18f)
+        } else {
+            hslToColor(baseHsl.h, (baseHsl.s * 0.40f).coerceIn(0.16f, 0.52f), 0.92f)
+        }
+    } else {
+        if (useDarkAccentInk) Color(0xFF0F172A) else Color(0xFFE0E7FF)
+    }
     val boost = if (isMini) 1.25f else 1.0f
 
     // 1. Deep royal indigo background veil concentrated gently toward the right

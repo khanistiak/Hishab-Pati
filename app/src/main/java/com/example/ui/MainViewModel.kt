@@ -175,7 +175,8 @@ enum class SubScreen {
     WIDGET_SETTINGS,
     APP_LOCK,
     EMI_CALCULATOR,
-    RULE_503020_PLANNER
+    RULE_503020_PLANNER,
+    SPENDING_STREAK
 }
 
 data class FilteredReportArgs(
@@ -649,12 +650,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateExtendedSettings { it.copy(startOfWeek = calendarDay) }
     }
 
-    fun setBillingCycle(useCustom: Boolean, startDay: Int) {
-        val clampedDay = startDay.coerceIn(1, 31)
+    fun setBillingCycle(
+        useCustom: Boolean,
+        startDay: Int,
+        durationDays: Int = 0,
+        endDay: Int = 0
+    ) {
+        val clampedDay = if (useCustom) startDay.coerceIn(1, 31) else 1
+        val clampedEndDay = if (useCustom) endDay.coerceIn(0, 31) else 0
+        val clampedDuration = if (useCustom && clampedEndDay !in 1..31) durationDays.coerceIn(0, 31) else 0
         updateExtendedSettings {
             it.copy(
                 useCustomBillingCycle = useCustom,
-                billingCycleStartDay = clampedDay
+                billingCycleStartDay = clampedDay,
+                billingCycleDurationDays = clampedDuration,
+                billingCycleEndDay = clampedEndDay
             )
         }
     }
@@ -3338,6 +3348,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isManual: Boolean = false,
         recurrence: String = "MONTHLY",
         startDateMillis: Long = 0L,
+        endDateMillis: Long? = null,
         description: String = "",
         selectedCategories: String = "",
         selectedSubcategories: String = ""
@@ -3358,6 +3369,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isManual = isManual,
                 recurrence = recurrence,
                 startDateMillis = startDateMillis,
+                endDateMillis = endDateMillis,
                 description = description.trim(),
                 selectedCategories = selectedCategories,
                 selectedSubcategories = selectedSubcategories
@@ -3454,28 +3466,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun insertDebt(debt: DebtEntity) {
         viewModelScope.launch {
+            val isPayable = debt.type == DebtType.BORROWED
             val normalizedTotal = (if (debt.totalAmount > 0.0) debt.totalAmount else (debt.amount + debt.paidAmount))
                 .coerceAtLeast(0.0)
             val normalizedPaid = debt.paidAmount.coerceIn(0.0, normalizedTotal)
             val initialRemaining = (normalizedTotal - normalizedPaid).coerceAtLeast(0.0)
+            val effectiveFee = if (isPayable) debt.processingFee.coerceIn(0.0, normalizedTotal) else 0.0
+            val effectiveIsPercent = isPayable && debt.isProcessingFeePercent
+            val effectiveFeeRate = if (effectiveIsPercent) debt.processingFeeRate.coerceIn(0.0, 100.0) else 0.0
+            val netDisbursedAmount = if (isPayable) (normalizedTotal - effectiveFee).coerceAtLeast(0.0) else normalizedTotal
             val hasValidAccount = debt.bindToWallet && debt.accountId.isNotBlank()
             val normalizedDebt = normalizeDebtDueDates(
                 debt.copy(
                     totalAmount = normalizedTotal,
                     paidAmount = normalizedPaid,
                     amount = initialRemaining,
+                    processingFee = effectiveFee,
+                    processingFeeRate = effectiveFeeRate,
+                    isProcessingFeePercent = effectiveIsPercent,
                     bindToWallet = hasValidAccount,
                     accountId = if (hasValidAccount) debt.accountId else "",
                     isSettled = normalizedTotal > 0.0 && initialRemaining <= 0.001
                 )
             )
             repository.insertDebt(normalizedDebt)
-            if (hasValidAccount && normalizedTotal > 0.0) {
-                val isPayable = normalizedDebt.type == DebtType.BORROWED
+            if (hasValidAccount && netDisbursedAmount > 0.0) {
                 val initTx = TransactionEntity(
                     id = "tx_debt_init_${normalizedDebt.id}",
                     type = if (isPayable) TransactionType.BORROW else TransactionType.LEND,
-                    amount = normalizedTotal,
+                    amount = netDisbursedAmount,
                     title = if (isPayable) {
                         "Borrowed from ${normalizedDebt.personName}"
                     } else {
@@ -3518,6 +3537,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val normalizedTotal = (if (debt.totalAmount > 0.0) debt.totalAmount else (debt.amount + debt.paidAmount))
                 .coerceAtLeast(0.0)
+            val effectiveFee = if (newIsPayable) debt.processingFee.coerceIn(0.0, normalizedTotal) else 0.0
+            val effectiveIsPercent = newIsPayable && debt.isProcessingFeePercent
+            val effectiveFeeRate = if (effectiveIsPercent) debt.processingFeeRate.coerceIn(0.0, 100.0) else 0.0
             val effectivePaid = if (existingInitTx != null) {
                 totalPayments.coerceAtMost(normalizedTotal)
             } else {
@@ -3530,6 +3552,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     totalAmount = normalizedTotal,
                     paidAmount = effectivePaid,
                     amount = newRemaining,
+                    processingFee = effectiveFee,
+                    processingFeeRate = effectiveFeeRate,
+                    isProcessingFeePercent = effectiveIsPercent,
                     bindToWallet = hasValidAccount,
                     accountId = if (hasValidAccount) debt.accountId else "",
                     isSettled = normalizedTotal > 0.0 && newRemaining <= 0.001
@@ -3540,7 +3565,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedDebt.value = normalizedDebt
             }
 
-            val newInitAmount = (normalizedDebt.totalAmount - otherAdditions).coerceAtLeast(0.0)
+            val newInitAmount = (normalizedDebt.totalAmount - otherAdditions - effectiveFee).coerceAtLeast(0.0)
             val initTimestamp = normalizedDebt.createdAt.takeIf { it > 0L }
                 ?: existingInitTx?.timestamp
                 ?: System.currentTimeMillis()
@@ -5293,17 +5318,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val (currentEntry, fullCache) = whatsNewRepository.loadCurrentVersionRelease(currentVersion)
                 if (fullCache != null) {
-                    val normalizedCurrent = GitHubUpdateManager.normalizeVersionTag(currentVersion)
-                        .ifBlank { currentVersion }
-                    val hasInstalled = fullCache.first.any { entry ->
-                        GitHubUpdateManager.normalizeVersionTag(entry.version)
-                            .equals(normalizedCurrent, ignoreCase = true)
-                    }
-                    val mergedReleases = if (!hasInstalled && localEntry != null) {
-                        listOf(localEntry) + fullCache.first.map { it.copy(isLatest = false) }
-                    } else {
-                        fullCache.first
-                    }
+                    val mergedReleases = WhatsNewRepository.mergeWithLocalFallback(
+                        remoteReleases = fullCache.first,
+                        installedVersion = currentVersion
+                    )
                     _whatsNewState.value = WhatsNewUiState(
                         releases = mergedReleases,
                         source = fullCache.second,

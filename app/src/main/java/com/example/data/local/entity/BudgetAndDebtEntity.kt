@@ -27,6 +27,7 @@ data class BudgetEntity(
     val isManual: Boolean = false,
     val recurrence: String = "MONTHLY", // "MONTHLY", "WEEKLY", "YEARLY", "ONE_TIME"
     val startDateMillis: Long = 0L,
+    val endDateMillis: Long? = null,
     val description: String = "",
     val selectedCategories: String = "", // pipe-separated category names for multi-category automatic budgets
     val selectedSubcategories: String = "" // pipe-separated "Category::Subcategory" entries
@@ -86,7 +87,10 @@ data class DebtEntity(
     val tentativeCloseDateStr: String = "",
     val tags: String = "",
     val includeInBalance: Boolean = true,
-    val bindToWallet: Boolean = false
+    val bindToWallet: Boolean = false,
+    val processingFee: Double = 0.0,
+    val processingFeeRate: Double = 0.0,
+    val isProcessingFeePercent: Boolean = false
 ) {
     fun resolvedDueDateMillis(): Long? {
         tentativeCloseDate?.takeIf { it > 0L }?.let { return it }

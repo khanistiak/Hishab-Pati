@@ -163,7 +163,7 @@ fun BudgetInsightsModalSheet(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
                                 listOf(themePrimary, themeSecondary)
