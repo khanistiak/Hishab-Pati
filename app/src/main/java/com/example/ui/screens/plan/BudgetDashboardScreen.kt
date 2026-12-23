@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -72,8 +73,11 @@ import com.example.ui.SubScreen
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.budgetWarningPulse
 import com.example.ui.components.getIconForName
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
+import com.example.ui.components.rememberOneTimeAnimatedProgress
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.ExpenseRed
@@ -542,6 +546,7 @@ fun BudgetDashboardScreen(
         subKey = "budget_dashboard_list",
         screenOverride = SubScreen.BUDGET_DASHBOARD
     )
+    val progressPlayedMap = remember(selectedMonthKey) { HashMap<String, Boolean>() }
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
         defaultHeaderHeight = 60.dp,
@@ -698,6 +703,8 @@ fun BudgetDashboardScreen(
                     currencySymbol = currencySymbol,
                     language = language,
                     isDark = isDark,
+                    progressKey = "budget_dash_overall_$selectedMonthKey",
+                    progressPlayedMap = progressPlayedMap,
                     onEditOverallBudget = {
                         viewModel.openAddBudget(
                             budget = explicitOverallBudget,
@@ -774,27 +781,13 @@ fun BudgetDashboardScreen(
                                 .padding(22.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                themePrimary.copy(alpha = 0.16f),
-                                                themeSecondary.copy(alpha = 0.16f)
-                                            )
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PieChart,
-                                    contentDescription = null,
-                                    tint = themePrimary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                            FlatEditorialIconBadge(
+                                icon = Icons.Default.PieChart,
+                                tint = themePrimary,
+                                size = 46.dp,
+                                iconSize = 24.dp,
+                                isDark = isDark
+                            )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = AppStrings.t("no_budget_set", language),
@@ -856,6 +849,8 @@ fun BudgetDashboardScreen(
                                 currencySymbol = currencySymbol,
                                 language = language,
                                 isDark = isDark,
+                                progressKey = "budget_dash_${selectedMonthKey}_${model.uniqueKey}",
+                                progressPlayedMap = progressPlayedMap,
                                 onTogglePin = { viewModel.togglePinnedBudget(model.uniqueKey) },
                                 onCardClick = {
                                     // Push BudgetDetailsScreen onto back stack (never reset or switch bottom tab!)
@@ -1134,6 +1129,8 @@ private fun OverallBudgetHeroCard(
     currencySymbol: String,
     language: AppLanguage,
     isDark: Boolean,
+    progressKey: String = "budget_dash_overall",
+    progressPlayedMap: MutableMap<String, Boolean>? = null,
     onEditOverallBudget: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1235,7 +1232,11 @@ private fun OverallBudgetHeroCard(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = statusColor.copy(alpha = 0.14f)
+                        color = statusColor.copy(alpha = 0.14f),
+                        modifier = Modifier.budgetWarningPulse(
+                            isWarning = rawPct >= 80.0,
+                            triggerKey = pctInt
+                        )
                     ) {
                         Text(
                             text = "$pctStr% ${AppStrings.t("used_suffix", language)}",
@@ -1250,8 +1251,14 @@ private fun OverallBudgetHeroCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val animatedProgress = rememberOneTimeAnimatedProgress(
+                targetProgress = progress,
+                key = progressKey,
+                playedRegistry = progressPlayedMap,
+                durationMillis = 550
+            )
             LinearProgressIndicator(
-                progress = { progress },
+                progress = { animatedProgress },
                 color = statusColor,
                 trackColor = statusColor.copy(alpha = 0.15f),
                 modifier = Modifier
@@ -1476,6 +1483,8 @@ private fun ActiveBudgetBentoTile(
     currencySymbol: String,
     language: AppLanguage,
     isDark: Boolean,
+    progressKey: String = "budget_dash_${model.uniqueKey}",
+    progressPlayedMap: MutableMap<String, Boolean>? = null,
     onTogglePin: () -> Unit,
     onCardClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1603,7 +1612,11 @@ private fun ActiveBudgetBentoTile(
                 fontWeight = FontWeight.ExtraBold,
                 color = if (model.isOverBudget) BudgetCoralRose else IncomeGreen,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.budgetWarningPulse(
+                    isWarning = model.isOverBudget || model.isNearLimit,
+                    triggerKey = "$diffFormatted|${model.isOverBudget}"
+                )
             )
 
             if (model.dateRangeLabel.isNotBlank()) {
@@ -1641,8 +1654,14 @@ private fun ActiveBudgetBentoTile(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Color-Coded Progress Bar
+            val animatedBarProgress = rememberOneTimeAnimatedProgress(
+                targetProgress = (model.percentage / 100f).coerceIn(0f, 1f),
+                key = progressKey,
+                playedRegistry = progressPlayedMap,
+                durationMillis = 550
+            )
             LinearProgressIndicator(
-                progress = { (model.percentage / 100f).coerceIn(0f, 1f) },
+                progress = { animatedBarProgress },
                 color = barColor,
                 trackColor = barColor.copy(alpha = 0.15f),
                 modifier = Modifier

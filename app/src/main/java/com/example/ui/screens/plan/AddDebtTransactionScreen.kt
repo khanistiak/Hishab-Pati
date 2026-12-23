@@ -1,6 +1,15 @@
 package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -61,6 +71,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +83,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
@@ -100,6 +112,7 @@ import com.example.ui.SubScreen
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.HishabPatiDatePickerDialog
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.screens.home.resolveAccountCardColor
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
@@ -360,7 +373,15 @@ fun AddDebtTransactionScreen(
         MaterialTheme.colorScheme.primary
     }
 
+    val motionEnabled = rememberMotionEnabled()
     var isSubmitting by remember(debt.id, txType) { mutableStateOf(false) }
+    var isSaveSuccess by remember(debt.id, txType) { mutableStateOf(false) }
+    LaunchedEffect(isSaveSuccess) {
+        if (isSaveSuccess) {
+            delay(230L)
+            onBack()
+        }
+    }
 
     val completeAmountEntry: () -> Unit = {
         isAmountFocused = false
@@ -369,7 +390,7 @@ fun AddDebtTransactionScreen(
     }
 
     val submitTransaction: () -> Unit = {
-        if (!isSubmitting) {
+        if (!isSubmitting && !isSaveSuccess) {
             val amt = amountInput.toDoubleOrNull() ?: 0.0
             if (amt > 0.0) {
                 isSubmitting = true
@@ -385,8 +406,12 @@ fun AddDebtTransactionScreen(
                     tags = tagsInput,
                     customTitle = transactionName.ifBlank { defaultTxName },
                     timestamp = selectedDateMillis,
-                    assignedBudgetIds = if (isRepaymentOrCollection) assignedBudgetIds else emptySet()
+                    assignedBudgetIds = if (isRepaymentOrCollection) assignedBudgetIds else emptySet(),
+                    closeOnComplete = !motionEnabled
                 )
+                if (motionEnabled) {
+                    isSaveSuccess = true
+                }
             } else {
                 amountError = AppStrings.t("invalid_amount_error", language)
                 coroutineScope.launch {
@@ -448,6 +473,12 @@ fun AddDebtTransactionScreen(
             val ctaGradient = Brush.horizontalGradient(
                 colors = listOf(primaryColor, primaryDeep)
             )
+            val pulseScale by animateFloatAsState(
+                targetValue = if (isSaveSuccess && motionEnabled) 0.97f else 1f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                label = "debt_tx_done_pulse"
+            )
+            val savedLabel = if (isBn) "সংরক্ষিত" else "Saved"
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -458,6 +489,10 @@ fun AddDebtTransactionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .graphicsLayer {
+                            scaleX = pulseScale
+                            scaleY = pulseScale
+                        }
                         .shadow(
                             elevation = 6.dp,
                             shape = CircleShape,
@@ -466,16 +501,55 @@ fun AddDebtTransactionScreen(
                         )
                         .clip(CircleShape)
                         .background(ctaGradient, CircleShape)
-                        .clickable(onClick = submitTransaction)
+                        .clickable(enabled = !isSubmitting && !isSaveSuccess, onClick = submitTransaction)
                         .testTag("debt_tx_done_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = AppStrings.t("done", language),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = Color.White
-                    )
+                    if (!motionEnabled) {
+                        Text(
+                            text = AppStrings.t("done", language),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = Color.White
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = isSaveSuccess,
+                            transitionSpec = {
+                                (fadeIn(tween(140)) + scaleIn(initialScale = 0.85f, animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f)))
+                                    .togetherWith(fadeOut(tween(100)))
+                                    .using(SizeTransform(clip = false))
+                            },
+                            label = "debt_tx_done_content"
+                        ) { succeeded ->
+                            if (succeeded) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = savedLabel,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = savedLabel,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = Color.White
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = AppStrings.t("done", language),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

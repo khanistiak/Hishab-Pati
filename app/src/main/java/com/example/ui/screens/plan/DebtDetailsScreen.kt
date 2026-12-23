@@ -1,5 +1,17 @@
 package com.example.ui.screens.plan
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -31,10 +45,14 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Wallet
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -81,7 +100,10 @@ import com.example.data.model.DebtType
 import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.OdometerNumberText
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.rememberMotionEnabled
+import com.example.ui.navigation.heroElementSharedBounds
 import com.example.ui.screens.transaction.CategorySelectionSheetStyle
 import com.example.ui.screens.transaction.DisableSheetForceDark
 import com.example.ui.screens.transaction.SheetHeaderCircleActionButton
@@ -102,7 +124,8 @@ data class DebtHistoryItem(
     val isPositive: Boolean,
     val accountName: String,
     val accountColorHex: String? = null,
-    val assignedBudgetNames: List<String> = emptyList()
+    val assignedBudgetNames: List<String> = emptyList(),
+    val runningBalance: Double = 0.0
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -149,6 +172,8 @@ fun DebtDetailsScreen(
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var selectedHistoryItemForDetails by remember { mutableStateOf<DebtHistoryItem?>(null) }
     var itemToDelete by remember { mutableStateOf<DebtHistoryItem?>(null) }
+    var showTimelineView by remember { mutableStateOf(true) }
+    var receiptToShare by remember { mutableStateOf<DebtReceiptData?>(null) }
 
     val isPayable = debt.type == DebtType.BORROWED
     val initial = debt.personName.trim().take(1).uppercase(Locale.US).ifEmpty { "?" }
@@ -206,6 +231,16 @@ fun DebtDetailsScreen(
 
     LaunchedEffect(debt.id) {
         viewModel.recalculateDebt(debt.id)
+    }
+
+    val pendingRecordPaymentDebtId by viewModel.pendingRecordPaymentDebtId.collectAsState()
+    LaunchedEffect(pendingRecordPaymentDebtId, debt.id, displayIsSettled) {
+        if (pendingRecordPaymentDebtId == debt.id) {
+            if (!displayIsSettled) {
+                showPaymentDialog = true
+            }
+            viewModel.consumePendingRecordPaymentDebtId()
+        }
     }
 
     // Build complete chronological debt history
@@ -313,7 +348,16 @@ fun DebtDetailsScreen(
             )
         }
 
-        list.reversed() // Show newest first
+        var running = 0.0
+        val withRunning = list.map { entry ->
+            running = if (entry.isPositive) {
+                (running + entry.amount).coerceAtLeast(0.0)
+            } else {
+                (running - entry.amount).coerceAtLeast(0.0)
+            }
+            entry.copy(runningBalance = running)
+        }
+        withRunning.reversed() // Show newest first with exact running balance at each step
     }
 
     val debtColor = try {
@@ -391,6 +435,54 @@ fun DebtDetailsScreen(
                                 }
                             )
                         }
+                        DropdownMenuItem(
+                            text = { Text(if (isBn) "PNG রসিদ শেয়ার করুন" else "Share PNG Receipt") },
+                            leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                showMenu = false
+                                val statusText = when {
+                                    displayIsSettled -> if (isBn) "পরিশোধিত" else "Settled"
+                                    isPayable -> if (isBn) "ধার নেওয়া" else "Borrowed"
+                                    else -> if (isBn) "ধার দেওয়া" else "Lent"
+                                }
+                                val dueStr = debt.resolvedDueDateStr(language)
+                                val boundName = if (debt.bindToWallet && boundAccount != null) boundAccount.name else ""
+                                val cleanNote = stripInternalDebtTags(debt.notes).ifBlank { debt.reason }
+                                receiptToShare = DebtReceiptData(
+                                    filePrefix = "debt_${debt.personName}",
+                                    badgeLabel = if (isBn) "ঋণের রসিদ" else "DEBT RECEIPT",
+                                    title = if (isPayable) {
+                                        if (isBn) "ধার নেওয়া ঋণের সারাংশ" else "Borrowed Debt Summary"
+                                    } else {
+                                        if (isBn) "ধার দেওয়া ঋণের সারাংশ" else "Lent Debt Summary"
+                                    },
+                                    counterparty = debt.personName,
+                                    amountDisplay = CurrencyFormatter.format(displayRemaining, currencySymbol, language = language),
+                                    amountCaption = if (isBn) "অবশিষ্ট বকেয়া" else "Remaining Balance",
+                                    isPositiveAccent = displayIsSettled || !isPayable,
+                                    statusLabel = statusText,
+                                    progressRatio = if (displayTotal > 0.0) (displayPaid / displayTotal).toFloat().coerceIn(0f, 1f) else null,
+                                    progressLabel = if (displayTotal > 0.0) {
+                                        val pctStr = if (isBn) CurrencyFormatter.convertToBanglaDigits(paidPct.toString()) else "$paidPct"
+                                        val paidStr = CurrencyFormatter.format(displayPaid, currencySymbol, language = language)
+                                        if (isBn) "$pctStr% পরিশোধিত ($paidStr)" else "$pctStr% cleared ($paidStr)"
+                                    } else null,
+                                    lines = buildList {
+                                        add(DebtReceiptLine(if (isBn) "মোট পরিমাণ" else "Total Amount", CurrencyFormatter.format(displayTotal, currencySymbol, language = language)))
+                                        add(DebtReceiptLine(if (isBn) "পরিশোধিত" else "Paid / Cleared", CurrencyFormatter.format(displayPaid, currencySymbol, language = language), valueColorHex = "#059669"))
+                                        if (dueStr.isNotBlank()) {
+                                            add(DebtReceiptLine(if (isBn) "মেয়াদ" else "Due Date", dueStr))
+                                        }
+                                        if (boundName.isNotBlank()) {
+                                            add(DebtReceiptLine(if (isBn) "ওয়ালেট" else "Wallet", boundName, isSensitiveAccount = true))
+                                        }
+                                        if (cleanNote.isNotBlank()) {
+                                            add(DebtReceiptLine(if (isBn) "নোট" else "Note", cleanNote, isSensitiveNote = true))
+                                        }
+                                    }
+                                )
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(if (isBn) "মুছে ফেলুন" else "Delete Debt", color = MaterialTheme.colorScheme.error) },
                             leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) },
@@ -490,6 +582,9 @@ fun DebtDetailsScreen(
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 17.sp
+                                    ),
+                                    modifier = Modifier.heroElementSharedBounds(
+                                        key = "debt_title_${debt.id}"
                                     )
                                 )
                                 Text(
@@ -503,7 +598,11 @@ fun DebtDetailsScreen(
 
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isPayable) ExpenseRed.copy(alpha = 0.12f) else IncomeGreen.copy(alpha = 0.12f)
+                                color = if (isPayable) ExpenseRed.copy(alpha = 0.12f) else IncomeGreen.copy(alpha = 0.12f),
+                                modifier = Modifier.heroElementSharedBounds(
+                                    key = "debt_status_${debt.id}",
+                                    cornerRadius = 10.dp
+                                )
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -528,13 +627,38 @@ fun DebtDetailsScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Progress Bar
+                        // Progress Bar & amounts settle together after Record Payment
+                        val motionEnabled = rememberMotionEnabled()
+                        val animatedPaidProgress by animateFloatAsState(
+                            targetValue = (paidPct / 100f).coerceIn(0f, 1f),
+                            animationSpec = if (motionEnabled) {
+                                tween(durationMillis = 520, easing = FastOutSlowInEasing)
+                            } else {
+                                snap()
+                            },
+                            label = "debt_details_paid_progress"
+                        )
+                        val settledPopScale = remember { Animatable(1f) }
+                        LaunchedEffect(displayIsSettled, motionEnabled) {
+                            if (displayIsSettled && motionEnabled) {
+                                settledPopScale.snapTo(0.86f)
+                                settledPopScale.animateTo(1.06f, tween(durationMillis = 150, easing = FastOutSlowInEasing))
+                                settledPopScale.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 420f))
+                            } else {
+                                settledPopScale.snapTo(1f)
+                            }
+                        }
+
                         LinearProgressIndicator(
-                            progress = { (paidPct / 100f).coerceIn(0f, 1f) },
+                            progress = { animatedPaidProgress },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
+                                .clip(RoundedCornerShape(3.dp))
+                                .heroElementSharedBounds(
+                                    key = "debt_progress_${debt.id}",
+                                    cornerRadius = 3.dp
+                                ),
                             color = if (displayIsSettled) IncomeGreen else debtColor,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                         )
@@ -547,30 +671,65 @@ fun DebtDetailsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text(
+                                OdometerNumberText(
                                     text = CurrencyFormatter.format(displayPaid, currencySymbol, language = language),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    numericValue = displayPaid,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    minFontSize = 12.sp,
+                                    motionEnabled = motionEnabled
                                 )
-                                Text(
-                                    text = if (isBn) "পরিশোধিত ${CurrencyFormatter.convertToBanglaDigits(paidPct.toString())}%" else "Paid $paidPct%",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                )
+                                val paidPctText = if (isBn) {
+                                    "পরিশোধিত ${CurrencyFormatter.convertToBanglaDigits(paidPct.toString())}%"
+                                } else {
+                                    "Paid $paidPct%"
+                                }
+                                AnimatedContent(
+                                    targetState = paidPctText,
+                                    transitionSpec = {
+                                        if (motionEnabled) {
+                                            (fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
+                                                (fadeOut(tween(120)) + slideOutVertically(tween(150)) { -it / 3 })
+                                        } else {
+                                            fadeIn(snap()) togetherWith fadeOut(snap())
+                                        }
+                                    },
+                                    label = "debt_paid_pct_anim"
+                                ) { pctLabel ->
+                                    Text(
+                                        text = pctLabel,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                    )
+                                }
                             }
 
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(
+                                OdometerNumberText(
                                     text = CurrencyFormatter.format(displayRemaining, currencySymbol, language = language),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = if (displayIsSettled) IncomeGreen else if (isPayable) ExpenseRed else IncomeGreen
+                                    numericValue = displayRemaining,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        color = if (displayIsSettled) IncomeGreen else if (isPayable) ExpenseRed else IncomeGreen,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    minFontSize = 12.sp,
+                                    motionEnabled = motionEnabled
                                 )
                                 Text(
                                     text = if (displayIsSettled) (if (isBn) "সম্পূর্ণ পরিশোধিত" else "Fully Settled") else (if (isBn) "বাকি আছে" else "Remaining"),
                                     fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                    color = if (displayIsSettled) IncomeGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                    fontWeight = if (displayIsSettled) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = settledPopScale.value
+                                        scaleY = settledPopScale.value
+                                    }
                                 )
                             }
                         }
@@ -609,12 +768,26 @@ fun DebtDetailsScreen(
 
                             val resolvedDueStr = debt.resolvedDueDateStr(language)
                             if (resolvedDueStr.isNotBlank()) {
-                                Text(
-                                    text = "${if (isBn) "মেয়াদ" else "Due"}: $resolvedDueStr",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                val countdown = remember(debt.id, debt.dueDate, debt.tentativeCloseDate, debt.tentativeCloseDateStr, displayIsSettled) {
+                                    if (displayIsSettled) null else computeDebtDueCountdown(debt)
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${if (isBn) "মেয়াদ" else "Due"}: $resolvedDueStr",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    if (countdown != null) {
+                                        DebtDueCountdownChip(
+                                            countdown = countdown,
+                                            language = language
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -729,7 +902,7 @@ fun DebtDetailsScreen(
                 }
             }
 
-            // Transactions & History Section Header
+            // Transactions & History Section Header with Timeline / List Toggle
             item {
                 Row(
                     modifier = Modifier
@@ -738,37 +911,122 @@ fun DebtDetailsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (isBn) "ঋণের ইতিহাস ও লেনদেন" else "Debt History",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 15.sp
-                        )
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "${historyItems.size}",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = if (isBn) "ঋণের ইতিহাস ও লেনদেন" else "Debt History",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 15.sp
+                            )
                         )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        ) {
+                            Text(
+                                text = if (isBn) CurrencyFormatter.convertToBanglaDigits(historyItems.size.toString()) else "${historyItems.size}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (showTimelineView) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.13f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            onClick = { showTimelineView = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("debt_history_mode_timeline")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Timeline,
+                                    contentDescription = if (isBn) "টাইমলাইন" else "Timeline",
+                                    tint = if (showTimelineView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (isBn) "টাইমলাইন" else "Timeline",
+                                    fontSize = 11.sp,
+                                    fontWeight = if (showTimelineView) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (showTimelineView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = if (!showTimelineView) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.13f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            onClick = { showTimelineView = false },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("debt_history_mode_list")
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.List,
+                                    contentDescription = if (isBn) "তালিকা" else "List",
+                                    tint = if (!showTimelineView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Render Chronological History Items (Filtered specifically for this debt ID)
-            items(historyItems, key = { it.id }) { item ->
-                CompactDebtHistoryRow(
-                    item = item,
-                    currencySymbol = currencySymbol,
-                    language = language,
-                    onClick = { selectedHistoryItemForDetails = item }
-                )
+            // Render Chronological History Items (Timeline or Classic List)
+            if (showTimelineView) {
+                items(
+                    count = historyItems.size,
+                    key = { idx -> "tl_${historyItems[idx].id}" }
+                ) { idx ->
+                    val item = historyItems[idx]
+                    TimelineDebtHistoryRow(
+                        item = item,
+                        isFirst = idx == 0,
+                        isLast = idx == historyItems.lastIndex,
+                        currencySymbol = currencySymbol,
+                        language = language,
+                        isDark = isDark,
+                        onClick = { selectedHistoryItemForDetails = item }
+                    )
+                }
+            } else {
+                items(historyItems, key = { it.id }) { item ->
+                    CompactDebtHistoryRow(
+                        item = item,
+                        currencySymbol = currencySymbol,
+                        language = language,
+                        onClick = { selectedHistoryItemForDetails = item }
+                    )
+                }
             }
 
             item {
@@ -827,21 +1085,14 @@ fun DebtDetailsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = accentColor.copy(alpha = if (isDark) 0.18f else 0.13f),
-                        border = BorderStroke(1.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f)),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (item.isPositive) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                contentDescription = item.title,
-                                tint = accentColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
+                    FlatEditorialIconBadge(
+                        icon = if (item.isPositive) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                        tint = accentColor,
+                        size = 48.dp,
+                        iconSize = 22.dp,
+                        contentDescription = item.title,
+                        isDark = isDark
+                    )
 
                     Spacer(modifier = Modifier.width(14.dp))
 
@@ -1138,6 +1389,73 @@ fun DebtDetailsScreen(
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        val historyItem = item
+                        selectedHistoryItemForDetails = null
+                        receiptToShare = DebtReceiptData(
+                            filePrefix = "payment_${debt.personName}",
+                            badgeLabel = if (isBn) "পেমেন্ট রসিদ" else "PAYMENT RECEIPT",
+                            title = historyItem.title,
+                            counterparty = debt.personName,
+                            amountDisplay = "${if (historyItem.isPositive) "+" else "-"} ${CurrencyFormatter.format(historyItem.amount, currencySymbol, language = language)}",
+                            amountCaption = if (historyItem.isPositive) {
+                                if (isBn) "ঋণ বৃদ্ধি" else "Debt Entry"
+                            } else {
+                                if (isBn) "পরিশোধিত পরিমাণ" else "Payment Amount"
+                            },
+                            isPositiveAccent = !historyItem.isPositive,
+                            statusLabel = historyItem.dateStr,
+                            lines = buildList {
+                                add(
+                                    DebtReceiptLine(
+                                        label = if (isBn) "পরবর্তী অবশিষ্ট স্থিতি" else "Balance After",
+                                        value = CurrencyFormatter.format(historyItem.runningBalance, currencySymbol, language = language)
+                                    )
+                                )
+                                add(
+                                    DebtReceiptLine(
+                                        label = if (isBn) "ওয়ালেট" else "Wallet",
+                                        value = historyItem.accountName,
+                                        isSensitiveAccount = true
+                                    )
+                                )
+                                if (historyItem.subtitle.isNotBlank() && historyItem.subtitle != historyItem.title) {
+                                    add(
+                                        DebtReceiptLine(
+                                            label = if (isBn) "নোট" else "Note",
+                                            value = historyItem.subtitle,
+                                            isSensitiveNote = true
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                    },
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("share_debt_history_receipt_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isBn) "PNG রসিদ শেয়ার করুন" else "Share PNG Receipt",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
     }
@@ -1248,6 +1566,146 @@ fun DebtDetailsScreen(
                 }
             }
         )
+    }
+
+    receiptToShare?.let { data ->
+        DebtReceiptShareSheet(
+            receiptData = data,
+            language = language,
+            onDismiss = { receiptToShare = null }
+        )
+    }
+}
+
+@Composable
+private fun TimelineDebtHistoryRow(
+    item: DebtHistoryItem,
+    isFirst: Boolean,
+    isLast: Boolean,
+    currencySymbol: String,
+    language: AppLanguage,
+    isDark: Boolean,
+    onClick: () -> Unit
+) {
+    val isBn = language == AppLanguage.BANGLA
+    val nodeColor = if (item.isPositive) IncomeGreen else ExpenseRed
+    val connectorColor = if (isDark) Color.White.copy(alpha = 0.16f) else Color(0xFFCBD5E1)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+            .testTag("debt_timeline_item_${item.id}")
+    ) {
+        // Vertical timeline connector rail + status node
+        Box(
+            modifier = Modifier
+                .width(26.dp)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .weight(1f)
+                        .background(if (isFirst) Color.Transparent else connectorColor)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(if (isFirst) 14.dp else 11.dp)
+                        .clip(CircleShape)
+                        .background(nodeColor.copy(alpha = if (isFirst) 0.28f else 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (isFirst) 8.dp else 6.dp)
+                            .clip(CircleShape)
+                            .background(nodeColor)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .weight(1f)
+                        .background(if (isLast) Color.Transparent else connectorColor)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(6.dp))
+
+        TranslucentCard(
+            onClick = onClick,
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 3.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${item.dateStr} • ${item.accountName}",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                            fontSize = 11.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "${if (item.isPositive) "+" else "-"} ${CurrencyFormatter.format(item.amount, currencySymbol, language = language)}",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = nodeColor,
+                            fontSize = 14.sp,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+                    ) {
+                        val balFormatted = CurrencyFormatter.format(item.runningBalance, currencySymbol, language = language)
+                        Text(
+                            text = if (isBn) "অবশিষ্ট: $balFormatted" else "Bal: $balFormatted",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

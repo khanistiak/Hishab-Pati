@@ -2,6 +2,10 @@ package com.example.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -68,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.backup.FinancialIntegrityValidator
+import com.example.ui.components.rememberMotionEnabled
 import com.example.data.model.AppLanguage
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
@@ -352,10 +357,19 @@ internal fun BillingCycleSheetOverlay(
                 )
 
                 // Compact Custom Controls: Start Day Stepper + 1..31 Scroll Strip + Single-Line Duration + Conditional End Day
+                val sheetMotionEnabled = rememberMotionEnabled()
                 AnimatedVisibility(
                     visible = draftUseCustom,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+                    enter = if (sheetMotionEnabled) {
+                        expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                    } else {
+                        EnterTransition.None
+                    },
+                    exit = if (sheetMotionEnabled) {
+                        shrinkVertically(tween(190, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                    } else {
+                        ExitTransition.None
+                    }
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -509,8 +523,16 @@ internal fun BillingCycleSheetOverlay(
                             // 3. Conditional Cycle End Day (ONLY shown when Custom is selected)
                             AnimatedVisibility(
                                 visible = draftLengthOption == BillingCycleLengthOption.CUSTOM_END,
-                                enter = fadeIn() + expandVertically(),
-                                exit = fadeOut() + shrinkVertically()
+                                enter = if (sheetMotionEnabled) {
+                                    expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                                } else {
+                                    EnterTransition.None
+                                },
+                                exit = if (sheetMotionEnabled) {
+                                    shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                                } else {
+                                    ExitTransition.None
+                                }
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     Spacer(modifier = Modifier.height(8.dp))

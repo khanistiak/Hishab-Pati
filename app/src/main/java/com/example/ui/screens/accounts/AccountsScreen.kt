@@ -77,10 +77,13 @@ import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
 import com.example.ui.components.BentoCardDefaults
+import com.example.ui.components.OdometerNumberText
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.components.sheetSpringSettle
 import com.example.ui.screens.home.resolveAccountCardColor
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.util.AppStrings
@@ -299,6 +302,7 @@ fun AccountsScreen(
                         AccountSectionBentoBlock(
                             headerTitle = (if (isBangla) type.displayNameBn else type.displayName).uppercase(),
                             headerTotalText = totalText,
+                            headerTotalNumeric = if (isCreditGroup && groupTotal > 0.0) -groupTotal else groupTotal,
                             headerTotalColor = if (isCreditGroup && groupTotal > 0.0) coralColor else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
                             accounts = accsInType,
                             currencySymbol = currencySymbol,
@@ -322,6 +326,7 @@ fun AccountsScreen(
                         AccountSectionBentoBlock(
                             headerTitle = AppStrings.t("savings_category_title", language).uppercase(),
                             headerTotalText = CurrencyFormatter.format(savingsTotal, currencySymbol, language = language),
+                            headerTotalNumeric = savingsTotal,
                             headerTotalColor = emeraldColor,
                             accounts = savingsAccounts,
                             currencySymbol = currencySymbol,
@@ -349,6 +354,7 @@ fun AccountsScreen(
                         AccountSectionBentoBlock(
                             headerTitle = AppStrings.t("spend_from_header", language),
                             headerTotalText = CurrencyFormatter.format(availableTotal, currencySymbol, language = language),
+                            headerTotalNumeric = availableTotal,
                             headerTotalColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
                             accounts = spendFromAccounts,
                             currencySymbol = currencySymbol,
@@ -378,6 +384,7 @@ fun AccountsScreen(
                             } else {
                                 CurrencyFormatter.format(0.0, currencySymbol, language = language)
                             },
+                            headerTotalNumeric = if (creditTotal > 0.0) -creditTotal else 0.0,
                             headerTotalColor = if (creditTotal > 0.0) coralColor else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
                             accounts = creditAndOwingAccounts,
                             currencySymbol = currencySymbol,
@@ -401,6 +408,7 @@ fun AccountsScreen(
                         AccountSectionBentoBlock(
                             headerTitle = AppStrings.t("savings_category_title", language).uppercase(),
                             headerTotalText = CurrencyFormatter.format(savingsTotal, currencySymbol, language = language),
+                            headerTotalNumeric = savingsTotal,
                             headerTotalColor = emeraldColor,
                             accounts = savingsAccounts,
                             currencySymbol = currencySymbol,
@@ -616,11 +624,13 @@ fun AccountsScreen(
         ModalBottomSheet(
             onDismissRequest = { selectedAccountForAction = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            scrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.36f),
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .sheetSpringSettle(triggerKey = acc.id)
                     .padding(24.dp)
             ) {
                 Text(text = acc.name, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
@@ -815,45 +825,82 @@ private fun OpenNetWorthSummary(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = CurrencyFormatter.format(netWorth, currencySymbol, language = language),
+                val netWorthText = CurrencyFormatter.format(netWorth, currencySymbol, language = language)
+                val motionEnabled = rememberMotionEnabled()
+                OdometerNumberText(
+                    text = netWorthText,
+                    numericValue = netWorth,
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground,
                         fontFeatureSettings = "tnum",
                         letterSpacing = (-0.6).sp
                     ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    minFontSize = 22.sp,
+                    fontSizeStep = 1.sp,
+                    motionEnabled = motionEnabled
                 )
             }
 
             Spacer(modifier = Modifier.width(12.dp))
 
+            val motionEnabledSummary = rememberMotionEnabled()
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Text(
-                    text = "+${CurrencyFormatter.format(availableAmount, currencySymbol, language = language)} ${AppStrings.t("available_suffix", language)}",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = emeraldColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    maxLines = 1
-                )
-                Text(
-                    text = "${CurrencyFormatter.format(owingAmount, currencySymbol, language = language)} ${AppStrings.t("owing_suffix", language)}",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = coralColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    maxLines = 1
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    OdometerNumberText(
+                        text = "+${CurrencyFormatter.format(availableAmount, currencySymbol, language = language)}",
+                        numericValue = availableAmount,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = emeraldColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        horizontalAlignment = Alignment.End,
+                        motionEnabled = motionEnabledSummary
+                    )
+                    Text(
+                        text = AppStrings.t("available_suffix", language),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = emeraldColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    OdometerNumberText(
+                        text = CurrencyFormatter.format(owingAmount, currencySymbol, language = language),
+                        numericValue = owingAmount,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = coralColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        horizontalAlignment = Alignment.End,
+                        motionEnabled = motionEnabledSummary
+                    )
+                    Text(
+                        text = AppStrings.t("owing_suffix", language),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = coralColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
             }
         }
 
@@ -1078,6 +1125,7 @@ private fun MiniAccountCardThumbnail(
 private fun AccountSectionBentoBlock(
     headerTitle: String,
     headerTotalText: String,
+    headerTotalNumeric: Double,
     headerTotalColor: Color,
     accounts: List<AccountEntity>,
     currencySymbol: String,
@@ -1110,14 +1158,16 @@ private fun AccountSectionBentoBlock(
                     fontSize = 11.sp
                 )
             )
-            Text(
+            OdometerNumberText(
                 text = headerTotalText,
+                numericValue = headerTotalNumeric,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Bold,
                     color = headerTotalColor,
                     fontSize = 12.5.sp,
                     fontFeatureSettings = "tnum"
-                )
+                ),
+                horizontalAlignment = Alignment.End
             )
         }
 

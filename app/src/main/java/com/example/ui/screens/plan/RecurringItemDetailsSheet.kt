@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -337,27 +338,43 @@ fun RecurringItemDetailsSheet(
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val billingDayTint = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+                val categoryTint = if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+                val walletTint = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                val lastLoggedTint = if (isDark) Color(0xFF93A3F8) else Color(0xFF5468D4)
+                val sourceTint = if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+                val notesTint = if (isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
+                val badgeAlpha = if (isDark) 0.18f else 0.12f
+
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                     RecurringDetailRow(
                         icon = Icons.Default.Schedule,
+                        iconTint = billingDayTint,
+                        iconContainerColor = billingDayTint.copy(alpha = badgeAlpha),
                         label = AppStrings.t("recurring_billing_day", language),
                         value = billingDayLabel
                     )
                     DetailHairlineDivider()
                     RecurringDetailRow(
                         icon = Icons.Default.Category,
+                        iconTint = categoryTint,
+                        iconContainerColor = categoryTint.copy(alpha = badgeAlpha),
                         label = if (isBn) "ক্যাটাগরি" else "Category",
                         value = localizedCategory
                     )
                     DetailHairlineDivider()
                     RecurringDetailRow(
                         icon = Icons.Default.AccountBalanceWallet,
+                        iconTint = walletTint,
+                        iconContainerColor = walletTint.copy(alpha = badgeAlpha),
                         label = if (isBn) "ওয়ালেট" else "Wallet",
                         value = walletDisplayName
                     )
                     DetailHairlineDivider()
                     RecurringDetailRow(
                         icon = Icons.Default.CheckCircle,
+                        iconTint = statusColor,
+                        iconContainerColor = statusColor.copy(alpha = badgeAlpha),
                         label = AppStrings.t("recurring_status_label", language),
                         value = statusDescription,
                         valueColor = statusColor
@@ -365,6 +382,8 @@ fun RecurringItemDetailsSheet(
                     DetailHairlineDivider()
                     RecurringDetailRow(
                         icon = Icons.Default.History,
+                        iconTint = lastLoggedTint,
+                        iconContainerColor = lastLoggedTint.copy(alpha = badgeAlpha),
                         label = AppStrings.t("recurring_last_logged", language),
                         value = lastLoggedText,
                         valueColor = if (item.lastLoggedTimestamp != null) {
@@ -376,6 +395,8 @@ fun RecurringItemDetailsSheet(
                     DetailHairlineDivider()
                     RecurringDetailRow(
                         icon = Icons.Default.Info,
+                        iconTint = sourceTint,
+                        iconContainerColor = sourceTint.copy(alpha = badgeAlpha),
                         label = AppStrings.t("recurring_source_label", language),
                         value = sourceDisplayText
                     )
@@ -383,6 +404,8 @@ fun RecurringItemDetailsSheet(
                         DetailHairlineDivider()
                         RecurringDetailRow(
                             icon = Icons.Default.Notes,
+                            iconTint = notesTint,
+                            iconContainerColor = notesTint.copy(alpha = badgeAlpha),
                             label = if (isBn) "নোট" else "Notes",
                             value = item.notes,
                             maxLines = 3
@@ -603,6 +626,8 @@ fun RecurringItemDetailsSheet(
 @Composable
 private fun RecurringDetailRow(
     icon: ImageVector,
+    iconTint: Color,
+    iconContainerColor: Color,
     label: String,
     value: String,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
@@ -611,16 +636,24 @@ private fun RecurringDetailRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-            modifier = Modifier.size(17.dp)
-        )
+        Surface(
+            shape = CircleShape,
+            color = iconContainerColor,
+            modifier = Modifier.size(30.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall.copy(

@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,12 +52,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.example.data.model.AppLanguage
+import com.example.data.update.CategorizedChangelog
 import com.example.data.update.ChangelogCategory
 import com.example.data.update.ChangelogExtractor
 import com.example.data.update.ReleaseNoteEntry
 import com.example.ui.theme.LocalPrimaryCtaGradient
 import com.example.ui.theme.LocalThemeColorOption
-import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.dualScriptAnnotatedString
 import com.example.ui.theme.isRoyalIndigoSignature
 import com.example.ui.util.AppStrings
 
@@ -88,22 +91,70 @@ fun GroupedChangelogSections(
     modifier: Modifier = Modifier
 ) {
     val isBangla = language == AppLanguage.BANGLA
-    val categorized = entry.categorizedFor(isBangla = isBangla)
+    val categorized = remember(entry, isBangla) {
+        val rawCategorized = entry.categorizedFor(isBangla = isBangla)
+        if (rawCategorized.isEmpty) {
+            CategorizedChangelog(
+                generalItems = ChangelogExtractor.fallbackHighlights(isBangla = isBangla)
+            )
+        } else {
+            rawCategorized
+        }
+    }
+
+    CategorizedChangelogSections(
+        categorized = categorized,
+        language = language,
+        isDark = isDark,
+        showSectionDividers = showSectionDividers,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun CategorizedChangelogSections(
+    categorized: CategorizedChangelog,
+    language: AppLanguage,
+    isDark: Boolean,
+    showSectionDividers: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val isBangla = language == AppLanguage.BANGLA
     if (categorized.isEmpty) return
 
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
 
-    val sectionGroups = buildList {
-        if (categorized.newItems.isNotEmpty()) {
-            add(ChangelogCategory.NEW to categorized.newItems)
-        }
-        if (categorized.improvedItems.isNotEmpty()) {
-            add(ChangelogCategory.IMPROVED to categorized.improvedItems)
-        }
-        if (categorized.fixedItems.isNotEmpty()) {
-            add(ChangelogCategory.FIXED to categorized.fixedItems)
+    val hasTaggedSections = remember(categorized) {
+        categorized.newItems.isNotEmpty() ||
+            categorized.improvedItems.isNotEmpty() ||
+            categorized.fixedItems.isNotEmpty()
+    }
+
+    val sectionGroups = remember(categorized) {
+        buildList {
+            fun cleaned(items: List<String>) = items.mapNotNull { raw ->
+                val clean = ChangelogExtractor.sanitizeDisplayBullet(raw)
+                if (clean.isNotBlank()) dualScriptAnnotatedString(clean) else null
+            }
+
+            if (categorized.newItems.isNotEmpty()) {
+                val items = cleaned(categorized.newItems)
+                if (items.isNotEmpty()) add(ChangelogCategory.NEW to items)
+            }
+            if (categorized.improvedItems.isNotEmpty()) {
+                val items = cleaned(categorized.improvedItems)
+                if (items.isNotEmpty()) add(ChangelogCategory.IMPROVED to items)
+            }
+            if (categorized.fixedItems.isNotEmpty()) {
+                val items = cleaned(categorized.fixedItems)
+                if (items.isNotEmpty()) add(ChangelogCategory.FIXED to items)
+            }
+            if (categorized.generalItems.isNotEmpty()) {
+                val items = cleaned(categorized.generalItems)
+                if (items.isNotEmpty()) add(ChangelogCategory.GENERAL to items)
+            }
         }
     }
 
@@ -118,7 +169,7 @@ fun GroupedChangelogSections(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         sectionGroups.forEachIndexed { groupIndex, (category, items) ->
-            val sectionTitle: String
+            val sectionTitle: String?
             val pillBgColor: Color
             val pillBorderColor: Color
             val pillTextColor: Color
@@ -160,62 +211,74 @@ fun GroupedChangelogSections(
                     dotColor = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
                     itemTextColor = if (isDark) Color(0xFFBBF7D0) else Color(0xFF14532D)
                 }
+
+                ChangelogCategory.GENERAL -> {
+                    sectionTitle = if (hasTaggedSections) {
+                        if (isBangla) "অন্যান্য" else "Other"
+                    } else {
+                        null
+                    }
+                    pillBgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.75f)
+                    pillBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    pillTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    dotColor = primaryColor.copy(alpha = 0.85f)
+                    itemTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+                }
             }
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = pillBgColor,
-                    border = BorderStroke(0.75.dp, pillBorderColor)
-                ) {
-                    val baseLabelStyle = MaterialTheme.typography.labelSmall
-                    Text(
-                        text = sectionTitle,
-                        style = baseLabelStyle.copy(
-                            fontFamily = bilingualFontFamily(sectionTitle, baseLabelStyle.fontFamily),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = badgeFontSize,
-                            lineHeight = badgeLineHeight,
-                            color = pillTextColor
-                        ),
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                    )
+                if (sectionTitle != null) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = pillBgColor,
+                        border = BorderStroke(0.75.dp, pillBorderColor)
+                    ) {
+                        val baseLabelStyle = MaterialTheme.typography.labelSmall
+                        Text(
+                            text = dualScriptAnnotatedString(sectionTitle),
+                            style = baseLabelStyle.copy(
+                                fontFamily = OutfitFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = badgeFontSize,
+                                lineHeight = badgeLineHeight,
+                                color = pillTextColor
+                            ),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
                 }
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    items.forEach { rawItem ->
-                        val (_, cleanItem) = ChangelogExtractor.splitLeadingEmoji(rawItem)
-                        if (cleanItem.isNotBlank()) {
-                            val baseBodyStyle = MaterialTheme.typography.bodySmall
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(top = dotTopPadding)
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(dotColor)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = cleanItem,
-                                    style = baseBodyStyle.copy(
-                                        fontFamily = bilingualFontFamily(cleanItem, baseBodyStyle.fontFamily),
-                                        fontSize = bodyFontSize,
-                                        lineHeight = bodyLineHeight,
-                                        color = itemTextColor
-                                    ),
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                    items.forEach { styledItem ->
+                        val baseBodyStyle = MaterialTheme.typography.bodySmall
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = dotTopPadding)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = styledItem,
+                                style = baseBodyStyle.copy(
+                                    fontFamily = OutfitFontFamily,
+                                    fontSize = bodyFontSize,
+                                    lineHeight = bodyLineHeight,
+                                    color = itemTextColor
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -247,35 +310,37 @@ fun ChangelogBulletList(
         verticalArrangement = Arrangement.spacedBy(if (showDividers) 9.dp else 8.dp)
     ) {
         bullets.forEachIndexed { index, bullet ->
-            val (_, bodyText) = ChangelogExtractor.splitLeadingEmoji(bullet)
-            val baseBodyStyle = MaterialTheme.typography.bodySmall
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 7.dp)
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = bodyText,
-                    style = baseBodyStyle.copy(
-                        fontFamily = bilingualFontFamily(bodyText, baseBodyStyle.fontFamily),
-                        fontSize = bodyFontSize,
-                        lineHeight = bodyLineHeight,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            if (showDividers && index < bullets.lastIndex) {
-                HorizontalDivider(
-                    color = if (isDark) Color(0x12FFFFFF) else Color(0x0A000000)
-                )
+            val bodyText = ChangelogExtractor.sanitizeDisplayBullet(bullet)
+            if (bodyText.isNotBlank()) {
+                val baseBodyStyle = MaterialTheme.typography.bodySmall
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 7.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = dualScriptAnnotatedString(bodyText),
+                        style = baseBodyStyle.copy(
+                            fontFamily = OutfitFontFamily,
+                            fontSize = bodyFontSize,
+                            lineHeight = bodyLineHeight,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (showDividers && index < bullets.lastIndex) {
+                    HorizontalDivider(
+                        color = if (isDark) Color(0x12FFFFFF) else Color(0x0A000000)
+                    )
+                }
             }
         }
     }
@@ -298,10 +363,10 @@ fun WhatsNewLaunchDialog(
     val systemFontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
 
     val categorized = entry.categorizedFor(isBangla = isBangla)
-    if (categorized.isEmpty) return
+    if (categorized.isEmpty && entry.categorizedFor(isBangla = !isBangla).isEmpty) return
 
-    val (_, cleanTitleRaw) = ChangelogExtractor.splitLeadingEmoji(
-        if (isBangla) entry.titleBn else entry.titleEn
+    val cleanTitleRaw = ChangelogExtractor.sanitizeDisplayBullet(
+        entry.titleFor(isBangla)
     )
     val title = cleanTitleRaw.trim()
     val dateLabel = if (isBangla) entry.dateBn else entry.dateEn
@@ -368,8 +433,9 @@ fun WhatsNewLaunchDialog(
     val releaseTitleLine = adaptiveFontScaledSp(20.5f, systemFontScale, maxEffectiveScale = 1.42f)
     val ctaTextSize = adaptiveFontScaledSp(15f, systemFontScale, maxEffectiveScale = 1.38f)
 
+    val dialogPop = rememberDialogPopState(onDismiss = onDismiss)
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dialogPop.dismissWithAnimation,
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = true,
@@ -397,6 +463,7 @@ fun WhatsNewLaunchDialog(
                     .fillMaxWidth(if (isTightLayout) 0.96f else 0.92f)
                     .widthIn(max = maxDialogWidth)
                     .heightIn(max = maxDialogHeight)
+                    .then(dialogPop.modifier)
                     .testTag("whats_new_launch_dialog"),
                 shape = dialogShape,
                 color = glassBaseColor,
@@ -459,9 +526,9 @@ fun WhatsNewLaunchDialog(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = whatsNewLabel,
+                                            text = dualScriptAnnotatedString(whatsNewLabel),
                                             style = baseTitleStyle.copy(
-                                                fontFamily = bilingualFontFamily(whatsNewLabel, baseTitleStyle.fontFamily),
+                                                fontFamily = OutfitFontFamily,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = headerTitleSize,
                                                 lineHeight = headerTitleLine,
@@ -476,9 +543,9 @@ fun WhatsNewLaunchDialog(
                                         ) {
                                             val versionText = "v${entry.version}"
                                             Text(
-                                                text = versionText,
+                                                text = dualScriptAnnotatedString(versionText),
                                                 style = baseBadgeStyle.copy(
-                                                    fontFamily = bilingualFontFamily(versionText, baseBadgeStyle.fontFamily),
+                                                    fontFamily = OutfitFontFamily,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     fontSize = badgeTextSize,
                                                     color = primaryColor
@@ -499,9 +566,9 @@ fun WhatsNewLaunchDialog(
                                     }
                                     val baseSubtitleStyle = MaterialTheme.typography.bodySmall
                                     Text(
-                                        text = subtitleText,
+                                        text = dualScriptAnnotatedString(subtitleText),
                                         style = baseSubtitleStyle.copy(
-                                            fontFamily = bilingualFontFamily(subtitleText, baseSubtitleStyle.fontFamily),
+                                            fontFamily = OutfitFontFamily,
                                             fontSize = subtitleSize,
                                             lineHeight = subtitleLine,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -514,9 +581,9 @@ fun WhatsNewLaunchDialog(
                                 Spacer(modifier = Modifier.height(14.dp))
                                 val baseReleaseTitleStyle = MaterialTheme.typography.titleMedium
                                 Text(
-                                    text = title,
+                                    text = dualScriptAnnotatedString(title),
                                     style = baseReleaseTitleStyle.copy(
-                                        fontFamily = bilingualFontFamily(title, baseReleaseTitleStyle.fontFamily),
+                                        fontFamily = OutfitFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = releaseTitleSize,
                                         lineHeight = releaseTitleLine,
@@ -554,7 +621,7 @@ fun WhatsNewLaunchDialog(
                         val gotItText = AppStrings.t("whats_new_got_it", language)
                         val baseCtaStyle = MaterialTheme.typography.labelLarge
                         Button(
-                            onClick = onDismiss,
+                            onClick = dialogPop.dismissWithAnimation,
                             shape = buttonShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.Transparent,
@@ -573,9 +640,9 @@ fun WhatsNewLaunchDialog(
                                 .testTag("whats_new_launch_got_it_button")
                         ) {
                             Text(
-                                text = gotItText,
+                                text = dualScriptAnnotatedString(gotItText),
                                 style = baseCtaStyle.copy(
-                                    fontFamily = bilingualFontFamily(gotItText, baseCtaStyle.fontFamily),
+                                    fontFamily = OutfitFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = ctaTextSize,
                                     color = Color.White

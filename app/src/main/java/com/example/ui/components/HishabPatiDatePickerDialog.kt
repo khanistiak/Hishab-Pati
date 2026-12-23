@@ -387,8 +387,9 @@ fun HishabPatiDatePickerDialog(
         }
     }
 
+    val dialogPop = rememberDialogPopState(onDismiss = onDismissRequest)
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = dialogPop.dismissWithAnimation,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -401,6 +402,7 @@ fun HishabPatiDatePickerDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
                 .widthIn(max = 380.dp)
+                .then(dialogPop.modifier)
                 .testTag("hishab_pati_date_picker_dialog")
         ) {
             Column(

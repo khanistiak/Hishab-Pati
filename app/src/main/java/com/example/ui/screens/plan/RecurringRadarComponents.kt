@@ -58,6 +58,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -490,20 +491,14 @@ fun RecurringRadarCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f),
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Autorenew,
-                                contentDescription = AppStrings.t("recurring_radar_title", language),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
+                    FlatEditorialIconBadge(
+                        icon = Icons.Default.Autorenew,
+                        tint = MaterialTheme.colorScheme.primary,
+                        size = 42.dp,
+                        iconSize = 22.dp,
+                        contentDescription = AppStrings.t("recurring_radar_title", language),
+                        isDark = isDark
+                    )
 
                     Spacer(modifier = Modifier.width(12.dp))
 
@@ -1391,24 +1386,13 @@ fun AddRecurringCommitmentSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.35f else 0.22f)
-                        ),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Autorenew,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                    FlatEditorialIconBadge(
+                        icon = Icons.Default.Autorenew,
+                        tint = MaterialTheme.colorScheme.primary,
+                        size = 40.dp,
+                        iconSize = 20.dp,
+                        isDark = isDark
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = headerTitle,

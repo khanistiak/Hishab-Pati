@@ -18,6 +18,7 @@ import androidx.core.graphics.ColorUtils
 import com.example.R
 import com.example.data.backup.FinancialIntegrityValidator
 import com.example.data.local.AppDatabase
+import com.example.data.local.UserSettingsPreferences
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AccountType
@@ -27,6 +28,7 @@ import com.example.data.model.ThemeColorOption
 import com.example.data.model.ThemeMode
 import com.example.data.model.TransactionType
 import com.example.ui.screens.plan.calculateDebtRemaining
+import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
 import java.text.SimpleDateFormat
@@ -93,6 +95,11 @@ data class FinanceWidgetSnapshot(
     val themeColor: ThemeColorOption = ThemeColorOption.ROYAL_INDIGO,
     val latestTransactions: List<TransactionEntity> = emptyList(),
     val budgetItems: List<WidgetBudgetItem> = emptyList(),
+    val hasBudget: Boolean = false,
+    val safeToSpendDaily: Double = 0.0,
+    val daysRemaining: Int = 0,
+    val isOverBudget: Boolean = false,
+    val isFinalDayOfMonth: Boolean = false,
     val loanItems: List<WidgetLoanItem> = emptyList(),
     val billItems: List<WidgetBillItem> = emptyList(),
     val goalItems: List<WidgetGoalItem> = emptyList()
@@ -456,6 +463,55 @@ internal object FinanceWidgetDataLoader {
                 if (item.limit > 0.0) item.spent / item.limit else 0.0
             }.take(FinanceWidgetRenderer.MAX_EXPANDED_ROWS)
 
+            // Safe-to-Spend Daily Allowance & Days Remaining in current billing cycle
+            val extendedPrefs = runCatching { UserSettingsPreferences.load(appCtx) }.getOrNull()
+            val billingCycleStartDay = extendedPrefs?.effectiveBillingCycleStartDay ?: 1
+            val activeCyclePeriod = FinancialIntegrityValidator.getBillingCyclePeriod(
+                anchorYear = refYear,
+                anchorMonthZeroBased = refMonth,
+                billingCycleStartDay = billingCycleStartDay
+            )
+            val daysRemainingInclusive = FinancialIntegrityValidator.daysRemainingInBillingCycle(activeCyclePeriod)
+                .coerceAtLeast(1)
+            val isFinalDayOfMonth = daysRemainingInclusive == 1
+            val explicitOverallBudget = validMonthBudgets.firstOrNull {
+                it.isOverall || it.categoryName.equals("Overall", ignoreCase = true)
+            }
+            val effectiveBudgetLimit = explicitOverallBudget?.monthlyLimit
+                ?: nonOverallBudgets.sumOf { it.monthlyLimit }.takeIf { it.isFinite() }
+                ?: 0.0
+            val hasBudget = effectiveBudgetLimit > 0.0
+            val effectiveBudgetSpent = if (!hasBudget) {
+                0.0
+            } else if (explicitOverallBudget != null) {
+                allMonthExpenses.filter { tx ->
+                    runCatching {
+                        FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, explicitOverallBudget)
+                    }.getOrDefault(false)
+                }.sumOf { it.amount }.takeIf { it.isFinite() } ?: 0.0
+            } else {
+                val matchedIds = mutableSetOf<String>()
+                var sum = 0.0
+                nonOverallBudgets.forEach { b ->
+                    allMonthExpenses.forEach { tx ->
+                        if (runCatching {
+                                FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b)
+                            }.getOrDefault(false) && matchedIds.add(tx.id)
+                        ) {
+                            sum += tx.amount
+                        }
+                    }
+                }
+                sum.takeIf { it.isFinite() } ?: 0.0
+            }
+            val budgetRemaining = effectiveBudgetLimit - effectiveBudgetSpent
+            val isOverBudget = hasBudget && budgetRemaining < -0.009
+            val safeToSpendDaily = if (hasBudget && budgetRemaining > 0.0) {
+                (budgetRemaining / daysRemainingInclusive).coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
+
             // Active Loans (Borrowed & Lent)
             val loanItems = debts
                 .filter { !it.isSettled }
@@ -549,6 +605,11 @@ internal object FinanceWidgetDataLoader {
                 themeColor = themeColor,
                 latestTransactions = latestTransactions,
                 budgetItems = budgetItems,
+                hasBudget = hasBudget,
+                safeToSpendDaily = safeToSpendDaily,
+                daysRemaining = daysRemainingInclusive,
+                isOverBudget = isOverBudget,
+                isFinalDayOfMonth = isFinalDayOfMonth,
                 loanItems = loanItems,
                 billItems = billItems,
                 goalItems = goalItems
@@ -1153,11 +1214,32 @@ internal object FinanceWidgetRenderer {
                 if (isBn) "কোনো লেনদেন নেই। নতুন লেনদেন যোগ করতে + ট্যাপ করুন।" else "No transactions yet. Tap + to add one.",
                 FinanceWidgetContracts.ACTION_SEE_ALL
             )
-            WidgetExpandedSection.BUDGET -> Triple(
-                if (isBn) "বাজেট" else "Budgets",
-                if (isBn) "এই মাসের জন্য কোনো বাজেট সেট করা নেই।" else "No budgets set for this month.",
-                FinanceWidgetContracts.ACTION_OPEN_BUDGETS
-            )
+            WidgetExpandedSection.BUDGET -> {
+                val budgetHeaderText = if (snapshot.hasBudget) {
+                    val prefix = AppStrings.t("safe_to_spend_inline_label", snapshot.language)
+                    val amountText = when {
+                        snapshot.hideBalance -> "${symbol}••••"
+                        snapshot.isOverBudget -> safeFormatAmount(0.0, symbol, snapshot.language, compact = true)
+                        else -> safeFormatAmount(snapshot.safeToSpendDaily, symbol, snapshot.language, compact = true)
+                    }
+                    val daysLeftText = if (snapshot.isFinalDayOfMonth) {
+                        if (isBn) "শেষ দিন" else "Last day"
+                    } else if (isBn) {
+                        "${CurrencyFormatter.convertToBanglaDigits(snapshot.daysRemaining.toString())} দিন"
+                    } else {
+                        "${snapshot.daysRemaining}d"
+                    }
+                    val unitText = if (snapshot.isFinalDayOfMonth || snapshot.hideBalance) "" else if (isBn) "/দিন" else "/d"
+                    "$prefix $amountText$unitText · $daysLeftText"
+                } else {
+                    if (isBn) "বাজেট" else "Budgets"
+                }
+                Triple(
+                    budgetHeaderText,
+                    if (isBn) "এই মাসের জন্য কোনো বাজেট সেট করা নেই।" else "No budgets set for this month.",
+                    FinanceWidgetContracts.ACTION_OPEN_BUDGETS
+                )
+            }
             WidgetExpandedSection.LOAN -> Triple(
                 if (isBn) "ঋণ ও পাওনা" else "Loans & Debts",
                 if (isBn) "কোনো সক্রিয় ঋণ বা পাওনা নেই।" else "No active loans or debts.",

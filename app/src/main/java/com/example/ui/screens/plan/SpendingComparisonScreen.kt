@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -672,20 +673,13 @@ fun SpendingComparisonScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(9.dp),
-                                    color = expenseBg,
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.TrendingUp,
-                                            contentDescription = null,
-                                            tint = expenseColor,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
+                                FlatEditorialIconBadge(
+                                    icon = Icons.AutoMirrored.Filled.TrendingUp,
+                                    tint = expenseColor,
+                                    size = 30.dp,
+                                    iconSize = 16.dp,
+                                    isDark = isDark
+                                )
                                 Text(
                                     text = AppStrings.t("biggest_increase", language),
                                     fontSize = 11.5.sp,
@@ -760,20 +754,13 @@ fun SpendingComparisonScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(9.dp),
-                                    color = incomeBg,
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.TrendingDown,
-                                            contentDescription = null,
-                                            tint = incomeColor,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
+                                FlatEditorialIconBadge(
+                                    icon = Icons.AutoMirrored.Filled.TrendingDown,
+                                    tint = incomeColor,
+                                    size = 30.dp,
+                                    iconSize = 16.dp,
+                                    isDark = isDark
+                                )
                                 Text(
                                     text = AppStrings.t("biggest_decrease", language),
                                     fontSize = 11.5.sp,

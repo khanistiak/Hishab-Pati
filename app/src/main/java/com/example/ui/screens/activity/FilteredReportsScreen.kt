@@ -3,6 +3,13 @@ package com.example.ui.screens.activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -30,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -90,10 +98,12 @@ import com.example.ui.ActivityFilterType
 import com.example.ui.ActivitySort
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.AnimatedAmountText
 import com.example.ui.components.HishabPatiCustomDateRangePickerDialog
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.screens.insights.ExportFilterContext
 import com.example.ui.screens.insights.ExportReportDialog
@@ -117,6 +127,17 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private fun LazyItemScope.reportItemAnimModifier(motionEnabled: Boolean): Modifier =
+    if (motionEnabled) {
+        Modifier.animateItem(
+            fadeInSpec = tween(200),
+            placementSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f),
+            fadeOutSpec = tween(150)
+        )
+    } else {
+        Modifier
+    }
 
 private val ReportRoyalIndigo = Color(0xFF4F46E5)
 private val ReportElectricViolet = Color(0xFF7C3AED)
@@ -344,6 +365,8 @@ fun FilteredReportsScreen(
         bottomNavClearance = 32.dp
     )
 
+    val motionEnabled = rememberMotionEnabled()
+
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -362,7 +385,11 @@ fun FilteredReportsScreen(
                 AnimatedContent(
                     targetState = filterType == ActivityFilterType.ALL,
                     transitionSpec = {
-                        fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                        if (motionEnabled) {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                        } else {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        }
                     },
                     label = "filtered_report_chart_mode"
                 ) { isAllMode ->
@@ -441,14 +468,21 @@ fun FilteredReportsScreen(
                                     )
                                 }
                             }
-                            Text(
+                            AnimatedAmountText(
                                 text = CurrencyFormatter.format(reportTotalAmount, currencySymbol, false, language),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontFeatureSettings = "tnum"
+                                motionEnabled = motionEnabled,
+                                durationMillis = 160,
+                                contentAlignment = Alignment.CenterEnd
+                            ) { animatedTotal ->
+                                Text(
+                                    text = animatedTotal,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontFeatureSettings = "tnum"
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -527,21 +561,28 @@ fun FilteredReportsScreen(
                         }
                     }
 
-                    Text(
+                    AnimatedAmountText(
                         text = CurrencyFormatter.format(
                             reportTotalAmount,
                             currencySymbol,
                             showSign = filterType == ActivityFilterType.ALL,
                             language = language
                         ),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 15.5.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
+                        motionEnabled = motionEnabled,
+                        durationMillis = 160,
+                        contentAlignment = Alignment.CenterEnd,
                         modifier = Modifier.testTag("filtered_reports_tx_header_total")
-                    )
+                    ) { animatedReportTotal ->
+                        Text(
+                            text = animatedReportTotal,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 15.5.sp,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
                 }
             }
 
@@ -552,6 +593,7 @@ fun FilteredReportsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .then(reportItemAnimModifier(motionEnabled))
                             .testTag("filtered_reports_empty_state")
                     ) {
                         Column(
@@ -621,7 +663,8 @@ fun FilteredReportsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 6.dp),
+                                .padding(horizontal = 24.dp, vertical = 6.dp)
+                                .then(reportItemAnimModifier(motionEnabled)),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -668,8 +711,19 @@ fun FilteredReportsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 4.dp)
+                                .then(reportItemAnimModifier(motionEnabled))
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .padding(12.dp)
+                                    .animateContentSize(
+                                        animationSpec = if (motionEnabled) {
+                                            tween(180, easing = FastOutSlowInEasing)
+                                        } else {
+                                            snap()
+                                        }
+                                    )
+                            ) {
                                 txsInDate.forEachIndexed { index, tx ->
                                     if (index > 0) {
                                         HorizontalDivider(
@@ -1073,8 +1127,16 @@ fun FilteredReportsScreen(
                 // Expandable Transaction Type Selector Row
                 AnimatedVisibility(
                     visible = isTypeSelectorExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = if (motionEnabled) {
+                        expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                    } else {
+                        EnterTransition.None
+                    },
+                    exit = if (motionEnabled) {
+                        shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                    } else {
+                        ExitTransition.None
+                    }
                 ) {
                     Row(
                         modifier = Modifier
@@ -1143,8 +1205,16 @@ fun FilteredReportsScreen(
                 // Expandable Quick Date Range Presets
                 AnimatedVisibility(
                     visible = isDatePresetsExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = if (motionEnabled) {
+                        expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                    } else {
+                        EnterTransition.None
+                    },
+                    exit = if (motionEnabled) {
+                        shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                    } else {
+                        ExitTransition.None
+                    }
                 ) {
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),

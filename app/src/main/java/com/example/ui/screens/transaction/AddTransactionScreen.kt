@@ -10,15 +10,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -42,6 +48,7 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.BorderStroke
@@ -129,7 +136,9 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.isSavingsAccount
 import com.example.data.local.entity.isSavingsDestination
 import com.example.data.model.TransactionType
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.ui.MainViewModel
+import com.example.ui.components.AnimatedAmountText
 import com.example.ui.components.CalculatorEvaluator
 import com.example.ui.components.CalculatorKeypad
 import com.example.ui.components.CategoryIcon
@@ -137,6 +146,7 @@ import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.formatCalculatorDisplayExpression
 import com.example.ui.components.formatEvaluatedNumber
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
@@ -210,7 +220,15 @@ fun AddTransactionScreen(
     val categorySortTypes by viewModel.categorySortTypes.collectAsState()
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
 
+    val motionEnabled = rememberMotionEnabled()
     var isExiting by remember { mutableStateOf(false) }
+    var isSaveSuccess by remember { mutableStateOf(false) }
+    LaunchedEffect(isSaveSuccess) {
+        if (isSaveSuccess) {
+            delay(230L)
+            onBack()
+        }
+    }
     var stickyTxToEdit by remember { mutableStateOf(rawTxToEdit) }
     var stickyInitialType by remember { mutableStateOf(rawInitialType) }
     var stickyPreselectedAccId by remember { mutableStateOf(rawPreselectedAccId) }
@@ -1476,36 +1494,48 @@ fun AddTransactionScreen(
 
                             Spacer(modifier = Modifier.width(8.dp))
 
-                            Text(
+                            AnimatedAmountText(
                                 text = displayStr,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = bilingualFontFamily(displayStr, OutfitFontFamily),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = resolvedAmountFontSize,
-                                    lineHeight = resolvedAmountFontSize * 1.12f,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                                motionEnabled = motionEnabled,
+                                durationMillis = 150
+                            ) { animatedDisplayStr ->
+                                Text(
+                                    text = animatedDisplayStr,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = bilingualFontFamily(animatedDisplayStr, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = resolvedAmountFontSize,
+                                        lineHeight = resolvedAmountFontSize * 1.12f,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
 
                             // Show live evaluation preview when doing calculation
                             if (hasCalcOp && liveEvaluatedAmount > 0) {
                                 val liveEvalText = " = ${CurrencyFormatter.format(liveEvaluatedAmount, "", language = language)}"
-                                Text(
+                                AnimatedAmountText(
                                     text = liveEvalText,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = bilingualFontFamily(liveEvalText, OutfitFontFamily),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = activeTypeSemantic,
-                                        fontSize = 16.sp
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    motionEnabled = motionEnabled,
+                                    durationMillis = 150,
                                     modifier = Modifier.padding(start = 8.dp)
-                                )
+                                ) { animatedLiveEval ->
+                                    Text(
+                                        text = animatedLiveEval,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontFamily = bilingualFontFamily(animatedLiveEval, OutfitFontFamily),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = activeTypeSemantic,
+                                            fontSize = 16.sp
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
 
@@ -2072,9 +2102,15 @@ fun AddTransactionScreen(
                 label = "save_button_content_color"
             )
 
+            val saveButtonPulseScale by animateFloatAsState(
+                targetValue = if (isSaveSuccess && motionEnabled) 0.97f else 1f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                label = "save_tx_pulse_scale"
+            )
+
             Button(
                 onClick = {
-                    if (isExiting || !saveButtonEnabled) return@Button
+                    if (isExiting || isSaveSuccess || !saveButtonEnabled) return@Button
                     isExiting = true
                     isCalculatorVisible = false
                     focusManager.clearFocus()
@@ -2133,9 +2169,13 @@ fun AddTransactionScreen(
                         )
                     }
                     viewModel.clearTransactionDraft()
-                    onBack()
+                    if (motionEnabled) {
+                        isSaveSuccess = true
+                    } else {
+                        onBack()
+                    }
                 },
-                enabled = saveButtonEnabled,
+                enabled = saveButtonEnabled || isSaveSuccess,
                 shape = RoundedCornerShape(26.dp),
                 elevation = ButtonDefaults.buttonElevation(
                     defaultElevation = 6.dp,
@@ -2155,6 +2195,10 @@ fun AddTransactionScreen(
                     .padding(horizontal = sidePadding, vertical = adaptiveMetrics.saveButtonVerticalPadding)
                     .fillMaxWidth()
                     .height(adaptiveMetrics.saveButtonHeight)
+                    .graphicsLayer {
+                        scaleX = saveButtonPulseScale
+                        scaleY = saveButtonPulseScale
+                    }
                     .testTag("save_transaction_button")
             ) {
                 val saveButtonText = if (txToEdit != null) {
@@ -2167,15 +2211,61 @@ fun AddTransactionScreen(
                         else -> if (isBn) "সংরক্ষণ করুন" else "Save transaction"
                     }
                 }
-                Text(
-                    text = saveButtonText,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = bilingualFontFamily(saveButtonText, OutfitFontFamily),
-                        fontWeight = FontWeight.Bold,
-                        color = animatedSaveContentColor,
-                        fontSize = 16.sp
+                val savedFeedbackLabel = if (isBn) "সংরক্ষিত" else "Saved"
+                if (!motionEnabled) {
+                    Text(
+                        text = saveButtonText,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = bilingualFontFamily(saveButtonText, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            color = animatedSaveContentColor,
+                            fontSize = 16.sp
+                        )
                     )
-                )
+                } else {
+                    AnimatedContent(
+                        targetState = isSaveSuccess,
+                        transitionSpec = {
+                            (fadeIn(tween(140)) + scaleIn(initialScale = 0.85f, animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f)))
+                                .togetherWith(fadeOut(tween(100)))
+                                .using(SizeTransform(clip = false))
+                        },
+                        label = "save_tx_button_content"
+                    ) { succeeded ->
+                        if (succeeded) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = savedFeedbackLabel,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = savedFeedbackLabel,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = bilingualFontFamily(savedFeedbackLabel, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        fontSize = 16.sp
+                                    )
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = saveButtonText,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = bilingualFontFamily(saveButtonText, OutfitFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    color = animatedSaveContentColor,
+                                    fontSize = 16.sp
+                                )
+                            )
+                        }
+                    }
+                }
             }
 
             // 1. Pinned Top Header Row: Seamless Transparent at rest, Soft Feathered Frosted Glass on scroll
@@ -2339,7 +2429,7 @@ fun AddTransactionScreen(
             }
             val animatedScrimColor by animateColorAsState(
                 targetValue = scrimTargetColor,
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = if (motionEnabled) 200 else 0, easing = FastOutSlowInEasing),
                 label = "calculator_modal_dim_scrim"
             )
 
@@ -2355,14 +2445,22 @@ fun AddTransactionScreen(
 
             AnimatedVisibility(
                 visible = isCalculatorVisible,
-                enter = slideInVertically(
-                    initialOffsetY = { it },
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                ) + fadeIn(animationSpec = tween(durationMillis = 160)),
-                exit = slideOutVertically(
-                    targetOffsetY = { it },
-                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                ) + fadeOut(animationSpec = tween(durationMillis = 140)),
+                enter = if (motionEnabled) {
+                    slideInVertically(
+                        initialOffsetY = { it },
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                    ) + fadeIn(animationSpec = tween(durationMillis = 160))
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (motionEnabled) {
+                    slideOutVertically(
+                        targetOffsetY = { it },
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(durationMillis = 140))
+                } else {
+                    ExitTransition.None
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()

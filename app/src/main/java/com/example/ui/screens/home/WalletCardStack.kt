@@ -3,6 +3,7 @@ package com.example.ui.screens.home
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -70,6 +71,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.local.LocalLiquidGlassConfig
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.isSpendingEligible
 import com.example.data.model.AccountType
@@ -101,6 +103,19 @@ private enum class StackSwipeDirection {
 
 private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float {
     return start + (stop - start) * fraction.coerceIn(0f, 1f)
+}
+
+private fun lerpFloatUnclamped(start: Float, stop: Float, fraction: Float): Float {
+    return start + (stop - start) * fraction
+}
+
+private fun lerpDpUnclamped(start: Dp, stop: Dp, fraction: Float): Dp {
+    return start + (stop - start) * fraction
+}
+
+private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 /**
@@ -169,14 +184,15 @@ private data class RenderedDeckCard(
     val renderKey: Any,
     val account: AccountEntity,
     val testPos: Int,
+    val baseSlotYDp: Dp,
     val translationXPx: Float,
     val translationYDp: Dp,
     val scale: Float,
     val alpha: Float,
     val zIndex: Float,
     val shadowElevation: Dp,
-    val peekingHeaderOnly: Boolean,
-    val hideContent: Boolean,
+    val peekingAmount: Float,
+    val contentVisibility: Float,
     val isFrontInteractive: Boolean,
     val tapSlotOffset: Int
 )
@@ -295,6 +311,8 @@ internal fun StackedAccountCards(
     val hapticsEnabled = com.example.ui.util.LocalHapticsEnabled.current
     val density = LocalDensity.current
     val reducedMotion = rememberReducedMotionEnabled()
+    val isGlassEnabled = LocalLiquidGlassConfig.current.enabled
+    val useSoftSpring = !reducedMotion && isGlassEnabled
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Zero-lag 1:1 horizontal finger drag tracking + snap-back job
@@ -307,7 +325,12 @@ internal fun StackedAccountCards(
     val transitionProgress = remember { Animatable(0f) }
     var activeTransitionDir by remember { mutableStateOf(StackSwipeDirection.NONE) }
     var transitionStartX by remember { mutableFloatStateOf(0f) }
+    var transitionStartProgress by remember { mutableFloatStateOf(0f) }
     var transitionJob by remember { mutableStateOf<Job?>(null) }
+
+    // Subtle spring settle pulse when jumping directly to a deeper peeking card (slot 2+)
+    val tapSettleAnimatable = remember { Animatable(1f) }
+    var tapSettleJob by remember { mutableStateOf<Job?>(null) }
 
     // Entry & Home-return staggered fan-out unfold animation
     var fanReplayTick by remember { mutableIntStateOf(1) }
@@ -338,9 +361,19 @@ internal fun StackedAccountCards(
         List(MAX_VISIBLE_STACK_CARDS) { Animatable(if (reducedMotion) 1f else 0f) }
     }
 
-    LaunchedEffect(fanReplayTick, reducedMotion) {
+    LaunchedEffect(fanReplayTick, reducedMotion, isGlassEnabled) {
         if (reducedMotion) {
             fanAnimatables.forEach { it.snapTo(1f) }
+        } else if (!isGlassEnabled) {
+            fanAnimatables.forEach { it.snapTo(0f) }
+            fanAnimatables.forEach { anim ->
+                launch {
+                    anim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
         } else {
             fanAnimatables.forEach { it.snapTo(0f) }
             for (pos in 0 until MAX_VISIBLE_STACK_CARDS) {
@@ -479,6 +512,7 @@ internal fun StackedAccountCards(
                     rawActiveIndex = committedIdx
                     activeTransitionDir = StackSwipeDirection.NONE
                     transitionStartX = 0f
+                    transitionStartProgress = 0f
                     liveDragOffsetX = 0f
                     scope.launch { transitionProgress.snapTo(0f) }
                     return committedIdx
@@ -496,6 +530,9 @@ internal fun StackedAccountCards(
                 userInteractedWithStack = true
                 snapBackJob?.cancel()
                 snapBackJob = null
+                tapSettleJob?.cancel()
+                tapSettleJob = null
+                scope.launch { tapSettleAnimatable.snapTo(1f) }
 
                 val baseIdx = commitActiveTransitionImmediately()
                 if (hapticsEnabled) {
@@ -508,36 +545,36 @@ internal fun StackedAccountCards(
                     return
                 }
 
+                val clampedStartProgress = startProgress.coerceIn(0f, 0.92f)
                 transitionStartX = startX
+                transitionStartProgress = clampedStartProgress
                 liveDragOffsetX = 0f
                 activeTransitionDir = direction
 
                 transitionJob = scope.launch {
                     try {
-                        if (direction == StackSwipeDirection.BACKWARD_LEFT) {
-                            transitionProgress.snapTo(startProgress.coerceIn(0f, 1f))
-                            transitionProgress.animateTo(
-                                targetValue = 1f,
-                                initialVelocity = initialVelocityProgress.coerceIn(0f, 8f),
-                                animationSpec = spring(
-                                    dampingRatio = 0.84f,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
+                        val settleSpec = if (useSoftSpring) {
+                            spring<Float>(
+                                dampingRatio = 0.82f,
+                                stiffness = Spring.StiffnessMediumLow
                             )
                         } else {
-                            transitionProgress.snapTo(0f)
-                            transitionProgress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(
-                                    durationMillis = 260,
-                                    easing = FastOutSlowInEasing
-                                )
+                            tween<Float>(
+                                durationMillis = 150,
+                                easing = FastOutSlowInEasing
                             )
                         }
+                        transitionProgress.snapTo(clampedStartProgress)
+                        transitionProgress.animateTo(
+                            targetValue = 1f,
+                            initialVelocity = if (useSoftSpring) initialVelocityProgress.coerceIn(0f, 8f) else 0f,
+                            animationSpec = settleSpec
+                        )
                         // Atomic handoff: update index and clear direction together in one frame
                         rawActiveIndex = nextIndexForDirection(baseIdx, direction, n)
                         activeTransitionDir = StackSwipeDirection.NONE
                         transitionStartX = 0f
+                        transitionStartProgress = 0f
                         transitionProgress.snapTo(0f)
                     } catch (_: CancellationException) {
                         // Interrupted by a rapid follow-up swipe; already committed cleanly
@@ -549,21 +586,26 @@ internal fun StackedAccountCards(
                 snapBackJob?.cancel()
                 snapBackJob = scope.launch {
                     try {
+                        if (reducedMotion) {
+                            snapBackAnimatable.snapTo(0f)
+                            liveDragOffsetX = 0f
+                            return@launch
+                        }
                         snapBackAnimatable.snapTo(fromX)
-                        val snapSpec = if (fromX < 0f) {
+                        val snapSpec = if (useSoftSpring) {
                             spring<Float>(
-                                dampingRatio = 0.84f,
+                                dampingRatio = 0.78f,
                                 stiffness = Spring.StiffnessMediumLow
                             )
                         } else {
-                            spring<Float>(
-                                dampingRatio = 0.80f,
-                                stiffness = 420f
+                            tween<Float>(
+                                durationMillis = 120,
+                                easing = FastOutSlowInEasing
                             )
                         }
                         snapBackAnimatable.animateTo(
                             targetValue = 0f,
-                            initialVelocity = velocityX,
+                            initialVelocity = if (useSoftSpring) velocityX else 0f,
                             animationSpec = snapSpec
                         ) {
                             liveDragOffsetX = value
@@ -571,6 +613,36 @@ internal fun StackedAccountCards(
                         liveDragOffsetX = 0f
                     } catch (_: CancellationException) {
                         // Interrupted by new drag
+                    }
+                }
+            }
+
+            fun triggerDeepTapSettle() {
+                tapSettleJob?.cancel()
+                if (reducedMotion) {
+                    scope.launch { tapSettleAnimatable.snapTo(1f) }
+                    return
+                }
+                tapSettleJob = scope.launch {
+                    try {
+                        tapSettleAnimatable.snapTo(0f)
+                        val settleSpec = if (useSoftSpring) {
+                            spring<Float>(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        } else {
+                            tween<Float>(
+                                durationMillis = 130,
+                                easing = FastOutSlowInEasing
+                            )
+                        }
+                        tapSettleAnimatable.animateTo(
+                            targetValue = 1f,
+                            animationSpec = settleSpec
+                        )
+                    } catch (_: CancellationException) {
+                        // Interrupted by follow-up tap/drag
                     }
                 }
             }
@@ -620,9 +692,12 @@ internal fun StackedAccountCards(
 
                                         when {
                                             shouldCommitRight -> {
+                                                val ltrProgress = (currentX / cardWidthPx).coerceIn(0f, 1f)
                                                 startAtomicTransition(
                                                     direction = StackSwipeDirection.FORWARD_RIGHT,
-                                                    startX = currentX
+                                                    startX = currentX,
+                                                    startProgress = ltrProgress,
+                                                    initialVelocityProgress = (velocityX / cardWidthPx).coerceAtLeast(0f)
                                                 )
                                             }
                                             shouldCommitLeft -> {
@@ -646,22 +721,24 @@ internal fun StackedAccountCards(
                             }
                         }
                 ) {
-                    val p = if (activeTransitionDir == StackSwipeDirection.NONE) {
+                    val rawP = if (activeTransitionDir == StackSwipeDirection.NONE) {
                         0f
                     } else {
-                        transitionProgress.value.coerceIn(0f, 1f)
+                        transitionProgress.value
                     }
+                    val p = rawP.coerceIn(0f, 1f)
+                    val settleP = rawP.coerceIn(0f, 1.035f)
                     val rightEdgeMarginPx = with(density) { 24.dp.toPx() }
 
                     fun MutableList<RenderedDeckCard>.appendBackwardLeftCards(
                         rtlP: Float,
+                        rtlSettleP: Float,
                         isSettlingCommit: Boolean
                     ) {
                         val incomingIdx = (activeIndex - 1 + n) % n
                         val incomingAcc = visibleAccounts[incomingIdx]
 
-                        // 1. Existing cards stay visible and smoothly step backward 1 slot in place.
-                        //    Never hide/remove the incoming back card before the swipe completes.
+                        // 1. Existing stack cards keep their stable account.id key and smoothly step backward 1 slot.
                         for (pos in (visibleCount - 1) downTo 0) {
                             val idx = (activeIndex + pos) % n
                             val acc = visibleAccounts[idx]
@@ -669,23 +746,24 @@ internal fun StackedAccountCards(
                             val baseTy = lerpDp(0.dp, slotYDp(pos), fan)
                             val baseScale = lerpFloat(0.94f, slotScale(pos), fan)
 
-                            if (idx == incomingIdx) {
-                                // Keep back-slot card visible while drag begins, fading gently only
-                                // once the incoming front copy glides across the stack from the right.
-                                val backFade = 1f - ((rtlP - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                            if (pos == visibleCount - 1 && (n <= MAX_VISIBLE_STACK_CARDS || idx == incomingIdx)) {
+                                // Back-most card keeps stable key acc.id and gently fades in place while the
+                                // incoming front copy glides onto slot 0 from the right.
+                                val backFade = 1f - smoothStep(0.10f, 0.65f, rtlP)
                                 add(
                                     RenderedDeckCard(
-                                        renderKey = "receding_back_${acc.id}",
+                                        renderKey = acc.id,
                                         account = acc,
                                         testPos = pos,
+                                        baseSlotYDp = slotYDp(pos),
                                         translationXPx = 0f,
                                         translationYDp = baseTy,
                                         scale = baseScale,
                                         alpha = (fan * slotAlpha(pos) * backFade).coerceIn(0f, 1f),
-                                        zIndex = (8 - pos).toFloat().coerceAtLeast(1f),
+                                        zIndex = (9 - pos).toFloat().coerceAtLeast(1f),
                                         shadowElevation = slotShadowElevation(pos),
-                                        peekingHeaderOnly = pos in 1..2,
-                                        hideContent = pos >= 3,
+                                        peekingAmount = if (pos in 1..2) 1f else 0f,
+                                        contentVisibility = if (pos < 3) 1f else 0f,
                                         isFrontInteractive = false,
                                         tapSlotOffset = pos
                                     )
@@ -693,79 +771,159 @@ internal fun StackedAccountCards(
                             } else {
                                 val targetSlot = pos + 1
                                 if (targetSlot < MAX_VISIBLE_STACK_CARDS) {
+                                    val resolvedPos = if (isSettlingCommit) targetSlot else pos
+                                    val cardPeeking = when (pos) {
+                                        0 -> smoothStep(0.12f, 0.78f, rtlP)
+                                        1, 2 -> 1f
+                                        else -> 0f
+                                    }
+                                    val cardVisibility = when {
+                                        pos <= 1 -> 1f
+                                        pos == 2 -> 1f - smoothStep(0.12f, 0.72f, rtlP)
+                                        else -> 0f
+                                    }
                                     add(
                                         RenderedDeckCard(
                                             renderKey = acc.id,
                                             account = acc,
-                                            testPos = if (isSettlingCommit) targetSlot else pos,
+                                            testPos = resolvedPos,
+                                            baseSlotYDp = slotYDp(resolvedPos),
                                             translationXPx = 0f,
-                                            translationYDp = lerpDp(baseTy, slotYDp(targetSlot), rtlP),
-                                            scale = lerpFloat(baseScale, slotScale(targetSlot), rtlP),
+                                            translationYDp = lerpDpUnclamped(baseTy, slotYDp(targetSlot), rtlSettleP),
+                                            scale = lerpFloatUnclamped(baseScale, slotScale(targetSlot), rtlSettleP),
                                             alpha = (fan * lerpFloat(slotAlpha(pos), slotAlpha(targetSlot), rtlP)).coerceIn(0f, 1f),
-                                            zIndex = (8 - targetSlot).toFloat().coerceAtLeast(2f),
+                                            zIndex = (9 - pos).toFloat().coerceAtLeast(2f),
                                             shadowElevation = lerpDp(
                                                 slotShadowElevation(pos),
                                                 slotShadowElevation(targetSlot),
                                                 rtlP
                                             ),
-                                            peekingHeaderOnly = when (targetSlot) {
-                                                1 -> rtlP >= 0.55f
-                                                2 -> true
-                                                else -> false
-                                            },
-                                            hideContent = when {
-                                                targetSlot >= 3 -> rtlP >= 0.45f || pos >= 3
-                                                else -> false
-                                            },
+                                            peekingAmount = cardPeeking,
+                                            contentVisibility = cardVisibility,
                                             isFrontInteractive = false,
                                             tapSlotOffset = targetSlot
                                         )
                                     )
                                 } else {
-                                    // 5th card softly fading behind when n > 5
+                                    val backCapPos = MAX_VISIBLE_STACK_CARDS - 1
                                     add(
                                         RenderedDeckCard(
                                             renderKey = acc.id,
                                             account = acc,
-                                            testPos = MAX_VISIBLE_STACK_CARDS - 1,
+                                            testPos = backCapPos,
+                                            baseSlotYDp = slotYDp(backCapPos),
                                             translationXPx = 0f,
-                                            translationYDp = slotYDp(MAX_VISIBLE_STACK_CARDS - 1),
-                                            scale = slotScale(MAX_VISIBLE_STACK_CARDS - 1),
-                                            alpha = (fan * slotAlpha(MAX_VISIBLE_STACK_CARDS - 1) * (1f - rtlP)).coerceIn(0f, 1f),
+                                            translationYDp = slotYDp(backCapPos),
+                                            scale = slotScale(backCapPos),
+                                            alpha = (fan * slotAlpha(backCapPos) * (1f - smoothStep(0.05f, 0.65f, rtlP))).coerceIn(0f, 1f),
                                             zIndex = 2f,
-                                            shadowElevation = slotShadowElevation(MAX_VISIBLE_STACK_CARDS - 1),
-                                            peekingHeaderOnly = false,
-                                            hideContent = true,
+                                            shadowElevation = slotShadowElevation(backCapPos),
+                                            peekingAmount = 0f,
+                                            contentVisibility = 0f,
                                             isFrontInteractive = false,
-                                            tapSlotOffset = MAX_VISIBLE_STACK_CARDS - 1
+                                            tapSlotOffset = backCapPos
                                         )
                                     )
                                 }
                             }
                         }
 
-                        // 2. Incoming card (lastIndex) glides smoothly from the right edge
-                        //    ((cardWidth + 24.dp) * (1f - p)) at highest zIndex = 10f onto the front of the stack.
-                        val incomingTx = (cardWidthPx + rightEdgeMarginPx) * (1f - rtlP)
-                        add(
-                            RenderedDeckCard(
-                                renderKey = incomingAcc.id,
-                                account = incomingAcc,
-                                testPos = 0,
-                                translationXPx = incomingTx,
-                                translationYDp = lerpDp((-4).dp, 0.dp, rtlP),
-                                scale = 1.0f,
-                                alpha = 1f,
-                                zIndex = 10f,
-                                shadowElevation = lerpDp(16.dp, slotShadowElevation(0), rtlP),
-                                peekingHeaderOnly = false,
-                                hideContent = false,
-                                isFrontInteractive = isSettlingCommit && rtlP >= Z_SWAP_PROGRESS,
-                                tapSlotOffset = 0
+                        // 2. Incoming card glides smoothly from the right edge at zIndex = 10f onto slot 0.
+                        if (rtlP > 0.001f || isSettlingCommit) {
+                            val incomingTx = (cardWidthPx + rightEdgeMarginPx) * (1f - rtlSettleP)
+                            add(
+                                RenderedDeckCard(
+                                    renderKey = "rtl_incoming_${incomingAcc.id}",
+                                    account = incomingAcc,
+                                    testPos = 0,
+                                    baseSlotYDp = slotYDp(0),
+                                    translationXPx = incomingTx,
+                                    translationYDp = lerpDpUnclamped((-4).dp, 0.dp, rtlSettleP),
+                                    scale = lerpFloatUnclamped(0.985f, 1.0f, rtlSettleP),
+                                    alpha = 1f,
+                                    zIndex = 10f,
+                                    shadowElevation = lerpDp(16.dp, slotShadowElevation(0), rtlP),
+                                    peekingAmount = 0f,
+                                    contentVisibility = 1f,
+                                    isFrontInteractive = isSettlingCommit && rtlP >= Z_SWAP_PROGRESS,
+                                    tapSlotOffset = 0
+                                )
                             )
-                        )
+                        }
                     }
 
+                    fun MutableList<RenderedDeckCard>.appendPromotedBackgroundCards(
+                        promoteP: Float,
+                        promoteSettleP: Float
+                    ) {
+                        for (pos in (visibleCount - 1) downTo 1) {
+                            val idx = (activeIndex + pos) % n
+                            val acc = visibleAccounts[idx]
+                            val fan = fanAnimatables[pos.coerceIn(0, MAX_VISIBLE_STACK_CARDS - 1)].value
+                            val targetSlot = pos - 1
+                            val cardPeeking = when (pos) {
+                                1 -> 1f - smoothStep(0.08f, 0.72f, promoteP)
+                                2, 3 -> 1f
+                                else -> 0f
+                            }
+                            val cardVisibility = when {
+                                pos <= 2 -> 1f
+                                pos == 3 -> smoothStep(0.06f, 0.68f, promoteP)
+                                else -> 0f
+                            }
+                            val restingY = lerpDpUnclamped(0.dp, slotYDp(pos), fan)
+                            val targetY = lerpDpUnclamped(0.dp, slotYDp(targetSlot), fan)
+                            val restingScale = lerpFloatUnclamped(0.94f, slotScale(pos), fan)
+                            val targetScale = lerpFloatUnclamped(0.94f, slotScale(targetSlot), fan)
+                            add(
+                                RenderedDeckCard(
+                                    renderKey = acc.id,
+                                    account = acc,
+                                    testPos = if (promoteP > 0.5f) targetSlot else pos,
+                                    baseSlotYDp = slotYDp(pos),
+                                    translationXPx = 0f,
+                                    translationYDp = lerpDpUnclamped(restingY, targetY, promoteSettleP),
+                                    scale = lerpFloatUnclamped(restingScale, targetScale, promoteSettleP),
+                                    alpha = (fan * lerpFloat(slotAlpha(pos), slotAlpha(targetSlot), promoteP)).coerceIn(0f, 1f),
+                                    zIndex = (10 - pos).toFloat(),
+                                    shadowElevation = lerpDp(
+                                        slotShadowElevation(pos),
+                                        slotShadowElevation(targetSlot),
+                                        promoteP
+                                    ),
+                                    peekingAmount = cardPeeking,
+                                    contentVisibility = cardVisibility,
+                                    isFrontInteractive = false,
+                                    tapSlotOffset = targetSlot
+                                )
+                            )
+                        }
+
+                        if (n > MAX_VISIBLE_STACK_CARDS && promoteP > 0.005f) {
+                            val incomingRearIdx = (activeIndex + MAX_VISIBLE_STACK_CARDS) % n
+                            val backCapPos = MAX_VISIBLE_STACK_CARDS - 1
+                            add(
+                                RenderedDeckCard(
+                                    renderKey = visibleAccounts[incomingRearIdx].id,
+                                    account = visibleAccounts[incomingRearIdx],
+                                    testPos = backCapPos,
+                                    baseSlotYDp = slotYDp(backCapPos),
+                                    translationXPx = 0f,
+                                    translationYDp = slotYDp(backCapPos),
+                                    scale = slotScale(backCapPos),
+                                    alpha = (smoothStep(0.15f, 0.90f, promoteP) * slotAlpha(backCapPos)).coerceIn(0f, 1f),
+                                    zIndex = 2f,
+                                    shadowElevation = slotShadowElevation(backCapPos),
+                                    peekingAmount = 0f,
+                                    contentVisibility = 0f,
+                                    isFrontInteractive = false,
+                                    tapSlotOffset = backCapPos
+                                )
+                            )
+                        }
+                    }
+
+                    val tapPulse = tapSettleAnimatable.value
                     val renderedCards = buildList {
                         when (activeTransitionDir) {
                             StackSwipeDirection.NONE -> {
@@ -774,72 +932,113 @@ internal fun StackedAccountCards(
                                     val rtlProgress = (-liveDragOffsetX / cardWidthPx).coerceIn(0f, 1f)
                                     appendBackwardLeftCards(
                                         rtlP = rtlProgress,
+                                        rtlSettleP = rtlProgress,
                                         isSettlingCommit = false
                                     )
                                 } else {
-                                    // Idle & Left-to-Right 1:1 dragging: front card slides right, background cards stay stationary
-                                    for (pos in (visibleCount - 1) downTo 0) {
-                                        val idx = (activeIndex + pos) % n
-                                        val acc = visibleAccounts[idx]
-                                        val fan = fanAnimatables[pos.coerceIn(0, MAX_VISIBLE_STACK_CARDS - 1)].value
-                                        val isFront = pos == 0
-                                        val txPx = if (isFront) liveDragOffsetX else 0f
-                                        val liftDp = if (isFront && txPx != 0f) {
-                                            (-8f * (abs(txPx) / cardWidthPx).coerceIn(0f, 1f)).dp
-                                        } else {
-                                            0.dp
-                                        }
-                                        add(
-                                            RenderedDeckCard(
-                                                renderKey = acc.id,
-                                                account = acc,
-                                                testPos = pos,
-                                                translationXPx = txPx,
-                                                translationYDp = lerpDp(0.dp, slotYDp(pos), fan) + liftDp,
-                                                scale = lerpFloat(0.94f, slotScale(pos), fan),
-                                                alpha = (fan * slotAlpha(pos)).coerceIn(0f, 1f),
-                                                zIndex = (10 - pos).toFloat(),
-                                                shadowElevation = slotShadowElevation(pos),
-                                                peekingHeaderOnly = pos in 1..2,
-                                                hideContent = pos >= 3,
-                                                isFrontInteractive = isFront,
-                                                tapSlotOffset = pos
-                                            )
-                                        )
+                                    val dragFraction = if (n > 1 && liveDragOffsetX > 0f) {
+                                        (liveDragOffsetX / cardWidthPx).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
                                     }
+                                    appendPromotedBackgroundCards(
+                                        promoteP = dragFraction,
+                                        promoteSettleP = dragFraction
+                                    )
+
+                                    val frontAcc = visibleAccounts[activeIndex]
+                                    val fan = fanAnimatables[0].value
+                                    val liftDp = if (dragFraction > 0f) (-10f * dragFraction).dp else 0.dp
+                                    val tapDeltaYDp = if (tapPulse != 1f) {
+                                        lerpDpUnclamped((-8).dp, 0.dp, tapPulse)
+                                    } else {
+                                        0.dp
+                                    }
+                                    val tapScaleMul = if (tapPulse != 1f) {
+                                        lerpFloatUnclamped(0.965f, 1.0f, tapPulse).coerceIn(0.95f, 1.015f)
+                                    } else {
+                                        1f
+                                    }
+                                    val dragScale = if (dragFraction > 0f) {
+                                        lerpFloat(1.0f, 0.96f, dragFraction)
+                                    } else {
+                                        1f
+                                    }
+                                    add(
+                                        RenderedDeckCard(
+                                            renderKey = frontAcc.id,
+                                            account = frontAcc,
+                                            testPos = 0,
+                                            baseSlotYDp = slotYDp(0),
+                                            translationXPx = liveDragOffsetX,
+                                            translationYDp = lerpDpUnclamped(0.dp, slotYDp(0), fan) + liftDp + tapDeltaYDp,
+                                            scale = lerpFloatUnclamped(0.94f, slotScale(0), fan) * dragScale * tapScaleMul,
+                                            alpha = (fan * slotAlpha(0)).coerceIn(0f, 1f),
+                                            zIndex = 12f,
+                                            shadowElevation = if (dragFraction > 0f || tapPulse < 1f) {
+                                                lerpDp(slotShadowElevation(0), 15.dp, maxOf(dragFraction, (1f - tapPulse).coerceIn(0f, 1f)))
+                                            } else {
+                                                slotShadowElevation(0)
+                                            },
+                                            peekingAmount = 0f,
+                                            contentVisibility = 1f,
+                                            isFrontInteractive = true,
+                                            tapSlotOffset = 0
+                                        )
+                                    )
                                 }
                             }
 
                             StackSwipeDirection.FORWARD_RIGHT -> {
-                                // Outgoing front card (pos = 0): arcs right, drops behind at p >= 0.45f, tucks into back slot
+                                // Outgoing front card (pos = 0): continues seamlessly from drag startProgress
                                 val outgoingAcc = visibleAccounts[activeIndex]
+                                val startP = transitionStartProgress
+                                val startDragFraction = (abs(transitionStartX) / cardWidthPx).coerceIn(0f, 1f)
+                                val startLiftDp = (-10f * startDragFraction).dp
+                                val startDragScale = lerpFloat(1.0f, 0.96f, startDragFraction)
                                 val peakRightX = maxOf(
-                                    transitionStartX + cardWidthPx * 0.12f,
-                                    cardWidthPx * 0.68f
-                                ).coerceAtMost(cardWidthPx * 0.94f)
-                                val startLiftDp = (-8f * (abs(transitionStartX) / cardWidthPx).coerceIn(0f, 1f)).dp
-                                val isBehind = p >= Z_SWAP_PROGRESS
+                                    transitionStartX + cardWidthPx * 0.10f,
+                                    cardWidthPx * 0.94f
+                                ).coerceAtMost(cardWidthPx * 1.04f)
+                                val zSwapP = if (startP < Z_SWAP_PROGRESS) {
+                                    Z_SWAP_PROGRESS
+                                } else {
+                                    (startP + 0.14f).coerceAtMost(0.72f)
+                                }
+                                val isBehind = p >= zSwapP
+                                val overshootTail = (settleP - 1f).coerceIn(-0.02f, 0.035f)
 
                                 val outTx: Float
                                 val outTy: Dp
                                 val outScale: Float
                                 val outAlpha: Float
+                                val outPeeking: Float
+                                val outVisibility: Float
                                 if (!isBehind) {
-                                    val phase = FastOutSlowInEasing.transform((p / Z_SWAP_PROGRESS).coerceIn(0f, 1f))
-                                    outTx = lerpFloat(transitionStartX, peakRightX, phase)
-                                    outTy = lerpDp(startLiftDp, (-16).dp, phase)
-                                    outScale = lerpFloat(1.0f, 0.94f, phase)
+                                    val phase1 = FastOutSlowInEasing.transform(
+                                        ((p - startP) / (zSwapP - startP).coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+                                    )
+                                    outTx = lerpFloat(transitionStartX, peakRightX, phase1)
+                                    outTy = lerpDp(startLiftDp, (-14).dp, phase1)
+                                    outScale = lerpFloat(startDragScale, 0.94f, phase1)
                                     outAlpha = 1f
+                                    outPeeking = 0f
+                                    outVisibility = 1f
                                 } else {
-                                    val phase = FastOutSlowInEasing.transform(((p - Z_SWAP_PROGRESS) / (1f - Z_SWAP_PROGRESS)).coerceIn(0f, 1f))
-                                    outTx = lerpFloat(peakRightX, 0f, phase)
-                                    outTy = lerpDp((-16).dp, slotYDp(backSlot), phase)
-                                    outScale = lerpFloat(0.94f, slotScale(backSlot), phase)
+                                    val phase2 = FastOutSlowInEasing.transform(
+                                        ((p - zSwapP) / (1f - zSwapP).coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+                                    )
+                                    val phaseWithSettle = (phase2 + overshootTail).coerceIn(0f, 1.035f)
+                                    outTx = lerpFloatUnclamped(peakRightX, 0f, phaseWithSettle)
+                                    outTy = lerpDpUnclamped((-14).dp, slotYDp(backSlot), phaseWithSettle)
+                                    outScale = lerpFloatUnclamped(0.94f, slotScale(backSlot), phaseWithSettle)
                                     outAlpha = if (n > MAX_VISIBLE_STACK_CARDS) {
-                                        lerpFloat(1f, 0f, phase)
+                                        lerpFloat(1f, 0f, phase2)
                                     } else {
-                                        lerpFloat(1f, slotAlpha(backSlot), phase)
+                                        lerpFloat(1f, slotAlpha(backSlot), phase2)
                                     }
+                                    outPeeking = if (backSlot in 1..2) smoothStep(0.05f, 0.65f, phase2) else 0f
+                                    outVisibility = if (backSlot >= 3) 1f - smoothStep(0.0f, 0.55f, phase2) else 1f
                                 }
 
                                 add(
@@ -847,81 +1046,30 @@ internal fun StackedAccountCards(
                                         renderKey = outgoingAcc.id,
                                         account = outgoingAcc,
                                         testPos = backSlot,
+                                        baseSlotYDp = slotYDp(backSlot),
                                         translationXPx = outTx,
                                         translationYDp = outTy,
                                         scale = outScale,
                                         alpha = outAlpha,
                                         zIndex = if (isBehind) 1f else 12f,
                                         shadowElevation = if (isBehind) slotShadowElevation(backSlot) else 14.dp,
-                                        peekingHeaderOnly = isBehind && backSlot in 1..2,
-                                        hideContent = isBehind && backSlot >= 3,
+                                        peekingAmount = outPeeking,
+                                        contentVisibility = outVisibility,
                                         isFrontInteractive = false,
                                         tapSlotOffset = 0
                                     )
                                 )
 
-                                // Simultaneously promote pos 1..visibleCount-1 forward by 1 slot
-                                for (pos in (visibleCount - 1) downTo 1) {
-                                    val idx = (activeIndex + pos) % n
-                                    val acc = visibleAccounts[idx]
-                                    val targetSlot = pos - 1
-                                    add(
-                                        RenderedDeckCard(
-                                            renderKey = acc.id,
-                                            account = acc,
-                                            testPos = targetSlot,
-                                            translationXPx = 0f,
-                                            translationYDp = lerpDp(slotYDp(pos), slotYDp(targetSlot), p),
-                                            scale = lerpFloat(slotScale(pos), slotScale(targetSlot), p),
-                                            alpha = lerpFloat(slotAlpha(pos), slotAlpha(targetSlot), p),
-                                            zIndex = (10 - targetSlot).toFloat(),
-                                            shadowElevation = lerpDp(
-                                                slotShadowElevation(pos),
-                                                slotShadowElevation(targetSlot),
-                                                p
-                                            ),
-                                            peekingHeaderOnly = when (targetSlot) {
-                                                0 -> p < Z_SWAP_PROGRESS
-                                                1, 2 -> true
-                                                else -> false
-                                            },
-                                            hideContent = when {
-                                                targetSlot == 0 || targetSlot == 1 -> false
-                                                targetSlot == 2 -> p < 0.35f
-                                                else -> true
-                                            },
-                                            isFrontInteractive = targetSlot == 0,
-                                            tapSlotOffset = targetSlot
-                                        )
-                                    )
-                                }
-
-                                // If more than 5 accounts exist, fade the next rear depth strip smoothly into slot 4
-                                if (n > MAX_VISIBLE_STACK_CARDS) {
-                                    val incomingRearIdx = (activeIndex + MAX_VISIBLE_STACK_CARDS) % n
-                                    add(
-                                        RenderedDeckCard(
-                                            renderKey = visibleAccounts[incomingRearIdx].id,
-                                            account = visibleAccounts[incomingRearIdx],
-                                            testPos = MAX_VISIBLE_STACK_CARDS - 1,
-                                            translationXPx = 0f,
-                                            translationYDp = slotYDp(MAX_VISIBLE_STACK_CARDS - 1),
-                                            scale = slotScale(MAX_VISIBLE_STACK_CARDS - 1),
-                                            alpha = p * slotAlpha(MAX_VISIBLE_STACK_CARDS - 1),
-                                            zIndex = 2f,
-                                            shadowElevation = slotShadowElevation(MAX_VISIBLE_STACK_CARDS - 1),
-                                            peekingHeaderOnly = false,
-                                            hideContent = true,
-                                            isFrontInteractive = false,
-                                            tapSlotOffset = MAX_VISIBLE_STACK_CARDS - 1
-                                        )
-                                    )
-                                }
+                                appendPromotedBackgroundCards(
+                                    promoteP = p,
+                                    promoteSettleP = settleP
+                                )
                             }
 
                             StackSwipeDirection.BACKWARD_LEFT -> {
                                 appendBackwardLeftCards(
                                     rtlP = p,
+                                    rtlSettleP = settleP,
                                     isSettlingCommit = true
                                 )
                             }
@@ -930,7 +1078,12 @@ internal fun StackedAccountCards(
 
                     renderedCards.forEach { card ->
                         key(card.renderKey) {
-                            val sharedBoundsModifier = if (card.isFrontInteractive) {
+                            val sharedBoundsModifier = if (
+                                card.isFrontInteractive &&
+                                card.renderKey == card.account.id &&
+                                activeTransitionDir == StackSwipeDirection.NONE &&
+                                !isDragging
+                            ) {
                                 Modifier.walletCardSharedBounds(
                                     accountId = card.account.id,
                                     cornerRadius = 22.dp
@@ -946,18 +1099,19 @@ internal fun StackedAccountCards(
                                 isBangla = isBangla,
                                 isDarkTheme = isDarkTheme,
                                 shadowElevation = card.shadowElevation,
-                                peekingHeaderOnly = card.peekingHeaderOnly,
-                                hideContent = card.hideContent,
+                                peekingAmount = card.peekingAmount,
+                                contentVisibility = card.contentVisibility,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
                                     .height(cardHeight)
                                     .zIndex(card.zIndex)
                                     .offset {
-                                        val yPx = with(density) { card.translationYDp.toPx() }
-                                        IntOffset(card.translationXPx.roundToInt(), yPx.roundToInt())
+                                        IntOffset(0, card.baseSlotYDp.roundToPx())
                                     }
                                     .graphicsLayer {
+                                        translationX = card.translationXPx
+                                        translationY = (card.translationYDp - card.baseSlotYDp).toPx()
                                         scaleX = card.scale
                                         scaleY = card.scale
                                         alpha = card.alpha.coerceIn(0f, 1f)
@@ -982,6 +1136,7 @@ internal fun StackedAccountCards(
                                                     }
                                                     userInteractedWithStack = true
                                                     rawActiveIndex = (base + card.tapSlotOffset) % n
+                                                    triggerDeepTapSettle()
                                                 }
                                             }
                                         }
@@ -995,6 +1150,8 @@ internal fun StackedAccountCards(
     }
 }
 
+private val STACK_CARD_SHAPE = RoundedCornerShape(22.dp)
+
 @Composable
 private fun StackedDeckCardSurface(
     account: AccountEntity,
@@ -1003,12 +1160,12 @@ private fun StackedDeckCardSurface(
     isBangla: Boolean,
     isDarkTheme: Boolean,
     shadowElevation: Dp,
-    peekingHeaderOnly: Boolean,
-    hideContent: Boolean,
+    peekingAmount: Float,
+    contentVisibility: Float,
     modifier: Modifier = Modifier
 ) {
     val language = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH
-    val cardShape = RoundedCornerShape(22.dp)
+    val cardShape = STACK_CARD_SHAPE
     val cardHue = remember(account) { resolveAccountCardColor(account) }
     val bottomDepthElevation = (shadowElevation * 0.38f).coerceIn(1.5.dp, 4.8.dp)
 
@@ -1029,8 +1186,8 @@ private fun StackedDeckCardSurface(
             language = language,
             cornerRadius = 22.dp,
             shadowElevation = 0.dp,
-            peekingHeaderOnly = peekingHeaderOnly,
-            hideContent = hideContent,
+            peekingAmount = peekingAmount,
+            contentVisibility = contentVisibility,
             modifier = Modifier.fillMaxSize()
         )
     }

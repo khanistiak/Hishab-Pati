@@ -46,8 +46,6 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,7 +82,9 @@ import com.example.data.model.ThemeColorOption
 import com.example.data.model.ThemeMode
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.DebossedValuePill
 import com.example.ui.components.ScrollAwareFixedHeader
+import com.example.ui.components.TactileBentoSlider
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.pill3DActive
 import com.example.ui.components.recordFrostedBackdrop
@@ -892,15 +892,7 @@ fun ThemeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = scaleLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = bilingualFontFamily(scaleLabel, OutfitFontFamily),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 12.sp
-                                )
-                            )
+                            DebossedValuePill(text = scaleLabel)
                             if (!isDefaultScale) {
                                 val resetText = if (isBangla) "রিসেট" else "Reset"
                                 Surface(
@@ -935,53 +927,59 @@ fun ThemeScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "A",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = OutfitFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                            Box(
+                                modifier = Modifier.height(48.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "A",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = OutfitFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                    )
                                 )
-                            )
+                            }
 
-                            Slider(
+                            val scaleTickLabels = remember(isBangla) {
+                                if (isBangla) listOf("৮৫%", "১০০%", "১২০%") else listOf("85%", "100%", "120%")
+                            }
+                            TactileBentoSlider(
                                 value = sliderScale,
                                 onValueChange = { raw ->
                                     val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.20f)
                                     if (abs(snapped - sliderScale) > 0.005f) {
-                                        AppHaptics.performTap(view, hapticsEnabled)
                                         sliderScale = snapped
                                         viewModel.setTextScale(snapped)
                                     }
                                 },
                                 valueRange = 0.85f..1.20f,
                                 steps = 6,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                                    inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
-                                    activeTickColor = Color.White.copy(alpha = 0.65f),
-                                    inactiveTickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
-                                ),
+                                tickLabels = scaleTickLabels,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("theme_text_size_slider")
                             )
 
-                            Text(
-                                text = "A",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = OutfitFontFamily,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 21.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
+                            Box(
+                                modifier = Modifier.height(48.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "A",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = OutfitFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 21.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }

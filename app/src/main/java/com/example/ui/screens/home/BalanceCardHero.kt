@@ -1,8 +1,14 @@
 package com.example.ui.screens.home
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,7 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
 import com.example.ui.HomeCardStyle
+import com.example.ui.components.OdometerNumberText
 import com.example.ui.components.bentoCardDepth
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.screens.accounts.AnimatedGuillocheRosetteCanvas
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.AppStrings
@@ -210,22 +218,22 @@ internal fun BalanceCardHero(
     val hiddenTotalMask = "${currencySymbol}••••••"
     val hiddenPillMask = "${currencySymbol}••••"
     val formattedTotal = if (isBalanceVisible) {
-        CurrencyFormatter.format(totalBalance, currencySymbol)
+        CurrencyFormatter.format(totalBalance, currencySymbol, language = language)
     } else {
         hiddenTotalMask
     }
     val formattedIncome = if (isBalanceVisible) {
-        CurrencyFormatter.format(earnedThisMonth, currencySymbol)
+        CurrencyFormatter.format(earnedThisMonth, currencySymbol, language = language)
     } else {
         hiddenPillMask
     }
     val formattedExpense = if (isBalanceVisible) {
-        CurrencyFormatter.format(spentThisMonth, currencySymbol)
+        CurrencyFormatter.format(spentThisMonth, currencySymbol, language = language)
     } else {
         hiddenPillMask
     }
 
-    var balanceFontSizeSp by remember(formattedTotal) { mutableFloatStateOf(38f) }
+    val motionEnabled = rememberMotionEnabled()
 
     Box(
         modifier = modifier
@@ -331,12 +339,25 @@ internal fun BalanceCardHero(
                             .testTag("balance_card_visibility_toggle"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (isBalanceVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            contentDescription = if (isBalanceVisible) "Hide balance" else "Show balance",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(18.dp)
-                        )
+                        AnimatedContent(
+                            targetState = isBalanceVisible,
+                            transitionSpec = {
+                                if (!motionEnabled) {
+                                    fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                                } else {
+                                    (fadeIn(tween(150)) + scaleIn(initialScale = 0.82f, animationSpec = tween(150))) togetherWith
+                                        (fadeOut(tween(120)) + scaleOut(targetScale = 0.82f, animationSpec = tween(120)))
+                                }
+                            },
+                            label = "hero_balance_eye_transition"
+                        ) { visible ->
+                            Icon(
+                                imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                contentDescription = if (visible) "Hide balance" else "Show balance",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
@@ -349,45 +370,20 @@ internal fun BalanceCardHero(
             }
 
             // Middle Zone: Heavy bold 38.sp FontWeight.Black tabular hero balance
-            val heroBalanceText = remember(formattedTotal, currencySymbol, balanceFontSizeSp) {
-                buildAnnotatedString {
-                    val symbolIdx = formattedTotal.indexOf(currencySymbol)
-                    if (currencySymbol.isNotEmpty() && symbolIdx >= 0) {
-                        if (symbolIdx > 0) append(formattedTotal.substring(0, symbolIdx))
-                        withStyle(
-                            SpanStyle(
-                                fontSize = (balanceFontSizeSp - 5f).coerceAtLeast(20f).sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White.copy(alpha = 0.96f)
-                            )
-                        ) {
-                            append(currencySymbol)
-                        }
-                        append(formattedTotal.substring(symbolIdx + currencySymbol.length))
-                    } else {
-                        append(formattedTotal)
-                    }
-                }
-            }
-
-            Text(
-                text = heroBalanceText,
+            OdometerNumberText(
+                text = formattedTotal,
+                numericValue = if (isBalanceVisible) totalBalance else null,
                 style = MaterialTheme.typography.displaySmall.copy(
                     color = Color.White,
                     fontWeight = FontWeight.Black,
-                    fontSize = balanceFontSizeSp.sp,
-                    lineHeight = (balanceFontSizeSp + 4f).sp,
+                    fontSize = 38.sp,
+                    lineHeight = 42.sp,
                     letterSpacing = (-0.8).sp,
                     fontFeatureSettings = "tnum"
                 ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-                onTextLayout = { result ->
-                    if (result.didOverflowWidth && balanceFontSizeSp > 22f) {
-                        balanceFontSizeSp = (balanceFontSizeSp - 2f).coerceAtLeast(22f)
-                    }
-                },
+                minFontSize = 22.sp,
+                fontSizeStep = 2.sp,
+                motionEnabled = motionEnabled,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -414,19 +410,23 @@ internal fun BalanceCardHero(
                 ) {
                     BalanceFlowCapsulePill(
                         amount = formattedIncome,
+                        numericAmount = if (isBalanceVisible) earnedThisMonth else null,
                         suffix = AppStrings.t("in_short", language),
                         icon = Icons.Rounded.SouthWest,
                         iconTint = Color(0xFF6EE7B7),
                         contentDescription = if (isBangla) "এই মাসের আয়" else "Monthly income",
+                        motionEnabled = motionEnabled,
                         modifier = Modifier.testTag("balance_card_income_pill")
                     )
 
                     BalanceFlowCapsulePill(
                         amount = formattedExpense,
+                        numericAmount = if (isBalanceVisible) spentThisMonth else null,
                         suffix = AppStrings.t("out_short", language),
                         icon = Icons.Rounded.NorthEast,
                         iconTint = Color(0xFFFDA4AF),
                         contentDescription = if (isBangla) "এই মাসের খরচ" else "Monthly spent",
+                        motionEnabled = motionEnabled,
                         modifier = Modifier.testTag("balance_card_expense_pill")
                     )
                 }
@@ -449,10 +449,12 @@ internal fun BalanceCardHero(
 @Composable
 private fun BalanceFlowCapsulePill(
     amount: String,
+    numericAmount: Double?,
     suffix: String,
     icon: ImageVector,
     iconTint: Color,
     contentDescription: String,
+    motionEnabled: Boolean,
     modifier: Modifier = Modifier
 ) {
     val pillGlassFill = remember {
@@ -501,8 +503,9 @@ private fun BalanceFlowCapsulePill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Text(
+            OdometerNumberText(
                 text = amount,
+                numericValue = numericAmount,
                 style = MaterialTheme.typography.labelLarge.copy(
                     color = Color.White,
                     fontWeight = FontWeight.ExtraBold,
@@ -510,8 +513,7 @@ private fun BalanceFlowCapsulePill(
                     lineHeight = 15.sp,
                     fontFeatureSettings = "tnum"
                 ),
-                maxLines = 1,
-                softWrap = false
+                motionEnabled = motionEnabled
             )
             Text(
                 text = suffix,

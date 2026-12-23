@@ -128,9 +128,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import com.example.ui.components.CompactSwitch
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -173,6 +184,7 @@ import com.example.data.local.entity.DebtEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AccountType
+import com.example.data.model.AppLanguage
 import com.example.data.model.DebtType
 import com.example.data.model.TransactionType
 import kotlinx.coroutines.launch
@@ -186,6 +198,7 @@ import com.example.ui.SubScreen
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyListState
+import com.example.ui.components.AnimatedAmountText
 import com.example.ui.components.AvatarBadge
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
@@ -193,13 +206,19 @@ import com.example.ui.components.FrostedGlassSurface
 import com.example.ui.components.HomeSpotlightTarget
 import com.example.ui.components.LocalFrostedBackdropState
 import com.example.ui.components.LocalHomeSpotlightRegistry
+import com.example.ui.components.OdometerNumberText
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.bentoCardDepth
+import com.example.ui.components.emptyStateIllustrationDrift
 import com.example.ui.components.homeSpotlightTarget
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
+import com.example.ui.components.rememberOneTimeAnimatedProgress
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.components.sheetSpringSettle
+import com.example.ui.navigation.heroElementSharedBounds
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.style.TextAlign
 import com.example.ui.theme.ExpenseRed
@@ -337,6 +356,7 @@ fun HomeScreen(
         }
     }
 
+    val progressPlayedMap = remember { HashMap<String, Boolean>() }
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
         defaultHeaderHeight = 68.dp,
@@ -468,7 +488,7 @@ fun HomeScreen(
             contentPadding = scrollLayout.contentPadding
         ) {
             // 1 & 2. Unified Top Compact Frosted Glass KPI Strip + Fluid Card View Mode Switcher
-            item(key = "home_accounts_section") {
+            item(key = "home_accounts_section", contentType = "accounts_hero") {
                 val layoutSpring = remember {
                     spring<androidx.compose.ui.unit.IntSize>(
                         dampingRatio = 0.88f,
@@ -610,7 +630,7 @@ fun HomeScreen(
             when (sectionKey) {
                 "budget" -> {
                     if (homeCustomization.showBudgetProgress) {
-                        item(key = "home_monthly_budget") {
+                        item(key = "home_monthly_budget", contentType = "section_budget") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -623,6 +643,7 @@ fun HomeScreen(
                                     billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay,
                                     isBalanceVisible = isBalanceVisible,
                                     isDarkTheme = isDarkTheme,
+                                    progressPlayedMap = progressPlayedMap,
                                     onDetailsClick = { viewModel.openBudgetDashboard() }
                                 )
                             }
@@ -631,7 +652,7 @@ fun HomeScreen(
                 }
                 "bills" -> {
                     if (homeCustomization.showUpcomingBills) {
-                        item(key = "home_upcoming_bills") {
+                        item(key = "home_upcoming_bills", contentType = "section_bills") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -654,7 +675,7 @@ fun HomeScreen(
                 }
                 "recent_activity" -> {
                     if (homeCustomization.showRecentActivity) {
-                        item(key = "home_recent_activity") {
+                        item(key = "home_recent_activity", contentType = "section_recent_activity") {
                             RecentActivitySection(
                                 transactions = recentTransactions,
                                 categories = categories,
@@ -674,14 +695,15 @@ fun HomeScreen(
                 }
                 "savings" -> {
                     if (homeCustomization.showSavingsGoals) {
-                        item(key = "home_savings_goals") {
+                        item(key = "home_savings_goals", contentType = "section_savings") {
                             HomeSavingsGoalsSection(
                                 goals = sortedSavingsGoals,
                                 currencySymbol = currencySymbol,
                                 isBalanceVisible = isBalanceVisible,
                                 isBangla = isBangla,
                                 isDarkTheme = isDarkTheme,
-                                onSeeAllClick = { viewModel.setTab(MainTab.PLAN) },
+                                progressPlayedMap = progressPlayedMap,
+                                onSeeAllClick = { viewModel.openAllSavingsGoals() },
                                 onAddGoalClick = { viewModel.openNewSavingsGoal() },
                                 onGoalClick = { goal -> viewModel.openGoalDetails(goal) }
                             )
@@ -690,35 +712,37 @@ fun HomeScreen(
                 }
                 "financial_health" -> {
                     if (homeCustomization.showFinancialHealth) {
-                        item(key = "home_financial_health") {
+                        item(key = "home_financial_health", contentType = "section_health") {
                             FinancialHealthCard(
                                 transactions = transactions,
                                 budgets = budgets,
+                                accounts = accounts,
+                                debts = debts,
+                                savingsGoals = savingsGoals,
                                 isBangla = isBangla,
                                 isDarkTheme = isDarkTheme,
-                                onDetailsClick = { viewModel.setTab(MainTab.INSIGHTS) }
+                                onDetailsClick = { viewModel.openSubScreen(SubScreen.FINANCIAL_HEALTH) }
                             )
                         }
                     }
                 }
                 "smart_insights" -> {
                     if (homeCustomization.showSmartInsights) {
-                        item(key = "home_smart_insight") {
+                        item(key = "home_smart_insight", contentType = "section_insight") {
                             SmartInsightBanner(
                                 transactions = transactions,
                                 budgets = budgets,
                                 currencySymbol = currencySymbol,
                                 isBalanceVisible = isBalanceVisible,
                                 isBangla = isBangla,
-                                isDarkTheme = isDarkTheme,
-                                onClick = { viewModel.setTab(MainTab.INSIGHTS) }
+                                isDarkTheme = isDarkTheme
                             )
                         }
                     }
                 }
                 "top_spending" -> {
                     if (homeCustomization.showTopSpending) {
-                        item(key = "home_top_spending") {
+                        item(key = "home_top_spending", contentType = "section_top_spending") {
                             TopSpendingSection(
                                 transactions = transactions,
                                 categories = categories,
@@ -739,7 +763,7 @@ fun HomeScreen(
                 }
                 "spending_by_day" -> {
                     if (homeCustomization.showSpendingByDay) {
-                        item(key = "home_spending_by_day") {
+                        item(key = "home_spending_by_day", contentType = "section_spending_by_day") {
                             SpendingByDaySection(
                                 transactions = transactions,
                                 currencySymbol = currencySymbol,
@@ -762,7 +786,7 @@ fun HomeScreen(
                 }
                 "spending_streak" -> {
                     if (homeCustomization.showSpendingStreak) {
-                        item(key = "home_spending_streak") {
+                        item(key = "home_spending_streak", contentType = "section_spending_streak") {
                             SpendingStreakSection(
                                 transactions = transactions,
                                 budgets = budgets,
@@ -777,7 +801,7 @@ fun HomeScreen(
                 }
                 "shortcuts" -> {
                     if (homeCustomization.showQuickShortcuts) {
-                        item(key = "home_quick_shortcuts") {
+                        item(key = "home_quick_shortcuts", contentType = "section_shortcuts") {
                             QuickShortcutsRow(
                                 isBangla = isBangla,
                                 isDarkTheme = isDarkTheme,
@@ -1123,6 +1147,7 @@ private fun HomeSummaryCardsSection(
         FrostedKpiGlassPill(
             label = AppStrings.t("total_balance_caps", language),
             amount = if (isBalanceVisible) CurrencyFormatter.format(totalBalance, currencySymbol, language = language) else "••••••••",
+            numericAmount = if (isBalanceVisible) totalBalance else null,
             accentColor = themePrimary,
             badgeIcon = Icons.Rounded.AccountBalanceWallet,
             isDarkTheme = isDarkTheme,
@@ -1139,6 +1164,7 @@ private fun HomeSummaryCardsSection(
         FrostedKpiGlassPill(
             label = activeSpentLabel,
             amount = if (isBalanceVisible) CurrencyFormatter.format(activeSpentAmount, currencySymbol, language = language) else "••••••••",
+            numericAmount = if (isBalanceVisible) activeSpentAmount else null,
             accentColor = expenseAccent,
             badgeIcon = Icons.Rounded.TrendingDown,
             isDarkTheme = isDarkTheme,
@@ -1155,6 +1181,7 @@ private fun HomeSummaryCardsSection(
 private fun FrostedKpiGlassPill(
     label: String,
     amount: String,
+    numericAmount: Double?,
     accentColor: Color,
     badgeIcon: ImageVector,
     isDarkTheme: Boolean,
@@ -1166,7 +1193,6 @@ private fun FrostedKpiGlassPill(
     onEyeClick: (() -> Unit)? = null
 ) {
     val pillShape = RoundedCornerShape(18.dp)
-    var amountFontSizeSp by remember(amount, isDarkTheme) { mutableFloatStateOf(18f) }
 
     val themePrimary = MaterialTheme.colorScheme.primary
     val isRoyalIndigoTheme = LocalThemeColorOption.current.isRoyalIndigoSignature()
@@ -1294,37 +1320,47 @@ private fun FrostedKpiGlassPill(
                                     .testTag("home_total_balance_eye_icon"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = if (isBalanceVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                    contentDescription = if (isBalanceVisible) "Hide balance" else "Show balance",
-                                    tint = labelColor.copy(alpha = 0.88f),
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                val eyeMotionEnabled = rememberMotionEnabled()
+                                AnimatedContent(
+                                    targetState = isBalanceVisible,
+                                    transitionSpec = {
+                                        if (!eyeMotionEnabled) {
+                                            fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                                        } else {
+                                            (fadeIn(tween(150)) + scaleIn(initialScale = 0.82f, animationSpec = tween(150))) togetherWith
+                                                (fadeOut(tween(120)) + scaleOut(targetScale = 0.82f, animationSpec = tween(120)))
+                                        }
+                                    },
+                                    label = "kpi_balance_eye_transition"
+                                ) { visible ->
+                                    Icon(
+                                        imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                        contentDescription = if (visible) "Hide balance" else "Show balance",
+                                        tint = labelColor.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(3.dp))
 
-                    Text(
+                    OdometerNumberText(
                         text = amount,
+                        numericValue = numericAmount,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = bilingualFontFamily(amount, OutfitFontFamily),
-                            fontSize = amountFontSizeSp.sp,
-                            lineHeight = (amountFontSizeSp + 3f).sp,
+                            fontSize = 18.sp,
+                            lineHeight = 21.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.3).sp,
                             color = amountColor,
                             fontFeatureSettings = "tnum"
                         ),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { result ->
-                            if (result.didOverflowWidth && amountFontSizeSp > 12.5f) {
-                                amountFontSizeSp = (amountFontSizeSp - 0.5f).coerceAtLeast(12.5f)
-                            }
-                        }
+                        minFontSize = 12.5.sp,
+                        fontSizeStep = 0.5.sp,
+                        motionEnabled = rememberMotionEnabled(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -1493,14 +1529,14 @@ private fun AccountCardsCarousel(
                 val cardWidth = (maxWidth - 32.dp).coerceAtLeast(260.dp)
                 val cardHeight = com.example.ui.screens.accounts.resolveLargePaymentCardHeight(cardWidth)
                 val cardCornerRadius = 22.dp
-                val cardShape = RoundedCornerShape(cardCornerRadius)
+                val cardShape = remember(cardCornerRadius) { RoundedCornerShape(cardCornerRadius) }
                 LazyRow(
                     state = carouselListState,
                     flingBehavior = snapFlingBehavior,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(visibleAccounts, key = { it.id }) { acc ->
+                    items(visibleAccounts, key = { it.id }, contentType = { "wallet_card" }) { acc ->
                         val cardHue = remember(acc) { resolveAccountCardColor(acc) }
                         com.example.ui.screens.accounts.HishabPatiAccountCard(
                             account = acc,
@@ -1601,6 +1637,7 @@ private fun QuickShortcutsRow(
 private data class HomeSectionMeta(
     val id: String,
     val icon: ImageVector,
+    val iconColor: Color,
     val title: String,
     val subtitle: String,
     val isChecked: (HomeCustomization) -> Boolean,
@@ -1631,16 +1668,16 @@ internal fun CustomizeHomeBottomSheet(
 
     val sectionMetaList = remember(isBangla) {
         listOf(
-            HomeSectionMeta("budget", Icons.Default.PieChart, if (isBangla) "মাসিক বাজেট" else "Monthly budget", if (isBangla) "ক্যাটাগরি অনুযায়ী অবশিষ্ট বাজেট" else "What's left this month, by category", { it.showBudgetProgress }, { c, v -> c.copy(showBudgetProgress = v) }),
-            HomeSectionMeta("bills", Icons.Default.ReceiptLong, if (isBangla) "আসন্ন বিলসমূহ" else "Upcoming bills", if (isBangla) "পরবর্তী পরিশোধযোগ্য বিল" else "The next three payments due", { it.showUpcomingBills }, { c, v -> c.copy(showUpcomingBills = v) }),
-            HomeSectionMeta("recent_activity", Icons.AutoMirrored.Filled.CompareArrows, if (isBangla) "সাম্প্রতিক কার্যকলাপ" else "Recent activity", if (isBangla) "আপনার সাম্প্রতিক লেনদেন" else "Your latest transactions", { it.showRecentActivity }, { c, v -> c.copy(showRecentActivity = v) }),
-            HomeSectionMeta("savings", Icons.Default.Flag, if (isBangla) "সঞ্চয় লক্ষ্য" else "Savings goals", if (isBangla) "প্রতিটি লক্ষ্যের অগ্রগতি" else "Progress toward each goal", { it.showSavingsGoals }, { c, v -> c.copy(showSavingsGoals = v) }),
-            HomeSectionMeta("financial_health", Icons.Default.Favorite, if (isBangla) "আর্থিক স্বাস্থ্য" else "Financial health", if (isBangla) "আপনার স্কোর এবং সঞ্চয়ের হার" else "Your score and savings rate", { it.showFinancialHealth }, { c, v -> c.copy(showFinancialHealth = v) }),
-            HomeSectionMeta("smart_insights", Icons.Default.Psychology, if (isBangla) "স্মার্ট অন্তর্দৃষ্টি" else "Smart insight", if (isBangla) "এই মাসের গুরুত্বপূর্ণ তথ্য" else "One thing worth knowing this month", { it.showSmartInsights }, { c, v -> c.copy(showSmartInsights = v) }),
-            HomeSectionMeta("top_spending", Icons.Default.Category, if (isBangla) "শীর্ষ ব্যয়" else "Top spending", if (isBangla) "আপনার অর্থ কোথায় ব্যয় হয়েছে" else "Where your money went", { it.showTopSpending }, { c, v -> c.copy(showTopSpending = v) }),
-            HomeSectionMeta("spending_by_day", Icons.Default.BarChart, if (isBangla) "দিনভিত্তিক ব্যয়" else "Spending by day", if (isBangla) "কোন দিনগুলোতে বেশি ব্যয় হয়" else "Which weekdays cost the most", { it.showSpendingByDay }, { c, v -> c.copy(showSpendingByDay = v) }),
-            HomeSectionMeta("spending_streak", Icons.Default.LocalFireDepartment, if (isBangla) "ব্যয় নিয়ন্ত্রণ স্ট্রিক" else "Spending streak", if (isBangla) "দৈনিক গড়ের নিচে থাকা দিনসমূহ" else "Days under your daily average", { it.showSpendingStreak }, { c, v -> c.copy(showSpendingStreak = v) }),
-            HomeSectionMeta("shortcuts", Icons.Default.Bolt, if (isBangla) "শর্টকাটস" else "Shortcuts", if (isBangla) "পিন করা প্রয়োজনীয় টুলস" else "Your pinned tools", { it.showQuickShortcuts }, { c, v -> c.copy(showQuickShortcuts = v) })
+            HomeSectionMeta("budget", Icons.Outlined.PieChart, Color(0xFF4F46E5), if (isBangla) "মাসিক বাজেট" else "Monthly budget", if (isBangla) "ক্যাটাগরি অনুযায়ী অবশিষ্ট বাজেট" else "What's left this month, by category", { it.showBudgetProgress }, { c, v -> c.copy(showBudgetProgress = v) }),
+            HomeSectionMeta("bills", Icons.AutoMirrored.Outlined.ReceiptLong, Color(0xFFF59E0B), if (isBangla) "আসন্ন বিলসমূহ" else "Upcoming bills", if (isBangla) "পরবর্তী পরিশোধযোগ্য বিল" else "The next three payments due", { it.showUpcomingBills }, { c, v -> c.copy(showUpcomingBills = v) }),
+            HomeSectionMeta("recent_activity", Icons.AutoMirrored.Outlined.CompareArrows, Color(0xFF0EA5E9), if (isBangla) "সাম্প্রতিক কার্যকলাপ" else "Recent activity", if (isBangla) "আপনার সাম্প্রতিক লেনদেন" else "Your latest transactions", { it.showRecentActivity }, { c, v -> c.copy(showRecentActivity = v) }),
+            HomeSectionMeta("savings", Icons.Outlined.Flag, Color(0xFF10B981), if (isBangla) "সঞ্চয় লক্ষ্য" else "Savings goals", if (isBangla) "প্রতিটি লক্ষ্যের অগ্রগতি" else "Progress toward each goal", { it.showSavingsGoals }, { c, v -> c.copy(showSavingsGoals = v) }),
+            HomeSectionMeta("financial_health", Icons.Outlined.FavoriteBorder, Color(0xFFEC4899), if (isBangla) "আর্থিক স্বাস্থ্য" else "Financial health", if (isBangla) "আপনার স্কোর এবং সঞ্চয়ের হার" else "Your score and savings rate", { it.showFinancialHealth }, { c, v -> c.copy(showFinancialHealth = v) }),
+            HomeSectionMeta("smart_insights", Icons.Outlined.Psychology, Color(0xFF8B5CF6), if (isBangla) "স্মার্ট অন্তর্দৃষ্টি" else "Smart insight", if (isBangla) "এই মাসের গুরুত্বপূর্ণ তথ্য" else "One thing worth knowing this month", { it.showSmartInsights }, { c, v -> c.copy(showSmartInsights = v) }),
+            HomeSectionMeta("top_spending", Icons.Outlined.Category, Color(0xFF0D9488), if (isBangla) "শীর্ষ ব্যয়" else "Top spending", if (isBangla) "আপনার অর্থ কোথায় ব্যয় হয়েছে" else "Where your money went", { it.showTopSpending }, { c, v -> c.copy(showTopSpending = v) }),
+            HomeSectionMeta("spending_by_day", Icons.Outlined.BarChart, Color(0xFF6366F1), if (isBangla) "দিনভিত্তিক ব্যয়" else "Spending by day", if (isBangla) "কোন দিনগুলোতে বেশি ব্যয় হয়" else "Which weekdays cost the most", { it.showSpendingByDay }, { c, v -> c.copy(showSpendingByDay = v) }),
+            HomeSectionMeta("spending_streak", Icons.Outlined.LocalFireDepartment, Color(0xFFEA580C), if (isBangla) "ব্যয় নিয়ন্ত্রণ স্ট্রিক" else "Spending streak", if (isBangla) "দৈনিক গড়ের নিচে থাকা দিনসমূহ" else "Days under your daily average", { it.showSpendingStreak }, { c, v -> c.copy(showSpendingStreak = v) }),
+            HomeSectionMeta("shortcuts", Icons.Outlined.Bolt, Color(0xFFD97706), if (isBangla) "শর্টকাটস" else "Shortcuts", if (isBangla) "পিন করা প্রয়োজনীয় টুলস" else "Your pinned tools", { it.showQuickShortcuts }, { c, v -> c.copy(showQuickShortcuts = v) })
         )
     }
     val metaMap = remember(sectionMetaList) { sectionMetaList.associateBy { it.id } }
@@ -1695,9 +1732,12 @@ internal fun CustomizeHomeBottomSheet(
         }
     }
 
+    val isSheetDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        scrimColor = Color.Black.copy(alpha = if (isSheetDark) 0.56f else 0.36f),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = {
             Column(
@@ -1720,6 +1760,7 @@ internal fun CustomizeHomeBottomSheet(
             state = bottomSheetListState,
             modifier = Modifier
                 .fillMaxWidth()
+                .sheetSpringSettle(triggerKey = "customize_home_sheet")
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 36.dp)
         ) {
@@ -2270,7 +2311,8 @@ internal fun CustomizeHomeBottomSheet(
             // Dynamic Reorderable Sections with live visual feedback, placeholder gap, and smooth animation
             items(
                 items = localSectionOrder,
-                key = { secId -> "sec_reorder_$secId" }
+                key = { secId -> "sec_reorder_$secId" },
+                contentType = { "customize_section" }
             ) { secId ->
                 val meta = metaMap[secId]
                 if (meta != null) {
@@ -2340,6 +2382,7 @@ internal fun CustomizeHomeBottomSheet(
                             CustomizeSectionItem(
                                 secId = secId,
                                 icon = meta.icon,
+                                iconColor = meta.iconColor,
                                 title = meta.title,
                                 subtitle = meta.subtitle,
                                 checked = meta.isChecked(current),
@@ -2372,6 +2415,7 @@ internal fun CustomizeHomeBottomSheet(
 private fun CustomizeSectionItem(
     secId: String,
     icon: ImageVector,
+    iconColor: Color,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -2396,21 +2440,12 @@ private fun CustomizeSectionItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            val rowAccent = MaterialTheme.colorScheme.primary
-            Surface(
-                shape = CircleShape,
-                color = rowAccent.copy(alpha = 0.12f),
-                modifier = Modifier.size(42.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = rowAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+            FlatEditorialIconBadge(
+                icon = icon,
+                tint = iconColor,
+                size = 36.dp,
+                iconSize = 18.dp
+            )
             Column {
                 Text(
                     text = title,
@@ -2620,6 +2655,7 @@ private fun MonthlyBudgetSection(
     billingCycleStartDay: Int = 1,
     isBalanceVisible: Boolean = true,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
+    progressPlayedMap: MutableMap<String, Boolean>? = null,
     onDetailsClick: () -> Unit
 ) {
     val isDark = isDarkTheme
@@ -2808,19 +2844,29 @@ private fun MonthlyBudgetSection(
                     )
                     val expenseColor = semanticExpenseColor(isDark)
                     val pctStr = if (isBn) CurrencyFormatter.convertToBanglaDigits("$percentage%") else "$percentage%"
-                    Text(
+                    OdometerNumberText(
                         text = pctStr,
+                        numericValue = percentage.toDouble(),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = expenseColor
-                        )
+                            color = expenseColor,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        motionEnabled = rememberMotionEnabled()
                     )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val overallTargetProgress = if (overallBudget > 0) (totalExpense / overallBudget).toFloat().coerceIn(0f, 1f) else 0f
+                val animatedOverallProgress = rememberOneTimeAnimatedProgress(
+                    targetProgress = overallTargetProgress,
+                    key = "home_overall_budget_$monthKey",
+                    playedRegistry = progressPlayedMap,
+                    durationMillis = 550
+                )
                 LinearProgressIndicator(
-                    progress = { if (overallBudget > 0) (totalExpense / overallBudget).toFloat().coerceIn(0f, 1f) else 0f },
+                    progress = { animatedOverallProgress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
@@ -2915,6 +2961,12 @@ private fun MonthlyBudgetSection(
 
                     categoryBudgetsWithSpent.forEach { (catBgt, catSpent, _) ->
                         val catProgress = if (catBgt.monthlyLimit > 0) (catSpent / catBgt.monthlyLimit).toFloat().coerceIn(0f, 1f) else 0f
+                        val animatedCatProgress = rememberOneTimeAnimatedProgress(
+                            targetProgress = catProgress,
+                            key = "home_cat_budget_${monthKey}_${catBgt.id}",
+                            playedRegistry = progressPlayedMap,
+                            durationMillis = 550
+                        )
                         val catIsOver = catSpent > catBgt.monthlyLimit
                         val catPct = if (catBgt.monthlyLimit > 0) (catSpent / catBgt.monthlyLimit * 100).toInt() else 0
 
@@ -2941,7 +2993,7 @@ private fun MonthlyBudgetSection(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(fraction = catProgress)
+                                        .fillMaxWidth(fraction = animatedCatProgress)
                                         .height(6.dp)
                                         .clip(RoundedCornerShape(3.dp))
                                         .background(semanticExpenseColor(isDark))
@@ -3547,6 +3599,7 @@ private fun SpendingByDaySection(
 
                                 Spacer(modifier = Modifier.height(5.dp))
 
+                                val barShape = remember { RoundedCornerShape(7.dp) }
                                 Box(
                                     modifier = Modifier
                                         .graphicsLayer {
@@ -3559,7 +3612,7 @@ private fun SpendingByDaySection(
                                             if (isSelected) {
                                                 Modifier.shadow(
                                                     elevation = 4.dp,
-                                                    shape = RoundedCornerShape(7.dp),
+                                                    shape = barShape,
                                                     ambientColor = primaryColor.copy(alpha = 0.35f),
                                                     spotColor = primaryColor.copy(alpha = 0.45f)
                                                 )
@@ -3567,7 +3620,7 @@ private fun SpendingByDaySection(
                                                 Modifier
                                             }
                                         )
-                                        .clip(RoundedCornerShape(7.dp))
+                                        .clip(barShape)
                                         .background(barColor)
                                         .then(
                                             if (isSelected) {
@@ -3578,7 +3631,7 @@ private fun SpendingByDaySection(
                                                     } else {
                                                         primaryColor.copy(alpha = 0.95f)
                                                     },
-                                                    shape = RoundedCornerShape(7.dp)
+                                                    shape = barShape
                                                 )
                                             } else {
                                                 Modifier
@@ -3790,61 +3843,48 @@ private fun RecentActivitySection(
 private fun FinancialHealthCard(
     transactions: List<TransactionEntity>,
     budgets: List<BudgetEntity>,
+    accounts: List<AccountEntity> = emptyList(),
+    debts: List<DebtEntity> = emptyList(),
+    savingsGoals: List<SavingsGoalEntity> = emptyList(),
     isBangla: Boolean = false,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     onDetailsClick: () -> Unit
 ) {
     val isDark = isDarkTheme
-    val (refYear, refMonth) = remember(transactions, budgets) {
-        FinancialIntegrityValidator.resolveActiveYearMonth()
+    val language = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH
+    var showScoreReportSheet by remember { mutableStateOf(false) }
+
+    val dateRange = remember(transactions, budgets) {
+        com.example.ui.screens.insights.resolveActiveHealthDateRange()
     }
-    val (hasActivity, score, gradeText, summaryText) = remember(transactions, refYear, refMonth, isBangla) {
-        val monthIncome = transactions.filter { tx ->
-            FinancialIntegrityValidator.isEligibleIncome(tx) &&
-                FinancialIntegrityValidator.isInYearMonth(tx.timestamp, refYear, refMonth)
-        }.sumOf { it.amount }
-
-        val monthExpense = transactions.filter { tx ->
-            FinancialIntegrityValidator.isEligibleExpense(tx) &&
-                FinancialIntegrityValidator.isInYearMonth(tx.timestamp, refYear, refMonth)
-        }.sumOf { it.amount }
-
-        val active = monthIncome > 0 || monthExpense > 0
-        if (!active) {
-            HealthSummaryTuple(
-                hasActivity = false,
-                score = 0,
-                gradeText = if (isBangla) "এখনো তথ্য নেই" else "No monthly activity yet",
-                summaryText = if (isBangla) "সঞ্চয়ের হার দেখতে আয় এবং ব্যয় যোগ করুন।" else "Track income and expenses to see your savings rate."
-            )
-        } else {
-            val savingsRate = if (monthIncome > 0) {
-                (((monthIncome - monthExpense) / monthIncome) * 100).toInt().coerceIn(-100, 100)
-            } else -100
-
-            val computedScore = when {
-                savingsRate >= 30 -> (85 + (savingsRate - 30) / 3).coerceIn(85, 98)
-                savingsRate >= 15 -> (72 + (savingsRate - 15)).coerceIn(72, 84)
-                savingsRate >= 0 -> (55 + savingsRate).coerceIn(55, 71)
-                else -> (50 + savingsRate / 2).coerceIn(25, 54)
-            }
-            val grade = when {
-                computedScore >= 80 -> if (isBangla) "চমৎকার · A" else "Excellent · A"
-                computedScore >= 65 -> if (isBangla) "ভালো · B" else "Good · B"
-                computedScore >= 50 -> if (isBangla) "মোটামুটি · C" else "Fair · C"
-                else -> if (isBangla) "মনোযোগ প্রয়োজন · D" else "Needs Attention · D"
-            }
-            val text = if (monthIncome > 0 && savingsRate >= 0) {
-                if (isBangla) "এই মাসে আপনি আয়ের $savingsRate% সঞ্চয় করেছেন।" else "You kept $savingsRate% of your income this month."
-            } else if (monthIncome > 0) {
-                val overPct = kotlin.math.abs(savingsRate)
-                if (isBangla) "এই মাসে ব্যয় আয়ের চেয়ে $overPct% বেশি।" else "Expenses exceeded monthly income by $overPct%."
-            } else {
-                if (isBangla) "সঞ্চয়ের হার হিসাব করতে এই মাসের আয় যোগ করুন।" else "Log income alongside expenses to calculate your savings rate."
-            }
-            HealthSummaryTuple(true, computedScore, grade, text)
-        }
+    val health = remember(transactions, budgets, accounts, debts, savingsGoals, dateRange, language) {
+        com.example.ui.screens.insights.InsightsCalculator.calculateFinancialHealth(
+            transactions = transactions,
+            budgets = budgets,
+            dateRange = dateRange,
+            language = language,
+            accounts = accounts,
+            debts = debts,
+            savingsGoals = savingsGoals,
+            allTransactions = transactions
+        )
     }
+
+    val hasActivity = health.hasActivity
+    val score = health.score
+    val scoreColor = when {
+        !hasActivity -> MaterialTheme.colorScheme.outlineVariant
+        score >= 85 -> IncomeGreen
+        score >= 70 -> MaterialTheme.colorScheme.primary
+        score >= 50 -> Color(0xFFF59E0B)
+        else -> ExpenseRed
+    }
+    val gradeText = if (hasActivity) {
+        "${if (isBangla) health.ratingBn else health.rating} · ${health.letterGrade}"
+    } else {
+        if (isBangla) health.ratingBn else health.rating
+    }
+    val summaryText = if (isBangla) health.explanationBn else health.explanation
 
     Column(
         modifier = Modifier
@@ -3868,15 +3908,20 @@ private fun FinancialHealthCard(
                 modifier = Modifier.padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Tapping Score ring opens the dedicated Score & Grade Report
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(64.dp)
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .clickable { showScoreReportSheet = true }
+                        .testTag("home_fh_score_ring_button")
                 ) {
                     CircularProgressIndicator(
                         progress = { if (hasActivity) (score / 100f).coerceIn(0f, 1f) else 0f },
                         modifier = Modifier.fillMaxSize(),
-                        color = if (!hasActivity) MaterialTheme.colorScheme.outlineVariant else if (score >= 65) IncomeGreen else ExpenseRed,
-                        trackColor = Color(0xFFE2E8F0),
+                        color = scoreColor,
+                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
                         strokeWidth = 6.dp
                     )
                     Text(
@@ -3885,45 +3930,74 @@ private fun FinancialHealthCard(
                         } else "--",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
+                            fontSize = 20.sp,
+                            fontFeatureSettings = "tnum"
                         )
                     )
                 }
 
                 Spacer(modifier = Modifier.width(16.dp))
 
-                Column {
-                    Text(
-                        text = gradeText,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = when {
-                                !hasActivity -> MaterialTheme.colorScheme.onSurface
-                                score >= 65 -> IncomeGreen
-                                else -> ExpenseRed
-                            }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showScoreReportSheet = true }
+                        .testTag("home_fh_grade_report_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = gradeText,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = if (!hasActivity) MaterialTheme.colorScheme.onSurface else scoreColor
+                            )
                         )
-                    )
+                        if (health.isCappedByCompleteness) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFFF59E0B).copy(alpha = 0.15f)
+                            ) {
+                                Text(
+                                    text = if (isBangla) {
+                                        "সীমা ${CurrencyFormatter.convertToBanglaDigits(health.scoreCap.toString())}"
+                                    } else {
+                                        "Cap ${health.scoreCap}"
+                                    },
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = summaryText,
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                             fontSize = 12.sp
-                        )
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
     }
-}
 
-private data class HealthSummaryTuple(
-    val hasActivity: Boolean,
-    val score: Int,
-    val gradeText: String,
-    val summaryText: String
-)
+    if (showScoreReportSheet) {
+        com.example.ui.screens.insights.ScoreAndGradeReportSheet(
+            health = health,
+            language = language,
+            onDismiss = { showScoreReportSheet = false }
+        )
+    }
+}
 
 @Composable
 private fun SmartInsightBanner(
@@ -3932,9 +4006,11 @@ private fun SmartInsightBanner(
     currencySymbol: String,
     isBalanceVisible: Boolean = true,
     isBangla: Boolean = false,
-    isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
-    onClick: () -> Unit
+    isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
 ) {
+    val language = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH
+    var showSpendingReportSheet by remember { mutableStateOf(false) }
+
     val insightText = remember(transactions, budgets, currencySymbol, isBalanceVisible, isBangla) {
         if (transactions.isEmpty()) {
             if (isBangla) "মাসিক ব্যয়ের ব্যক্তিগত পরামর্শ পেতে লেনদেন যোগ করুন।"
@@ -4000,7 +4076,7 @@ private fun SmartInsightBanner(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("home_section_smart_insights"),
         isDarkTheme = isDarkTheme,
-        onClick = onClick
+        onClick = { showSpendingReportSheet = true }
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -4034,6 +4110,17 @@ private fun SmartInsightBanner(
                 )
             }
         }
+    }
+
+    if (showSpendingReportSheet) {
+        com.example.ui.screens.insights.SpendingIntelligenceReportSheet(
+            transactions = transactions,
+            budgets = budgets,
+            currencySymbol = currencySymbol,
+            language = language,
+            isBalanceVisible = isBalanceVisible,
+            onDismiss = { showSpendingReportSheet = false }
+        )
     }
 }
 
@@ -4286,6 +4373,7 @@ private fun HomeSavingsGoalsSection(
     isBalanceVisible: Boolean = true,
     isBangla: Boolean,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
+    progressPlayedMap: MutableMap<String, Boolean>? = null,
     onSeeAllClick: () -> Unit,
     onAddGoalClick: () -> Unit,
     onGoalClick: (SavingsGoalEntity) -> Unit = { onSeeAllClick() }
@@ -4349,7 +4437,9 @@ private fun HomeSavingsGoalsSection(
                                     imageVector = Icons.Default.Flag,
                                     contentDescription = null,
                                     tint = IncomeGreen,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .emptyStateIllustrationDrift(amplitudeDp = 4.dp)
                                 )
                             }
                         }
@@ -4407,17 +4497,31 @@ private fun HomeSavingsGoalsSection(
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
+                                    ),
+                                    modifier = Modifier.heroElementSharedBounds(
+                                        key = "goal_pct_${goal.id}",
+                                        cornerRadius = 8.dp
                                     )
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             val progress = if (goal.targetAmount > 0) (goal.savedAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f) else 0f
+                            val animatedGoalProgress = rememberOneTimeAnimatedProgress(
+                                targetProgress = progress,
+                                key = "home_goal_${goal.id}",
+                                playedRegistry = progressPlayedMap,
+                                durationMillis = 550
+                            )
                             LinearProgressIndicator(
-                                progress = { progress },
+                                progress = { animatedGoalProgress },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp)),
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .heroElementSharedBounds(
+                                        key = "goal_progress_${goal.id}",
+                                        cornerRadius = 4.dp
+                                    ),
                                 color = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                             )
@@ -4515,7 +4619,14 @@ private fun SpendingStreakSection(
                 modifier = Modifier.size(46.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(text = "🔥", fontSize = 22.sp)
+                    Text(
+                        text = "🔥",
+                        fontSize = 22.sp,
+                        modifier = Modifier.emptyStateIllustrationDrift(
+                            enabled = !summary.hasExpenses,
+                            amplitudeDp = 4.dp
+                        )
+                    )
                 }
             }
             Column(

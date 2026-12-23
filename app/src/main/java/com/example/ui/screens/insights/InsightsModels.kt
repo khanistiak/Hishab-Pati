@@ -97,8 +97,20 @@ data class PeriodComparisonData(
     val netChangePct: Double
 )
 
+data class HealthSubScore(
+    val key: String,
+    val label: String,
+    val labelBn: String,
+    val pointsEarned: Int,
+    val maxPoints: Int,
+    val weightPct: Int,
+    val detail: String,
+    val detailBn: String,
+    val hasData: Boolean
+)
+
 data class FinancialHealthData(
-    val score: Int, // 0..100
+    val score: Int, // 0..100 (clamped by scoreCap)
     val rating: String,
     val ratingBn: String,
     val totalIncome: Double,
@@ -108,7 +120,22 @@ data class FinancialHealthData(
     val expenseToIncomeRatio: Double?, // null if income is 0
     val budgetAdherencePct: Double?, // null if no budgets
     val explanation: String,
-    val explanationBn: String
+    val explanationBn: String,
+    val letterGrade: String = "--",
+    val hasActivity: Boolean = true,
+    val subScores: List<HealthSubScore> = emptyList(),
+    val rawScoreUncapped: Int = score,
+    val scoreCap: Int = 100,
+    val isCappedByCompleteness: Boolean = false,
+    val missingDataNotes: List<String> = emptyList(),
+    val missingDataNotesBn: List<String> = emptyList(),
+    val creditCardUtilizationPct: Double? = null,
+    val totalBorrowedRemaining: Double = 0.0,
+    val debtToIncomePct: Double? = null,
+    val activeSavingsGoalsCount: Int = 0,
+    val hasPriorMonthHistory: Boolean = false,
+    val nextGradeSteps: List<String> = emptyList(),
+    val nextGradeStepsBn: List<String> = emptyList()
 )
 
 data class SmartInsightItem(

@@ -15,18 +15,20 @@ enum class ChangelogSource {
 enum class ChangelogCategory {
     NEW,
     IMPROVED,
-    FIXED
+    FIXED,
+    GENERAL
 }
 
 data class CategorizedChangelog(
     val newItems: List<String> = emptyList(),
     val improvedItems: List<String> = emptyList(),
-    val fixedItems: List<String> = emptyList()
+    val fixedItems: List<String> = emptyList(),
+    val generalItems: List<String> = emptyList()
 ) {
     val isEmpty: Boolean
-        get() = newItems.isEmpty() && improvedItems.isEmpty() && fixedItems.isEmpty()
+        get() = newItems.isEmpty() && improvedItems.isEmpty() && fixedItems.isEmpty() && generalItems.isEmpty()
 
-    fun flattened(): List<String> = newItems + improvedItems + fixedItems
+    fun flattened(): List<String> = newItems + improvedItems + fixedItems + generalItems
 }
 
 data class ReleaseNoteEntry(
@@ -42,25 +44,49 @@ data class ReleaseNoteEntry(
     val newEn: List<String> = emptyList(),
     val improvedEn: List<String> = emptyList(),
     val fixedEn: List<String> = emptyList(),
+    val generalEn: List<String> = emptyList(),
     val newBn: List<String> = emptyList(),
     val improvedBn: List<String> = emptyList(),
     val fixedBn: List<String> = emptyList(),
+    val generalBn: List<String> = emptyList(),
     val source: ChangelogSource = ChangelogSource.LOCAL_FALLBACK
 ) {
+    fun titleFor(isBangla: Boolean): String {
+        val candidate = (if (isBangla) titleBn else titleEn).trim()
+        val matches = if (isBangla) {
+            ChangelogExtractor.containsBengaliScript(candidate)
+        } else {
+            candidate.isNotBlank() && !ChangelogExtractor.containsBengaliScript(candidate)
+        }
+        return if (matches) candidate else ChangelogExtractor.defaultReleaseTitle(version, isBangla)
+    }
+
+    fun isFallbackOnly(isBangla: Boolean): Boolean {
+        val categorized = categorizedFor(isBangla)
+        val flattened = categorized.flattened()
+        if (flattened.isEmpty()) return true
+        val fallback = ChangelogExtractor.fallbackHighlights(isBangla)
+        return flattened.size == fallback.size &&
+            flattened.zip(fallback).all { (a, b) -> a.equals(b, ignoreCase = true) }
+    }
+
     fun categorizedFor(isBangla: Boolean): CategorizedChangelog {
         val newList = if (isBangla) newBn else newEn
         val improvedList = if (isBangla) improvedBn else improvedEn
         val fixedList = if (isBangla) fixedBn else fixedEn
-        return if (newList.isNotEmpty() || improvedList.isNotEmpty() || fixedList.isNotEmpty()) {
+        val generalList = if (isBangla) generalBn else generalEn
+        val raw = if (newList.isNotEmpty() || improvedList.isNotEmpty() || fixedList.isNotEmpty() || generalList.isNotEmpty()) {
             CategorizedChangelog(
                 newItems = newList,
                 improvedItems = improvedList,
-                fixedItems = fixedList
+                fixedItems = fixedList,
+                generalItems = generalList
             )
         } else {
-            val raw = if (isBangla) highlightsBn else highlightsEn
-            ChangelogExtractor.categorizeBullets(raw)
+            val rawHighlights = if (isBangla) highlightsBn else highlightsEn
+            ChangelogExtractor.categorizeBullets(rawHighlights)
         }
+        return ChangelogExtractor.filterForLanguage(raw, isBangla = isBangla)
     }
 }
 
@@ -68,23 +94,44 @@ data class WhatsNewUiState(
     val releases: List<ReleaseNoteEntry> = LocalBundledChangelog.entries(BuildConfig.VERSION_NAME),
     val source: ChangelogSource = ChangelogSource.LOCAL_FALLBACK,
     val isLoading: Boolean = false,
-    val hasLoadedRemote: Boolean = false
+    val hasLoadedRemote: Boolean = false,
+    val loadedForVersion: String = WhatsNewRepository.resolveEffectiveInstalledVersion(BuildConfig.VERSION_NAME)
 )
 
 object LocalBundledChangelog {
 
     fun entries(installedVersion: String = BuildConfig.VERSION_NAME): List<ReleaseNoteEntry> {
-        val normalizedInstalled = GitHubUpdateManager.normalizeVersionTag(installedVersion)
-            .ifBlank { BuildConfig.VERSION_NAME }
-        val base = rawEntries()
-        return base.mapIndexed { index, entry ->
-            val normalizedEntry = GitHubUpdateManager.normalizeVersionTag(entry.version)
-            entry.copy(
-                isLatest = index == 0,
-                isCurrentInstalled = normalizedEntry.equals(normalizedInstalled, ignoreCase = true),
-                source = ChangelogSource.LOCAL_FALLBACK
-            )
+        val normalizedInstalled = WhatsNewRepository.resolveEffectiveInstalledVersion(installedVersion)
+        val base = rawEntries().toMutableList()
+        val hasInstalled = base.any {
+            GitHubUpdateManager.normalizeVersionTag(it.version)
+                .equals(normalizedInstalled, ignoreCase = true)
         }
+        if (!hasInstalled && GitHubUpdateManager.parseVersionComponents(normalizedInstalled) != null) {
+            base.add(0, synthesizeCurrentBuildEntry(normalizedInstalled))
+        }
+        return WhatsNewRepository.sortAndMarkReleases(base, normalizedInstalled)
+    }
+
+    fun synthesizeCurrentBuildEntry(version: String): ReleaseNoteEntry {
+        val normalized = GitHubUpdateManager.normalizeVersionTag(version)
+            .ifBlank { BuildConfig.VERSION_NAME }
+        val summaryEn = "You are running v$normalized with the latest polish, UI refinements, and stability improvements."
+        val summaryBn = "আপনি সর্বশেষ ডিজাইন উন্নতি ও স্থিতিশীলতাসহ v$normalized সংস্করণ ব্যবহার করছেন।"
+        return ReleaseNoteEntry(
+            version = normalized,
+            titleEn = "Current Build",
+            titleBn = "বর্তমান সংস্করণ",
+            dateEn = "Current Release",
+            dateBn = "বর্তমান সংস্করণ",
+            isLatest = true,
+            isCurrentInstalled = true,
+            highlightsEn = listOf(summaryEn),
+            highlightsBn = listOf(summaryBn),
+            generalEn = listOf(summaryEn),
+            generalBn = listOf(summaryBn),
+            source = ChangelogSource.LOCAL_FALLBACK
+        )
     }
 
     fun findByVersion(version: String): ReleaseNoteEntry? {
@@ -128,12 +175,44 @@ object LocalBundledChangelog {
 
     private fun rawEntries(): List<ReleaseNoteEntry> = listOf(
         bundledEntry(
+            version = "3.1.5",
+            titleEn = "Visual Polish, Pinned Card Preview & Split Receipts",
+            titleBn = "ভিজ্যুয়াল পলিশ, পিনড কার্ড প্রিভিউ ও স্প্লিট রসিদ",
+            dateEn = "December 2026",
+            dateBn = "ডিসেম্বর ২০২৬",
+            isLatest = false,
+            newEn = listOf(
+                "Redesigned Counterparty Split Summary PNG receipt with active-language rendering and clean rounded clipping"
+            ),
+            improvedEn = listOf(
+                "Unified flat circular pastel icon badges across Settings, Liquid Glass, Notification Manager, Customise home, and App lock",
+                "Refined Edit account with a full-size pinned live card preview, compact color swatches, and cleaner segmented controls",
+                "Enriched New savings goal, Add Savings, and Withdraw Funds sheets with circular icon badges and live balance impact previews",
+                "Unified slider tracks and centered drag thumbs across all Liquid Glass controls"
+            ),
+            fixedEn = listOf(
+                "Ensured What's new always ranks the highest semantic version as Latest Release, even before remote release notes are published"
+            ),
+            newBn = listOf(
+                "সক্রিয় ভাষা রেন্ডারিং ও ক্লিন রাউন্ডেড ক্লিপিংসহ নতুন করে সাজানো Counterparty Split Summary PNG রসিদ"
+            ),
+            improvedBn = listOf(
+                "Settings, Liquid Glass, Notification Manager, Customise home ও App lock জুড়ে অভিন্ন ফ্ল্যাট বৃত্তাকার প্যাস্টেল আইকন ব্যাজ",
+                "পূর্ণ-আকারের পিনড লাইভ কার্ড প্রিভিউ, কমপ্যাক্ট কালার সোয়াচ ও পরিচ্ছন্ন সেগমেন্ট কন্ট্রোলসহ Edit account উন্নতি",
+                "বৃত্তাকার আইকন ব্যাজ ও লাইভ ব্যালেন্স প্রিভিউসহ New savings goal, Add Savings ও Withdraw Funds শিট",
+                "সকল Liquid Glass কন্ট্রোলে অভিন্ন স্লাইডার ট্র্যাক ও সেন্টারড ড্র্যাগ থাম্ব"
+            ),
+            fixedBn = listOf(
+                "রিমোট রিলিজ নোট প্রকাশের আগেও What's new-তে সর্বদা সর্বোচ্চ সংস্করণকে Latest Release হিসেবে দেখানো নিশ্চিত করা হয়েছে"
+            )
+        ),
+        bundledEntry(
             version = "3.1.3",
             titleEn = "New Card Designs, Colors & Cleaner Layout",
             titleBn = "নতুন কার্ড ডিজাইন, রঙ ও পরিচ্ছন্ন লেআউট",
             dateEn = "December 2026",
             dateBn = "ডিসেম্বর ২০২৬",
-            isLatest = true,
+            isLatest = false,
             newEn = listOf(
                 "Added 6 new card designs: Neon Prism, Terracotta Wave, Carbon Weave, Aurora Mist, Bronze Dunes, and Indigo Grid",
                 "Added 7 Wallet Color swatches: Imperial Gold, Amber Bronze, Obsidian Charcoal, Tangerine Blaze, Sapphire Cobalt, Pearl Silver, and Bronze Copper"
@@ -363,9 +442,9 @@ object LocalBundledChangelog {
 
 object ChangelogExtractor {
 
-    private const val MAX_BULLET_CHARS = 74
-    private const val MAX_BULLETS_PER_RELEASE = 8
-    private const val MAX_BULLETS_PER_SECTION = 3
+    private const val MAX_BULLET_CHARS = 96
+    private const val MAX_BULLETS_PER_RELEASE = 12
+    private const val MAX_BULLETS_PER_SECTION = 5
 
     private enum class SectionMode {
         NONE,
@@ -390,13 +469,17 @@ object ChangelogExtractor {
     private val ATX_HEADING_REGEX = Regex("^#{1,6}\\s+(.+)$")
     private val BOLD_HEADING_REGEX = Regex("^(\\*\\*|__)([^*_]+?)\\1:?\\s*$")
     private val COLON_HEADING_REGEX = Regex("^([\\p{L}\\p{N}\\s'’/&+-]{2,42}):\\s*$")
-    private val BULLET_PREFIX_REGEX = Regex("^\\s*(?:[-*+•▪◦‣–—]|\\d+[.)])\\s+(?:\\[[xX\\s]]\\s+)?(.+)$")
+    // Strict bullet-only match: lines starting with -, *, or + (optional task checkbox)
+    private val BULLET_PREFIX_REGEX = Regex("^\\s*[-*+]\\s+(?:\\[[xX\\s]]\\s+)?(.+)$")
     private val HORIZONTAL_RULE_REGEX = Regex("^\\s*(?:[-*_]\\s*){3,}$")
     private val MARKDOWN_IMAGE_REGEX = Regex("!\\[[^\\]]*]\\([^)]*\\)")
     private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)]\\(([^)]+)\\)")
     private val BARE_URL_REGEX = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
     private val PR_AUTHOR_SUFFIX_REGEX = Regex(
         "(?i)\\s+by\\s+@[\\w-]+(?:\\s+in\\s*(?:https?://\\S+|#\\d+)?)?\\s*$"
+    )
+    private val INLINE_PR_COMMIT_REGEX = Regex(
+        "(?i)\\s*(?:\\((?:\\s*#\\d+|\\s*[0-9a-f]{7,40}\\s*)\\)|\\[\\s*#\\d+\\s*]|(?:^|\\s)#\\d+\\b)"
     )
     private val TRAILING_PR_COMMIT_REGEX = Regex(
         "(?i)\\s*(?:\\((?:#\\d+|[0-9a-f]{7,40})\\)|\\[#\\d+]|#\\d+)\\s*$"
@@ -415,7 +498,7 @@ object ChangelogExtractor {
     )
     private val CODE_SYMBOL_CALL_REGEX = Regex("\\b[A-Za-z_][A-Za-z0-9_]*\\(\\)")
     private val LEADING_GENERIC_TAG_REGEX = Regex(
-        "(?i)^(?:feat|feature|new|add|added|improve|improved|improvement|update|updated|fix|fixed|bugfix|refactor|chore|ui|ux|perf)\\s*(?:\\([^)]*\\))?\\s*[:\\-–—]\\s*"
+        "(?i)^(?:feat|feature|new|add|added|improve|improved|improvement|perf|polish|update|updated|fix|fixed|bugfix|resolved|refactor|chore|ui|ux)\\s*(?:\\([^)]*\\))?\\s*[:\\-–—]\\s*"
     )
     private val CHAINED_CLAUSE_SPLIT_REGEX = Regex(
         "(?i)(?:,\\s+(?:and|plus|while|which|where|so|ensuring|allowing|keeping|making|including)|\\s+(?:plus|along\\s+with|as\\s+well\\s+as|instead\\s+of|rather\\s+than|so\\s+that|in\\s+order\\s+to|tailored\\s+to|without\\s+losing))\\s+"
@@ -478,7 +561,18 @@ object ChangelogExtractor {
         "নতুন কী আছে",
         "পরিবর্তন",
         "নতুন ফিচার",
-        "সংশোধন"
+        "নতুন",
+        "উন্নতি",
+        "উন্নত",
+        "হালনাগাদ",
+        "সংশোধন",
+        "সমাধান",
+        "বাগ ফিক্স",
+        "ফিক্স",
+        "অন্যান্য",
+        "other",
+        "others",
+        "misc"
     )
 
     private val IGNORED_HEADING_PATTERNS = listOf(
@@ -590,33 +684,118 @@ object ChangelogExtractor {
         "back up your data before"
     )
 
-    fun extractChanges(rawBody: String): List<String> =
-        extractCategorizedChanges(rawBody).flattened()
+    fun fallbackHighlights(isBangla: Boolean): List<String> =
+        if (isBangla) {
+            listOf("স্থায়িত্ব ও পারফরম্যান্স সংক্রান্ত উন্নতি")
+        } else {
+            listOf("Stability and performance improvements")
+        }
 
-    fun extractCategorizedChanges(rawBody: String): CategorizedChangelog {
-        if (rawBody.isBlank()) return CategorizedChangelog()
+    fun containsBengaliScript(text: String): Boolean {
+        return text.any { ch -> ch in '\u0980'..'\u09FF' }
+    }
+
+    private fun containsLatinLetter(text: String): Boolean {
+        return text.any { ch -> ch in 'a'..'z' || ch in 'A'..'Z' }
+    }
+
+    private val BILINGUAL_PAREN_REGEX = Regex("^(.+?)\\s*\\(([^()]{4,})\\)\\s*$")
+    private val BILINGUAL_SPLIT_REGEX = Regex("\\s+(?:\\||/|—|–)\\s+")
+
+    /**
+     * Splits a single cleaned bullet into optional English and Bengali parts so bilingual
+     * markdown lines (e.g. "Added OMR (নতুন কারেন্সি: OMR)" or "Added OMR / নতুন কারেন্সি")
+     * never leak mixed scripts into the opposite language.
+     */
+    private fun splitBilingualBullet(text: String): Pair<String?, String?> {
+        val hasBn = containsBengaliScript(text)
+        val hasLatin = containsLatinLetter(text)
+        if (!hasBn) {
+            return if (hasLatin) text to null else null to null
+        }
+
+        // Case 1: "English text (বাংলা টেক্সট)" or "বাংলা টেক্সট (English explanation)"
+        val parenMatch = BILINGUAL_PAREN_REGEX.matchEntire(text)
+        if (parenMatch != null) {
+            val outside = parenMatch.groupValues[1].trim()
+            val inside = parenMatch.groupValues[2].trim()
+            val outHasBn = containsBengaliScript(outside)
+            val inHasBn = containsBengaliScript(inside)
+            if (!outHasBn && containsLatinLetter(outside) && inHasBn) {
+                return outside to inside
+            }
+            if (outHasBn && !inHasBn && containsLatinLetter(inside)) {
+                val isLongTranslation = inside.length >= 22 && inside.contains(' ')
+                return if (isLongTranslation) inside to outside else null to text
+            }
+        }
+
+        // Case 2: "English half | বাংলা half" or "English half / বাংলা half"
+        val parts = BILINGUAL_SPLIT_REGEX.split(text).map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size == 2) {
+            val p0Bn = containsBengaliScript(parts[0])
+            val p1Bn = containsBengaliScript(parts[1])
+            if (!p0Bn && containsLatinLetter(parts[0]) && p1Bn) {
+                return parts[0] to parts[1]
+            }
+            if (p0Bn && !p1Bn && containsLatinLetter(parts[1])) {
+                return parts[1] to parts[0]
+            }
+        }
+
+        // Pure Bengali (may naturally include brand/currency tokens like OMR, QAR, bKash, PNG)
+        return null to text
+    }
+
+    /**
+     * Strictly filters a [CategorizedChangelog] to the active app language so English mode
+     * never renders Bengali bullets and Bangla mode never renders English-only bullets.
+     */
+    fun filterForLanguage(
+        categorized: CategorizedChangelog,
+        isBangla: Boolean
+    ): CategorizedChangelog {
+        fun filterList(items: List<String>): List<String> {
+            return items.mapNotNull { raw ->
+                val cleaned = sanitizeDisplayBullet(raw)
+                if (cleaned.length < 4) return@mapNotNull null
+                val (enPart, bnPart) = splitBilingualBullet(cleaned)
+                val chosen = if (isBangla) bnPart else enPart
+                chosen?.trim()?.takeIf { it.length >= 4 }
+            }.distinctBy { it.lowercase(Locale.ROOT) }
+        }
+        return CategorizedChangelog(
+            newItems = filterList(categorized.newItems),
+            improvedItems = filterList(categorized.improvedItems),
+            fixedItems = filterList(categorized.fixedItems),
+            generalItems = filterList(categorized.generalItems)
+        )
+    }
+
+    fun extractChanges(rawBody: String, isBangla: Boolean = false): List<String> =
+        extractCategorizedChanges(rawBody, isBangla = isBangla).flattened()
+
+    fun extractCategorizedChanges(rawBody: String, isBangla: Boolean = false): CategorizedChangelog {
+        val (en, bn) = extractCategorizedChangesByLanguage(rawBody)
+        return if (isBangla) bn else en
+    }
+
+    /**
+     * Parses raw GitHub release markdown into separate, script-clean English and Bengali
+     * [CategorizedChangelog] buckets so bilingual releases never mix languages.
+     */
+    fun extractCategorizedChangesByLanguage(rawBody: String): Pair<CategorizedChangelog, CategorizedChangelog> {
+        if (rawBody.isBlank()) return CategorizedChangelog() to CategorizedChangelog()
 
         val normalized = rawBody
             .replace("\r\n", "\n")
             .replace('\r', '\n')
             .replace(HTML_COMMENT_REGEX, "")
             .replace(FENCED_CODE_BLOCK_REGEX, "")
-            .replace(DETAILS_BLOCK_REGEX) { match ->
-                val block = match.value.lowercase(Locale.ROOT)
-                val isBoilerplateDetails = block.contains("checksum") ||
-                    block.contains("sha256") ||
-                    block.contains("sha-256") ||
-                    block.contains("apk") ||
-                    block.contains("download") ||
-                    block.contains("install") ||
-                    block.contains("signature") ||
-                    block.contains("asset")
-                if (isBoilerplateDetails) "" else match.value
-            }
+            .replace(DETAILS_BLOCK_REGEX, "")
 
-        val sectionBullets = ArrayList<Pair<ChangelogCategory, String>>()
-        val topLevelBullets = ArrayList<Pair<ChangelogCategory, String>>()
-        val sectionPlainLines = ArrayList<Pair<ChangelogCategory, String>>()
+        val enBullets = ArrayList<Pair<ChangelogCategory, String>>()
+        val bnBullets = ArrayList<Pair<ChangelogCategory, String>>()
 
         var sectionMode = SectionMode.NONE
         var sectionHint = SectionHint.GENERAL
@@ -627,10 +806,6 @@ object ChangelogExtractor {
             if (trimmed.isEmpty()) continue
             if (HORIZONTAL_RULE_REGEX.matches(trimmed)) continue
             if (trimmed.startsWith("|") && trimmed.endsWith("|")) continue
-            val withoutImages = MARKDOWN_IMAGE_REGEX.replace(trimmed, "").trim()
-            if (withoutImages.isEmpty() || MARKDOWN_LINK_REGEX.replace(withoutImages, "").trim().isEmpty()) {
-                if (trimmed.contains("![") || trimmed.contains("img.shields.io")) continue
-            }
 
             val headingText = extractHeadingText(trimmed)
             if (headingText != null) {
@@ -638,55 +813,55 @@ object ChangelogExtractor {
                 if (classification != null) {
                     sectionMode = classification
                     sectionHint = hint
-                    continue
                 } else if (trimmed.startsWith("#")) {
                     if (sectionMode == SectionMode.IGNORED) {
                         sectionMode = SectionMode.NONE
                         sectionHint = SectionHint.GENERAL
                     }
-                    continue
                 }
+                continue
             }
 
             if (sectionMode == SectionMode.IGNORED) continue
 
-            val bulletMatch = BULLET_PREFIX_REGEX.matchEntire(trimmed)
-            if (bulletMatch != null) {
-                val rawItem = bulletMatch.groupValues[1]
-                val extracted = formatConciseBulletEntry(rawItem, sectionHint)
-                if (extracted != null) {
-                    if (sectionMode == SectionMode.CHANGES) {
-                        sectionBullets.add(extracted)
-                    } else {
-                        topLevelBullets.add(extracted)
-                    }
+            // Strict bullet-only rule: keep ONLY lines starting with '-', '*', or '+'
+            val bulletMatch = BULLET_PREFIX_REGEX.matchEntire(trimmed) ?: continue
+            val rawItem = bulletMatch.groupValues[1]
+            val extracted = formatConciseBulletEntry(rawItem, sectionHint) ?: continue
+            val (_, body) = extracted
+            val (enPart, bnPart) = splitBilingualBullet(body)
+            if (!enPart.isNullOrBlank() && enPart.length >= 4) {
+                val cleanEn = cleanTrailingPunctuation(enPart)
+                if (cleanEn.length >= 4 && !containsBengaliScript(cleanEn)) {
+                    enBullets.add(classifyBulletCategory(cleanEn, sectionHint) to cleanEn)
                 }
-            } else if (sectionMode == SectionMode.CHANGES) {
-                val extracted = formatConciseBulletEntry(trimmed, sectionHint)
-                if (extracted != null) {
-                    sectionPlainLines.add(extracted)
+            }
+            if (!bnPart.isNullOrBlank() && bnPart.length >= 4) {
+                val cleanBn = cleanTrailingPunctuation(bnPart)
+                if (cleanBn.length >= 4 && containsBengaliScript(cleanBn)) {
+                    bnBullets.add(classifyBulletCategory(cleanBn, sectionHint) to cleanBn)
                 }
             }
         }
 
-        val chosen = when {
-            sectionBullets.isNotEmpty() -> sectionBullets
-            topLevelBullets.isNotEmpty() -> topLevelBullets
-            sectionPlainLines.isNotEmpty() -> sectionPlainLines
-            else -> emptyList()
-        }
-
-        return buildCategorizedChangelog(chosen)
+        return buildCategorizedChangelog(enBullets) to buildCategorizedChangelog(bnBullets)
     }
 
     fun categorizeBullets(bullets: List<String>): CategorizedChangelog {
         if (bullets.isEmpty()) return CategorizedChangelog()
         val tagged = bullets.mapNotNull { raw ->
-            val clean = stripCodeAndEmojiArtifacts(raw)
+            val clean = sanitizeDisplayBullet(raw)
             if (clean.length < 4) null
             else classifyBulletCategory(clean, SectionHint.GENERAL) to condenseText(clean, MAX_BULLET_CHARS)
         }
         return buildCategorizedChangelog(tagged)
+    }
+
+    fun sanitizeDisplayBullet(raw: String): String {
+        if (raw.isBlank()) return ""
+        return stripMarkdownNoise(raw)
+            .let { stripCodeAndEmojiArtifacts(it) }
+            .trim()
     }
 
     /**
@@ -787,11 +962,11 @@ object ChangelogExtractor {
             }
         ) {
             val hint = when {
-                clean.contains("fix") || clean.contains("bug") || clean.contains("resolved") || clean.contains("সংশোধন") -> SectionHint.FIXED
+                clean.contains("fix") || clean.contains("bug") || clean.contains("resolved") || clean.contains("সংশোধন") || clean.contains("সমাধান") || clean.contains("ফিক্স") -> SectionHint.FIXED
                 clean.contains("security") -> SectionHint.SECURITY
                 clean.contains("removed") || clean.contains("deprecated") -> SectionHint.REMOVED
-                clean.contains("improv") || clean.contains("enhanc") || clean.contains("refin") || clean.contains("perf") || clean.contains("ui") -> SectionHint.IMPROVED
-                clean.contains("updat") -> SectionHint.UPDATED
+                clean.contains("improv") || clean.contains("enhanc") || clean.contains("refin") || clean.contains("perf") || clean.contains("ui") || clean.contains("উন্নতি") || clean.contains("উন্নত") -> SectionHint.IMPROVED
+                clean.contains("updat") || clean.contains("হালনাগাদ") -> SectionHint.UPDATED
                 clean.contains("add") || clean.contains("new") || clean.contains("feature") || clean.contains("নতুন") -> SectionHint.ADDED
                 else -> SectionHint.GENERAL
             }
@@ -816,18 +991,16 @@ object ChangelogExtractor {
         return false
     }
 
-    private fun formatConciseBulletEntry(
-        rawText: String,
-        sectionHint: SectionHint
-    ): Pair<ChangelogCategory, String>? {
-        if (rawText.isBlank()) return null
-        if (isBoilerplateLine(rawText)) return null
-
+    private fun stripMarkdownNoise(rawText: String): String {
         var text = rawText
             .trim()
-            .trimStart('>')
+            .trimStart('>', '#')
             .trim()
             .replace(HTML_TAG_REGEX, " ")
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&nbsp;", " ")
             .replace(MARKDOWN_IMAGE_REGEX, "")
 
         text = MARKDOWN_LINK_REGEX.replace(text) { match ->
@@ -844,17 +1017,29 @@ object ChangelogExtractor {
 
         text = PR_AUTHOR_SUFFIX_REGEX.replace(text, "")
         text = BARE_URL_REGEX.replace(text, "")
+        text = INLINE_PR_COMMIT_REGEX.replace(text, " ")
         text = TRAILING_PR_COMMIT_REGEX.replace(text, "")
 
-        text = text
+        return text
             .replace("**", "")
             .replace("__", "")
             .replace("~~", "")
             .replace("`", "")
-            .replace(Regex("(?<=^|\\s)[*_](?=\\S)"), "")
-            .replace(Regex("(?<=\\S)[*_](?=$|\\s|[.,!?;:])"), "")
+            .replace("*", "")
+            .replace("#", "")
+            .replace(Regex("(?<=^|\\s)_|_(?=$|\\s|[.,!?;:])"), "")
+            .replace(Regex("\\[\\s*]"), "")
+            .replace(Regex("\\(\\s*\\)"), "")
+    }
 
-        text = stripCodeAndEmojiArtifacts(text)
+    private fun formatConciseBulletEntry(
+        rawText: String,
+        sectionHint: SectionHint
+    ): Pair<ChangelogCategory, String>? {
+        if (rawText.isBlank()) return null
+        if (isBoilerplateLine(rawText)) return null
+
+        val text = stripCodeAndEmojiArtifacts(stripMarkdownNoise(rawText))
 
         if (text.length < 4) return null
         if (!text.any { it.isLetterOrDigit() }) return null
@@ -884,7 +1069,7 @@ object ChangelogExtractor {
             .replace(Regex("\\s+,"), ",")
         text = WHITESPACE_REGEX.replace(text, " ")
             .trim()
-            .trimStart('-', '–', '—', '•', ':', '|', ',', '/')
+            .trimStart('-', '–', '—', '•', ':', '|', ',', '/', '[', ']')
             .trim()
         text = TRAILING_DANGLING_CONNECTOR_REGEX.replace(text, "").trim()
         return text
@@ -904,7 +1089,7 @@ object ChangelogExtractor {
 
         // Strip generic redundant prefixes like "Fixed: " or "New - " after category classification
         val withoutTag = LEADING_GENERIC_TAG_REGEX.replace(text, "").trim()
-        if (withoutTag.length >= 14) {
+        if (withoutTag.length >= 6) {
             text = withoutTag
         }
         text = text.replaceFirstChar { ch ->
@@ -1039,27 +1224,50 @@ object ChangelogExtractor {
                 lower.contains("bug") ||
                 lower.contains("crash") ||
                 lower.contains("resolv") ||
+                lower.contains("patch") ||
+                lower.contains("repair") ||
                 lower.contains("prevented ") ||
                 lower.contains("clipping") ||
                 lower.contains("সংশোধন") ||
-                lower.contains("সমাধান") -> ChangelogCategory.FIXED
+                lower.contains("সমাধান") ||
+                lower.contains("ফিক্স") -> ChangelogCategory.FIXED
 
             sectionHint == SectionHint.IMPROVED ||
                 sectionHint == SectionHint.UPDATED ||
                 sectionHint == SectionHint.SECURITY ||
                 sectionHint == SectionHint.REMOVED ||
                 lower.startsWith("improv") ||
+                lower.contains("improved ") ||
+                lower.startsWith("perf") ||
+                lower.contains("performance") ||
                 lower.startsWith("enhanc") ||
                 lower.startsWith("updat") ||
+                lower.contains("updated ") ||
                 lower.startsWith("polish") ||
+                lower.contains("polish") ||
                 lower.startsWith("refin") ||
                 lower.startsWith("optimiz") ||
+                lower.startsWith("faster") ||
                 lower.startsWith("smoother") ||
+                lower.startsWith("clean") ||
                 lower.contains("উন্নত") ||
+                lower.contains("উন্নতি") ||
                 lower.contains("মসৃণ") ||
                 lower.contains("হালনাগাদ") -> ChangelogCategory.IMPROVED
 
-            else -> ChangelogCategory.NEW
+            sectionHint == SectionHint.ADDED ||
+                lower.startsWith("feat") ||
+                lower.startsWith("new") ||
+                lower.startsWith("add") ||
+                lower.contains("added ") ||
+                lower.contains("support") ||
+                lower.startsWith("introduc") ||
+                lower.startsWith("launch") ||
+                lower.startsWith("enabl") ||
+                lower.contains("নতুন") ||
+                lower.contains("যোগ") -> ChangelogCategory.NEW
+
+            else -> ChangelogCategory.GENERAL
         }
     }
 
@@ -1070,6 +1278,7 @@ object ChangelogExtractor {
         val newItems = ArrayList<String>()
         val improvedItems = ArrayList<String>()
         val fixedItems = ArrayList<String>()
+        val generalItems = ArrayList<String>()
         var total = 0
 
         for ((category, text) in tagged) {
@@ -1089,13 +1298,18 @@ object ChangelogExtractor {
                     fixedItems.add(text)
                     total++
                 }
+                ChangelogCategory.GENERAL -> if (generalItems.size < MAX_BULLETS_PER_SECTION) {
+                    generalItems.add(text)
+                    total++
+                }
             }
         }
 
         return CategorizedChangelog(
             newItems = newItems,
             improvedItems = improvedItems,
-            fixedItems = fixedItems
+            fixedItems = fixedItems,
+            generalItems = generalItems
         )
     }
 }
@@ -1105,8 +1319,7 @@ class WhatsNewRepository {
     suspend fun loadHybridReleases(
         installedVersion: String = BuildConfig.VERSION_NAME
     ): Pair<List<ReleaseNoteEntry>, ChangelogSource> = withContext(Dispatchers.IO) {
-        val normalizedInstalled = GitHubUpdateManager.normalizeVersionTag(installedVersion)
-            .ifBlank { BuildConfig.VERSION_NAME }
+        val normalizedInstalled = resolveEffectiveInstalledVersion(installedVersion)
         val localFallback = LocalBundledChangelog.entries(normalizedInstalled)
 
         val remoteReleases = runCatching {
@@ -1132,8 +1345,7 @@ class WhatsNewRepository {
     suspend fun loadCurrentVersionRelease(
         currentVersion: String = BuildConfig.VERSION_NAME
     ): Pair<ReleaseNoteEntry?, Pair<List<ReleaseNoteEntry>, ChangelogSource>?> = withContext(Dispatchers.IO) {
-        val normalizedCurrent = GitHubUpdateManager.normalizeVersionTag(currentVersion)
-            .ifBlank { BuildConfig.VERSION_NAME }
+        val normalizedCurrent = resolveEffectiveInstalledVersion(currentVersion)
         val localMatch = LocalBundledChangelog.findByVersion(normalizedCurrent)
             ?.copy(isLatest = true, isCurrentInstalled = true, source = ChangelogSource.LOCAL_FALLBACK)
 
@@ -1208,26 +1420,43 @@ class WhatsNewRepository {
             val dedupeKey = version.lowercase(Locale.ROOT)
             if (!seenVersions.add(dedupeKey)) continue
 
-            val categorized = ChangelogExtractor.extractCategorizedChanges(rawBody)
-            val extractedChanges = categorized.flattened()
+            val (remoteEn, remoteBn) = ChangelogExtractor.extractCategorizedChangesByLanguage(rawBody)
             val bundledMatch = LocalBundledChangelog.findByVersion(version)
 
             val (dateEnFormatted, dateBnFormatted) = ChangelogExtractor.formatIsoDate(publishedAt)
             val dateEn = dateEnFormatted.ifBlank { bundledMatch?.dateEn.orEmpty() }
             val dateBn = dateBnFormatted.ifBlank { bundledMatch?.dateBn.orEmpty() }
 
-            if (extractedChanges.isNotEmpty()) {
-                val cleanedTitle = ChangelogExtractor.cleanReleaseTitle(rawName, version)
-                val titleEn = cleanedTitle
-                    .ifBlank { bundledMatch?.titleEn.orEmpty() }
-                    .ifBlank { ChangelogExtractor.defaultReleaseTitle(version, isBangla = false) }
-                val titleBn = bundledMatch?.titleBn
-                    ?.takeIf { it.isNotBlank() }
-                    ?: cleanedTitle.ifBlank { ChangelogExtractor.defaultReleaseTitle(version, isBangla = true) }
-                val bnNew = bundledMatch?.newBn?.takeIf { it.isNotEmpty() } ?: categorized.newItems
-                val bnImproved = bundledMatch?.improvedBn?.takeIf { it.isNotEmpty() } ?: categorized.improvedItems
-                val bnFixed = bundledMatch?.fixedBn?.takeIf { it.isNotEmpty() } ?: categorized.fixedItems
-                val bnHighlights = bundledMatch?.highlightsBn?.takeIf { it.isNotEmpty() } ?: extractedChanges
+            val cleanedTitle = ChangelogExtractor.cleanReleaseTitle(rawName, version)
+            val titleIsBengali = ChangelogExtractor.containsBengaliScript(cleanedTitle)
+            val titleEn = when {
+                cleanedTitle.isNotBlank() && !titleIsBengali -> cleanedTitle
+                bundledMatch != null && bundledMatch.titleEn.isNotBlank() &&
+                    !ChangelogExtractor.containsBengaliScript(bundledMatch.titleEn) -> bundledMatch.titleEn
+                else -> ChangelogExtractor.defaultReleaseTitle(version, isBangla = false)
+            }
+            val titleBn = when {
+                bundledMatch != null && bundledMatch.titleBn.isNotBlank() &&
+                    ChangelogExtractor.containsBengaliScript(bundledMatch.titleBn) -> bundledMatch.titleBn
+                cleanedTitle.isNotBlank() && titleIsBengali -> cleanedTitle
+                else -> ChangelogExtractor.defaultReleaseTitle(version, isBangla = true)
+            }
+
+            val bundledEn = bundledMatch?.categorizedFor(isBangla = false) ?: CategorizedChangelog()
+            val bundledBn = bundledMatch?.categorizedFor(isBangla = true) ?: CategorizedChangelog()
+
+            val hasRemoteContent = !remoteEn.isEmpty || !remoteBn.isEmpty
+            if (hasRemoteContent) {
+                val finalEn = when {
+                    !remoteEn.isEmpty -> remoteEn
+                    !bundledEn.isEmpty -> bundledEn
+                    else -> CategorizedChangelog(generalItems = ChangelogExtractor.fallbackHighlights(isBangla = false))
+                }
+                val finalBn = when {
+                    !remoteBn.isEmpty -> remoteBn
+                    !bundledBn.isEmpty -> bundledBn
+                    else -> CategorizedChangelog(generalItems = ChangelogExtractor.fallbackHighlights(isBangla = true))
+                }
                 built.add(
                     ReleaseNoteEntry(
                         version = version,
@@ -1235,24 +1464,55 @@ class WhatsNewRepository {
                         titleBn = titleBn,
                         dateEn = dateEn,
                         dateBn = dateBn,
-                        highlightsEn = extractedChanges,
-                        highlightsBn = bnHighlights,
-                        newEn = categorized.newItems,
-                        improvedEn = categorized.improvedItems,
-                        fixedEn = categorized.fixedItems,
-                        newBn = bnNew,
-                        improvedBn = bnImproved,
-                        fixedBn = bnFixed,
+                        highlightsEn = finalEn.flattened(),
+                        highlightsBn = finalBn.flattened(),
+                        newEn = finalEn.newItems,
+                        improvedEn = finalEn.improvedItems,
+                        fixedEn = finalEn.fixedItems,
+                        generalEn = finalEn.generalItems,
+                        newBn = finalBn.newItems,
+                        improvedBn = finalBn.improvedItems,
+                        fixedBn = finalBn.fixedItems,
+                        generalBn = finalBn.generalItems,
                         source = ChangelogSource.GITHUB
                     )
                 )
-            } else if (bundledMatch != null && bundledMatch.highlightsEn.isNotEmpty()) {
+            } else if (bundledMatch != null && (!bundledEn.isEmpty || !bundledBn.isEmpty)) {
                 built.add(
                     bundledMatch.copy(
                         version = version,
+                        titleEn = titleEn,
+                        titleBn = titleBn,
                         dateEn = dateEn.ifBlank { bundledMatch.dateEn },
                         dateBn = dateBn.ifBlank { bundledMatch.dateBn },
+                        highlightsEn = bundledEn.flattened(),
+                        highlightsBn = bundledBn.flattened(),
+                        newEn = bundledEn.newItems,
+                        improvedEn = bundledEn.improvedItems,
+                        fixedEn = bundledEn.fixedItems,
+                        generalEn = bundledEn.generalItems,
+                        newBn = bundledBn.newItems,
+                        improvedBn = bundledBn.improvedItems,
+                        fixedBn = bundledBn.fixedItems,
+                        generalBn = bundledBn.generalItems,
                         source = ChangelogSource.LOCAL_FALLBACK
+                    )
+                )
+            } else {
+                val fallbackEn = ChangelogExtractor.fallbackHighlights(isBangla = false)
+                val fallbackBn = ChangelogExtractor.fallbackHighlights(isBangla = true)
+                built.add(
+                    ReleaseNoteEntry(
+                        version = version,
+                        titleEn = titleEn,
+                        titleBn = titleBn,
+                        dateEn = dateEn,
+                        dateBn = dateBn,
+                        highlightsEn = fallbackEn,
+                        highlightsBn = fallbackBn,
+                        generalEn = fallbackEn,
+                        generalBn = fallbackBn,
+                        source = ChangelogSource.GITHUB
                     )
                 )
             }
@@ -1297,42 +1557,32 @@ class WhatsNewRepository {
         private const val READ_TIMEOUT_MS = 10_000
 
         /**
-         * Merges remote GitHub Releases with bundled local entries so refresh never drops
-         * post-3.0.6 versions (e.g., v3.1.3 -> v3.1.2 -> v3.1.1 -> v3.0.6 -> v3.0.5) when
-         * GitHub hasn't published them yet, while still keeping any additional remote releases.
+         * Returns the highest valid semver between the provided installed version string and
+         * BuildConfig.VERSION_NAME so stale package strings or defaults can never downgrade
+         * the detected current build.
          */
-        fun mergeWithLocalFallback(
-            remoteReleases: List<ReleaseNoteEntry>,
-            installedVersion: String = BuildConfig.VERSION_NAME
-        ): List<ReleaseNoteEntry> {
-            val normalizedInstalled = GitHubUpdateManager.normalizeVersionTag(installedVersion)
-                .ifBlank { BuildConfig.VERSION_NAME }
-            val byVersion = LinkedHashMap<String, ReleaseNoteEntry>()
-            for (local in LocalBundledChangelog.entries(normalizedInstalled)) {
-                val key = GitHubUpdateManager.normalizeVersionTag(local.version).lowercase(Locale.ROOT)
-                if (key.isNotBlank()) byVersion[key] = local
+        fun resolveEffectiveInstalledVersion(installedVersion: String? = null): String {
+            val candidateA = installedVersion?.let { GitHubUpdateManager.normalizeVersionTag(it) }.orEmpty()
+            val candidateB = runCatching {
+                GitHubUpdateManager.normalizeVersionTag(BuildConfig.VERSION_NAME)
+            }.getOrDefault("")
+            return when {
+                candidateA.isBlank() && candidateB.isBlank() -> BuildConfig.VERSION_NAME
+                candidateA.isBlank() -> candidateB
+                candidateB.isBlank() -> candidateA
+                compareVersionsDescending(candidateA, candidateB) <= 0 -> candidateA
+                else -> candidateB
             }
-            for (remote in remoteReleases) {
-                val key = GitHubUpdateManager.normalizeVersionTag(remote.version).lowercase(Locale.ROOT)
-                if (key.isBlank()) continue
-                val existing = byVersion[key]
-                if (existing == null || remote.highlightsEn.isNotEmpty()) {
-                    byVersion[key] = remote
-                }
-            }
-            return sortAndMarkReleases(byVersion.values.toList(), normalizedInstalled)
         }
 
-        private fun sortAndMarkReleases(
-            entries: List<ReleaseNoteEntry>,
-            installedVersion: String
-        ): List<ReleaseNoteEntry> {
-            val normalizedInstalled = GitHubUpdateManager.normalizeVersionTag(installedVersion)
-                .ifBlank { BuildConfig.VERSION_NAME }
-            val sorted = entries.sortedWith { a, b ->
-                val aParts = GitHubUpdateManager.parseVersionComponents(a.version)
-                val bParts = GitHubUpdateManager.parseVersionComponents(b.version)
-                if (aParts != null && bParts != null) {
+        /**
+         * Total-order descending semver comparator (returns negative when [a] > [b]).
+         */
+        internal fun compareVersionsDescending(a: String, b: String): Int {
+            val aParts = GitHubUpdateManager.parseVersionComponents(a)
+            val bParts = GitHubUpdateManager.parseVersionComponents(b)
+            return when {
+                aParts != null && bParts != null -> {
                     val maxLen = maxOf(aParts.size, bParts.size, 3)
                     var cmp = 0
                     for (i in 0 until maxLen) {
@@ -1344,9 +1594,75 @@ class WhatsNewRepository {
                         }
                     }
                     cmp
-                } else {
-                    0
                 }
+                aParts != null -> -1
+                bParts != null -> 1
+                else -> b.compareTo(a, ignoreCase = true)
+            }
+        }
+
+        /**
+         * Merges remote GitHub Releases with bundled local entries (and synthesizes the
+         * currently installed build if missing from both) so remote releases can never
+         * override a newer local build as Latest.
+         */
+        fun mergeWithLocalFallback(
+            remoteReleases: List<ReleaseNoteEntry>,
+            installedVersion: String = BuildConfig.VERSION_NAME
+        ): List<ReleaseNoteEntry> {
+            val normalizedInstalled = resolveEffectiveInstalledVersion(installedVersion)
+            val byVersion = LinkedHashMap<String, ReleaseNoteEntry>()
+            for (local in LocalBundledChangelog.entries(normalizedInstalled)) {
+                val key = GitHubUpdateManager.normalizeVersionTag(local.version).lowercase(Locale.ROOT)
+                if (key.isNotBlank()) byVersion[key] = local
+            }
+            for (remote in remoteReleases) {
+                val key = GitHubUpdateManager.normalizeVersionTag(remote.version).lowercase(Locale.ROOT)
+                if (key.isBlank()) continue
+                val existing = byVersion[key]
+                if (existing == null) {
+                    byVersion[key] = remote
+                } else {
+                    val useRemoteEn = !remote.isFallbackOnly(isBangla = false) || existing.isFallbackOnly(isBangla = false)
+                    val useRemoteBn = !remote.isFallbackOnly(isBangla = true) || existing.isFallbackOnly(isBangla = true)
+                    val mergedEn = (if (useRemoteEn) remote else existing).categorizedFor(isBangla = false)
+                    val mergedBn = (if (useRemoteBn) remote else existing).categorizedFor(isBangla = true)
+                    byVersion[key] = existing.copy(
+                        titleEn = (if (useRemoteEn) remote else existing).titleFor(isBangla = false),
+                        titleBn = (if (useRemoteBn) remote else existing).titleFor(isBangla = true),
+                        dateEn = remote.dateEn.ifBlank { existing.dateEn },
+                        dateBn = remote.dateBn.ifBlank { existing.dateBn },
+                        highlightsEn = mergedEn.flattened(),
+                        highlightsBn = mergedBn.flattened(),
+                        newEn = mergedEn.newItems,
+                        improvedEn = mergedEn.improvedItems,
+                        fixedEn = mergedEn.fixedItems,
+                        generalEn = mergedEn.generalItems,
+                        newBn = mergedBn.newItems,
+                        improvedBn = mergedBn.improvedItems,
+                        fixedBn = mergedBn.fixedItems,
+                        generalBn = mergedBn.generalItems,
+                        source = if (useRemoteEn || useRemoteBn) remote.source else existing.source
+                    )
+                }
+            }
+            val installedKey = normalizedInstalled.lowercase(Locale.ROOT)
+            if (installedKey.isNotBlank() &&
+                !byVersion.containsKey(installedKey) &&
+                GitHubUpdateManager.parseVersionComponents(normalizedInstalled) != null
+            ) {
+                byVersion[installedKey] = LocalBundledChangelog.synthesizeCurrentBuildEntry(normalizedInstalled)
+            }
+            return sortAndMarkReleases(byVersion.values.toList(), normalizedInstalled)
+        }
+
+        internal fun sortAndMarkReleases(
+            entries: List<ReleaseNoteEntry>,
+            installedVersion: String
+        ): List<ReleaseNoteEntry> {
+            val normalizedInstalled = resolveEffectiveInstalledVersion(installedVersion)
+            val sorted = entries.sortedWith { a, b ->
+                compareVersionsDescending(a.version, b.version)
             }
             return sorted.mapIndexed { index, entry ->
                 val normalizedEntry = GitHubUpdateManager.normalizeVersionTag(entry.version)

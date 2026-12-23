@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.AccountEntity
 import com.example.data.model.AccountSortOption
 import com.example.ui.components.CategoryIcon
+import com.example.ui.components.sheetSpringSettle
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.util.CurrencyFormatter
 
@@ -83,9 +84,12 @@ fun AccountSortBottomSheet(
 ) {
     val isBn = language == AppLanguage.BANGLA
 
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        scrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.36f),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = {
             Surface(
@@ -100,6 +104,7 @@ fun AccountSortBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .sheetSpringSettle(triggerKey = "account_sort_sheet")
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp)
         ) {
@@ -480,9 +485,12 @@ fun AccountReorderBottomSheet(
         mutableStateOf(accounts.filter { !it.isHidden }.sortedBy { it.sortOrder })
     }
 
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        scrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.36f),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = {
             Surface(
@@ -497,6 +505,7 @@ fun AccountReorderBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .sheetSpringSettle(triggerKey = "account_reorder_sheet")
                 .padding(horizontal = 20.dp)
                 .fillMaxHeight(0.85f)
         ) {

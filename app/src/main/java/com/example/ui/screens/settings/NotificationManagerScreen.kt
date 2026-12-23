@@ -37,19 +37,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.filled.CheckCircleOutline
-import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -395,7 +397,7 @@ fun NotificationManagerScreen(
 
                         // Bills & Payments toggle row
                         NotificationCategoryRow(
-                            icon = Icons.Default.CreditCard,
+                            icon = Icons.Outlined.CreditCard,
                             iconTint = primaryIndigo,
                             title = if (isBangla) "বিল ও কিস্তি পেমেন্ট" else "Bills & Installments",
                             subtitle = if (isBangla) {
@@ -455,7 +457,7 @@ fun NotificationManagerScreen(
 
                         // Overdue Alerts toggle row
                         NotificationCategoryRow(
-                            icon = Icons.Default.WarningAmber,
+                            icon = Icons.Outlined.WarningAmber,
                             iconTint = overdueRose,
                             title = if (isBangla) "বকেয়া সতর্কতা" else "Overdue Alerts",
                             subtitle = if (isBangla) {
@@ -496,7 +498,7 @@ fun NotificationManagerScreen(
                     ) {
                         // Goals toggle row
                         NotificationCategoryRow(
-                            icon = Icons.Default.Savings,
+                            icon = Icons.Outlined.Savings,
                             iconTint = goalEmerald,
                             title = if (isBangla) "সঞ্চয় লক্ষ্য" else "Goals",
                             subtitle = if (isBangla) {
@@ -518,7 +520,7 @@ fun NotificationManagerScreen(
 
                         // Borrow & Lending toggle row
                         NotificationCategoryRow(
-                            icon = Icons.Default.Payments,
+                            icon = Icons.Outlined.Payments,
                             iconTint = borrowViolet,
                             title = if (isBangla) "ধার, কিস্তি ও পাওনা" else "Borrow, Installments & Lending",
                             subtitle = if (isBangla) {
@@ -561,7 +563,7 @@ fun NotificationManagerScreen(
                             extendedSettings.dailyLoggingReminderEnabled
 
                         NotificationCategoryRow(
-                            icon = Icons.AutoMirrored.Filled.EventNote,
+                            icon = Icons.AutoMirrored.Outlined.EventNote,
                             iconTint = if (dailyEnabled) primaryIndigo else optionalSlate,
                             title = if (isBangla) "দৈনিক ব্যয়ের অনুস্মারক" else "Daily Expense Reminder",
                             subtitle = if (isBangla) {
@@ -860,24 +862,17 @@ private fun MasterNotificationBentoCard(
                     .testTag("toggle_master_notifications"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = badgeColor.copy(alpha = if (isDark) 0.20f else 0.12f),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = when {
-                                !systemPermissionGranted -> Icons.Default.WarningAmber
-                                areNotificationsActive -> Icons.Default.NotificationsActive
-                                else -> Icons.Default.NotificationsOff
-                            },
-                            contentDescription = null,
-                            tint = badgeColor,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
+                FlatEditorialIconBadge(
+                    icon = when {
+                        !systemPermissionGranted -> Icons.Outlined.WarningAmber
+                        areNotificationsActive -> Icons.Outlined.NotificationsActive
+                        else -> Icons.Outlined.NotificationsOff
+                    },
+                    tint = badgeColor,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    isDark = isDark
+                )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
@@ -1074,20 +1069,13 @@ private fun NotificationCategoryRow(
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            shape = CircleShape,
-            color = effectiveTint.copy(alpha = if (isDark) 0.18f else 0.11f),
-            modifier = Modifier.size(38.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = effectiveTint,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        }
+        FlatEditorialIconBadge(
+            icon = icon,
+            tint = effectiveTint,
+            size = 36.dp,
+            iconSize = 18.dp,
+            isDark = isDark
+        )
 
         Spacer(modifier = Modifier.width(12.dp))
 
@@ -1267,20 +1255,13 @@ fun SelectTimeWheelDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = primaryColor.copy(alpha = if (isDark) 0.20f else 0.12f),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Schedule,
-                                contentDescription = null,
-                                tint = primaryColor,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                    }
+                    FlatEditorialIconBadge(
+                        icon = Icons.Outlined.Schedule,
+                        tint = primaryColor,
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                        isDark = isDark
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

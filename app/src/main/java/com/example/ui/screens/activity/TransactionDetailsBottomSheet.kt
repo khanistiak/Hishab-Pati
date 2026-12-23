@@ -75,6 +75,7 @@ import com.example.data.model.getDisplayName
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.sheetSpringSettle
 import com.example.ui.screens.transaction.CategorySelectionSheetStyle
 import com.example.ui.screens.transaction.DisableSheetForceDark
 import com.example.ui.screens.transaction.SheetHeaderCircleActionButton
@@ -173,6 +174,7 @@ fun TransactionDetailsBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        scrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.36f),
         shape = RoundedCornerShape(
             topStart = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS,
             topEnd = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS
@@ -189,20 +191,22 @@ fun TransactionDetailsBottomSheet(
         }
     ) {
         DisableSheetForceDark()
-        TransactionDetailsSheetContent(
-            transaction = transaction,
-            accounts = accounts,
-            categories = categories,
-            currencySymbol = currencySymbol,
-            language = language,
-            isDark = isDark,
-            onDismiss = onDismiss,
-            onDuplicate = onDuplicate,
-            onEdit = onEdit,
-            onDelete = onDelete,
-            enableSubcategories = enableSubcategories,
-            budgets = budgets
-        )
+        Box(modifier = Modifier.sheetSpringSettle(triggerKey = transaction.id)) {
+            TransactionDetailsSheetContent(
+                transaction = transaction,
+                accounts = accounts,
+                categories = categories,
+                currencySymbol = currencySymbol,
+                language = language,
+                isDark = isDark,
+                onDismiss = onDismiss,
+                onDuplicate = onDuplicate,
+                onEdit = onEdit,
+                onDelete = onDelete,
+                enableSubcategories = enableSubcategories,
+                budgets = budgets
+            )
+        }
     }
 }
 

@@ -1,5 +1,13 @@
 package com.example.ui.screens.transaction
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,11 +45,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
@@ -51,10 +61,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.LocalLiquidGlassConfig
 import com.example.data.local.entity.AccountEntity
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.bentoCardDepth
+import com.example.ui.components.rememberReducedMotionEnabled
+import com.example.ui.components.sheetSpringSettle
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalThemeColorOption
@@ -88,7 +101,9 @@ fun WalletRowSelector(
     cardHorizontalPadding: Dp = 11.dp,
     cardVerticalPadding: Dp = 8.dp,
     nameFontSize: TextUnit = 13.sp,
-    balanceFontSize: TextUnit = 12.sp
+    balanceFontSize: TextUnit = 12.sp,
+    hideBalance: Boolean = false,
+    language: com.example.data.model.AppLanguage = CurrencyFormatter.currentLanguage
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         // Header: Label + "View Wallet" Button
@@ -203,7 +218,9 @@ fun WalletRowSelector(
                         horizontalPadding = cardHorizontalPadding,
                         verticalPadding = cardVerticalPadding,
                         nameFontSize = nameFontSize,
-                        balanceFontSize = balanceFontSize
+                        balanceFontSize = balanceFontSize,
+                        hideBalance = hideBalance,
+                        language = language
                     )
                 }
             }
@@ -215,53 +232,121 @@ fun WalletRowSelector(
  * Individual wallet card in the horizontal swipeable row.
  */
 @Composable
-private fun WalletCardItem(
+fun WalletCardItem(
     account: AccountEntity,
     currencySymbol: String,
     isSelected: Boolean,
-    isExcluded: Boolean,
+    isExcluded: Boolean = false,
     onClick: () -> Unit,
     testTag: String,
-    cardWidth: Dp,
-    cardMinHeight: Dp,
-    iconSize: Dp,
-    checkBadgeSize: Dp,
-    horizontalPadding: Dp,
-    verticalPadding: Dp,
-    nameFontSize: TextUnit,
-    balanceFontSize: TextUnit
+    cardWidth: Dp = 148.dp,
+    cardMinHeight: Dp = 90.dp,
+    iconSize: Dp = 30.dp,
+    checkBadgeSize: Dp = 18.dp,
+    horizontalPadding: Dp = 11.dp,
+    verticalPadding: Dp = 8.dp,
+    nameFontSize: TextUnit = 13.sp,
+    balanceFontSize: TextUnit = 12.sp,
+    hideBalance: Boolean = false,
+    language: com.example.data.model.AppLanguage = CurrencyFormatter.currentLanguage
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val walletColor = try {
-        Color(android.graphics.Color.parseColor(account.colorHex))
-    } catch (_: Exception) {
-        MaterialTheme.colorScheme.primary
+    val reducedMotion = rememberReducedMotionEnabled()
+    val isGlassEnabled = LocalLiquidGlassConfig.current.enabled
+    val useMotion = !reducedMotion && isGlassEnabled
+
+    val walletColor = remember(account.colorHex, MaterialTheme.colorScheme.primary) {
+        try {
+            Color(android.graphics.Color.parseColor(account.colorHex))
+        } catch (_: Exception) {
+            Color.Unspecified
+        }
+    }.let { parsed ->
+        if (parsed == Color.Unspecified) MaterialTheme.colorScheme.primary else parsed
     }
+
     val baseCardSurface = if (isDark) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         Color.White.copy(alpha = 0.94f)
     }
-    val cardColor = when {
+
+    val colorAnimSpec = remember(reducedMotion, isGlassEnabled) {
+        when {
+            reducedMotion -> snap<Color>()
+            !isGlassEnabled -> tween<Color>(durationMillis = 120, easing = FastOutSlowInEasing)
+            else -> spring<Color>(
+                dampingRatio = 0.82f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        }
+    }
+    val checkScaleSpec = remember(reducedMotion, isGlassEnabled) {
+        when {
+            reducedMotion -> snap<Float>()
+            !isGlassEnabled -> tween<Float>(durationMillis = 110, easing = FastOutSlowInEasing)
+            else -> spring<Float>(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        }
+    }
+    val checkAlphaSpec = remember(reducedMotion, isGlassEnabled) {
+        when {
+            reducedMotion -> snap<Float>()
+            !isGlassEnabled -> tween<Float>(durationMillis = 100, easing = FastOutSlowInEasing)
+            else -> tween<Float>(durationMillis = 170, easing = FastOutSlowInEasing)
+        }
+    }
+
+    val targetCardColor = when {
         isSelected -> lerp(baseCardSurface, walletColor, if (isDark) 0.22f else 0.12f)
         isExcluded -> baseCardSurface.copy(alpha = if (isDark) 0.52f else 0.60f)
         else -> baseCardSurface
     }
+    val cardColor by animateColorAsState(
+        targetValue = targetCardColor,
+        animationSpec = colorAnimSpec,
+        label = "wallet_bento_bg_${account.id}"
+    )
 
-    val borderStroke = when {
-        isSelected -> BorderStroke(
-            width = 1.15.dp,
-            color = walletColor.copy(alpha = if (isDark) 0.72f else 0.62f)
-        )
-        isExcluded -> BorderStroke(
-            width = 0.85.dp,
-            color = walletColor.copy(alpha = if (isDark) 0.16f else 0.14f)
-        )
-        else -> BorderStroke(
-            width = 1.dp,
-            color = walletColor.copy(alpha = if (isDark) 0.34f else 0.28f)
-        )
+    val targetBorderColor = when {
+        isSelected -> walletColor.copy(alpha = if (isDark) 0.78f else 0.68f)
+        isExcluded -> walletColor.copy(alpha = if (isDark) 0.16f else 0.14f)
+        else -> walletColor.copy(alpha = if (isDark) 0.34f else 0.28f)
     }
+    val borderColor by animateColorAsState(
+        targetValue = targetBorderColor,
+        animationSpec = colorAnimSpec,
+        label = "wallet_bento_border_${account.id}"
+    )
+
+    val targetBorderWidth = when {
+        isSelected -> 1.35.dp
+        isExcluded -> 0.85.dp
+        else -> 1.dp
+    }
+    val borderWidth by animateDpAsState(
+        targetValue = targetBorderWidth,
+        animationSpec = when {
+            reducedMotion -> snap()
+            !isGlassEnabled -> tween(durationMillis = 110, easing = FastOutSlowInEasing)
+            else -> tween(durationMillis = 170, easing = FastOutSlowInEasing)
+        },
+        label = "wallet_bento_border_width_${account.id}"
+    )
+    val borderStroke = BorderStroke(width = borderWidth, color = borderColor)
+
+    val checkScale by animateFloatAsState(
+        targetValue = if (isSelected) 1f else if (useMotion) 0.75f else 0.92f,
+        animationSpec = checkScaleSpec,
+        label = "wallet_bento_check_scale_${account.id}"
+    )
+    val checkAlpha by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = checkAlphaSpec,
+        label = "wallet_bento_check_alpha_${account.id}"
+    )
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -294,22 +379,7 @@ private fun WalletCardItem(
                     cornerRadius = 6.dp
                 )
 
-                if (isSelected) {
-                    Box(
-                        modifier = Modifier
-                            .size(checkBadgeSize)
-                            .clip(CircleShape)
-                            .background(walletColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
-                            tint = Color.White,
-                            modifier = Modifier.size((checkBadgeSize * 0.60f).coerceIn(10.dp, 13.dp))
-                        )
-                    }
-                } else if (isExcluded) {
+                if (isExcluded) {
                     val sourceLabel = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA) "উৎস" else "Source"
                     Text(
                         text = sourceLabel,
@@ -319,6 +389,33 @@ private fun WalletCardItem(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         )
                     )
+                } else {
+                    Box(
+                        modifier = Modifier.size(checkBadgeSize),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (checkAlpha > 0.01f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = checkScale
+                                        scaleY = checkScale
+                                        alpha = checkAlpha.coerceIn(0f, 1f)
+                                    }
+                                    .clip(CircleShape)
+                                    .background(walletColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.White,
+                                    modifier = Modifier.size((checkBadgeSize * 0.60f).coerceIn(10.dp, 13.dp))
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -340,7 +437,11 @@ private fun WalletCardItem(
 
                 Spacer(modifier = Modifier.height(if (cardMinHeight <= 78.dp) 1.dp else 2.dp))
 
-                val formattedBalance = CurrencyFormatter.format(account.balance, currencySymbol)
+                val formattedBalance = if (hideBalance) {
+                    "$currencySymbol••••••"
+                } else {
+                    CurrencyFormatter.format(account.balance, currencySymbol, language = language)
+                }
                 Text(
                     text = formattedBalance,
                     style = MaterialTheme.typography.bodySmall.copy(
@@ -349,9 +450,229 @@ private fun WalletCardItem(
                         fontSize = balanceFontSize,
                         color = when {
                             isExcluded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                            account.balance >= 0 -> IncomeGreen
-                            else -> ExpenseRed
+                            hideBalance -> MaterialTheme.colorScheme.onSurfaceVariant
+                            account.balance >= 0 -> semanticIncomeColor(isDark)
+                            else -> semanticExpenseColor(isDark)
+                        },
+                        fontFeatureSettings = "tnum"
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Matching "Direct / None" mini-card sibling designed to sit seamlessly alongside
+ * [WalletCardItem] in horizontal wallet selector rows (e.g., Add Savings / Withdraw Funds).
+ */
+@Composable
+fun DirectNoneWalletCardItem(
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    testTag: String = "wallet_item_direct_none",
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.AccountBalanceWallet,
+    cardWidth: Dp = 148.dp,
+    cardMinHeight: Dp = 92.dp,
+    iconSize: Dp = 30.dp,
+    checkBadgeSize: Dp = 18.dp,
+    horizontalPadding: Dp = 11.dp,
+    verticalPadding: Dp = 9.dp,
+    nameFontSize: TextUnit = 13.sp,
+    subtitleFontSize: TextUnit = 11.5.sp
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val reducedMotion = rememberReducedMotionEnabled()
+    val isGlassEnabled = LocalLiquidGlassConfig.current.enabled
+    val useMotion = !reducedMotion && isGlassEnabled
+
+    val baseCardSurface = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        Color.White.copy(alpha = 0.94f)
+    }
+
+    val colorAnimSpec = remember(reducedMotion, isGlassEnabled) {
+        when {
+            reducedMotion -> snap<Color>()
+            !isGlassEnabled -> tween<Color>(durationMillis = 120, easing = FastOutSlowInEasing)
+            else -> spring<Color>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+        }
+    }
+    val checkScaleSpec = remember(reducedMotion, isGlassEnabled) {
+        when {
+            reducedMotion -> snap<Float>()
+            !isGlassEnabled -> tween<Float>(durationMillis = 110, easing = FastOutSlowInEasing)
+            else -> spring<Float>(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        }
+    }
+    val checkAlphaSpec = remember(reducedMotion, isGlassEnabled) {
+        when {
+            reducedMotion -> snap<Float>()
+            !isGlassEnabled -> tween<Float>(durationMillis = 100, easing = FastOutSlowInEasing)
+            else -> tween<Float>(durationMillis = 170, easing = FastOutSlowInEasing)
+        }
+    }
+
+    val cardColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            lerp(baseCardSurface, accentColor, if (isDark) 0.22f else 0.12f)
+        } else {
+            baseCardSurface
+        },
+        animationSpec = colorAnimSpec,
+        label = "direct_wallet_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            accentColor.copy(alpha = if (isDark) 0.78f else 0.68f)
+        } else {
+            accentColor.copy(alpha = if (isDark) 0.28f else 0.22f)
+        },
+        animationSpec = colorAnimSpec,
+        label = "direct_wallet_border"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (isSelected) 1.35.dp else 1.dp,
+        animationSpec = when {
+            reducedMotion -> snap()
+            !isGlassEnabled -> tween(durationMillis = 110, easing = FastOutSlowInEasing)
+            else -> tween(durationMillis = 170, easing = FastOutSlowInEasing)
+        },
+        label = "direct_wallet_border_width"
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (isSelected) 1f else if (useMotion) 0.75f else 0.92f,
+        animationSpec = checkScaleSpec,
+        label = "direct_wallet_check_scale"
+    )
+    val checkAlpha by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = checkAlphaSpec,
+        label = "direct_wallet_check_alpha"
+    )
+
+    val miniWidth = (iconSize * 1.48f).coerceIn(40.dp, 46.dp)
+    val miniHeight = (iconSize * 0.98f).coerceIn(27.dp, 31.dp)
+    val miniGradient = remember(accentColor, isDark) {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            colors = listOf(
+                lerp(accentColor, Color.White, if (isDark) 0.10f else 0.16f),
+                lerp(accentColor, Color.Black, if (isDark) 0.34f else 0.18f)
+            )
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cardColor,
+        border = BorderStroke(width = borderWidth, color = borderColor),
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .width(cardWidth)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = cardMinHeight)
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = miniWidth, height = miniHeight)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(miniGradient),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.22f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier.size(checkBadgeSize),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (checkAlpha > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = checkScale
+                                    scaleY = checkScale
+                                    alpha = checkAlpha.coerceIn(0f, 1f)
+                                }
+                                .clip(CircleShape)
+                                .background(accentColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = Color.White,
+                                modifier = Modifier.size((checkBadgeSize * 0.60f).coerceIn(10.dp, 13.dp))
+                            )
                         }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(if (cardMinHeight <= 78.dp) 3.dp else 5.dp))
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = bilingualFontFamily(title, OutfitFontFamily),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = nameFontSize,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(if (cardMinHeight <= 78.dp) 1.dp else 2.dp))
+
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = bilingualFontFamily(subtitle, OutfitFontFamily),
+                        fontWeight = FontWeight.Medium,
+                        fontSize = subtitleFontSize,
+                        color = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -375,7 +696,9 @@ fun WalletSelectionBottomSheet(
     onSelectAccount: (AccountEntity) -> Unit,
     onDismiss: () -> Unit,
     excludedAccountId: String? = null,
-    onAddAccount: (() -> Unit)? = null
+    onAddAccount: (() -> Unit)? = null,
+    subtitleTextOverride: String? = null,
+    hideBalance: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val activeAccounts = accounts.filter { !it.isHidden }
@@ -403,6 +726,7 @@ fun WalletSelectionBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        scrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.36f),
         shape = RoundedCornerShape(
             topStart = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS,
             topEnd = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS
@@ -415,6 +739,7 @@ fun WalletSelectionBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.85f)
+                .sheetSpringSettle(triggerKey = title)
                 .background(sheetBgBrush)
                 .navigationBarsPadding()
                 .testTag("wallet_selection_sheet")
@@ -438,7 +763,7 @@ fun WalletSelectionBottomSheet(
                         fontFamily = bilingualFontFamily(title, OutfitFontFamily),
                         color = textPrimary
                     )
-                    val subtitleText = if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA)
+                    val subtitleText = subtitleTextOverride ?: if (CurrencyFormatter.currentLanguage == com.example.data.model.AppLanguage.BANGLA)
                         "এই লেনদেনের জন্য একটি অ্যাকাউন্ট নির্বাচন করুন"
                     else
                         "Choose an account for this transaction"
@@ -493,6 +818,33 @@ fun WalletSelectionBottomSheet(
                     )
                 }
             } else {
+                val reducedMotion = rememberReducedMotionEnabled()
+                val isGlassEnabled = LocalLiquidGlassConfig.current.enabled
+                val sheetColorSpec = remember(reducedMotion, isGlassEnabled) {
+                    when {
+                        reducedMotion -> snap<Color>()
+                        !isGlassEnabled -> tween<Color>(durationMillis = 120, easing = FastOutSlowInEasing)
+                        else -> spring<Color>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                    }
+                }
+                val sheetCheckScaleSpec = remember(reducedMotion, isGlassEnabled) {
+                    when {
+                        reducedMotion -> snap<Float>()
+                        !isGlassEnabled -> tween<Float>(durationMillis = 110, easing = FastOutSlowInEasing)
+                        else -> spring<Float>(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    }
+                }
+                val sheetCheckAlphaSpec = remember(reducedMotion, isGlassEnabled) {
+                    when {
+                        reducedMotion -> snap<Float>()
+                        !isGlassEnabled -> tween<Float>(durationMillis = 100, easing = FastOutSlowInEasing)
+                        else -> tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -505,6 +857,43 @@ fun WalletSelectionBottomSheet(
                         val isExcluded = excludedAccountId != null && acc.id == excludedAccountId
                         val rowShape = RoundedCornerShape(CategorySelectionSheetStyle.ROW_CORNER_RADIUS)
 
+                        val animatedRowBg by animateColorAsState(
+                            targetValue = when {
+                                isExcluded -> neutralCardBg.copy(alpha = if (isDark) 0.55f else 0.65f)
+                                isSelected -> selectedCardBg
+                                else -> neutralCardBg
+                            },
+                            animationSpec = sheetColorSpec,
+                            label = "wallet_sheet_bg_${acc.id}"
+                        )
+                        val animatedBorderColor by animateColorAsState(
+                            targetValue = when {
+                                isExcluded -> textSecondary.copy(alpha = 0.20f)
+                                isSelected -> selectedBorderColor
+                                else -> neutralCardBorder.let { border ->
+                                    (border.brush as? androidx.compose.ui.graphics.SolidColor)?.value
+                                        ?: textSecondary.copy(alpha = 0.24f)
+                                }
+                            },
+                            animationSpec = sheetColorSpec,
+                            label = "wallet_sheet_border_${acc.id}"
+                        )
+                        val rowBorder = when {
+                            isExcluded -> BorderStroke(1.dp, animatedBorderColor)
+                            isSelected -> BorderStroke(CategorySelectionSheetStyle.SELECTED_BORDER_WIDTH, animatedBorderColor)
+                            else -> neutralCardBorder
+                        }
+                        val sheetCheckScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1f else if (!reducedMotion && isGlassEnabled) 0.75f else 0.92f,
+                            animationSpec = sheetCheckScaleSpec,
+                            label = "wallet_sheet_check_scale_${acc.id}"
+                        )
+                        val sheetCheckAlpha by animateFloatAsState(
+                            targetValue = if (isSelected) 1f else 0f,
+                            animationSpec = sheetCheckAlphaSpec,
+                            label = "wallet_sheet_check_alpha_${acc.id}"
+                        )
+
                         Surface(
                             onClick = {
                                 if (!isExcluded) {
@@ -514,16 +903,8 @@ fun WalletSelectionBottomSheet(
                             },
                             enabled = !isExcluded,
                             shape = rowShape,
-                            color = when {
-                                isExcluded -> neutralCardBg.copy(alpha = if (isDark) 0.55f else 0.65f)
-                                isSelected -> selectedCardBg
-                                else -> neutralCardBg
-                            },
-                            border = when {
-                                isExcluded -> BorderStroke(1.dp, textSecondary.copy(alpha = 0.20f))
-                                isSelected -> BorderStroke(CategorySelectionSheetStyle.SELECTED_BORDER_WIDTH, selectedBorderColor)
-                                else -> neutralCardBorder
-                            },
+                            color = animatedRowBg,
+                            border = rowBorder,
                             shadowElevation = 0.dp,
                             tonalElevation = 0.dp,
                             modifier = Modifier
@@ -590,7 +971,11 @@ fun WalletSelectionBottomSheet(
                                 }
 
                                 Column(horizontalAlignment = Alignment.End) {
-                                    val balanceStr = CurrencyFormatter.format(acc.balance, currencySymbol)
+                                    val balanceStr = if (hideBalance) {
+                                        "$currencySymbol••••••"
+                                    } else {
+                                        CurrencyFormatter.format(acc.balance, currencySymbol)
+                                    }
                                     Text(
                                         text = balanceStr,
                                         fontWeight = FontWeight.Bold,
@@ -598,16 +983,22 @@ fun WalletSelectionBottomSheet(
                                         fontFamily = bilingualFontFamily(balanceStr, OutfitFontFamily),
                                         color = when {
                                             isExcluded -> textSecondary.copy(alpha = 0.6f)
+                                            hideBalance -> textSecondary
                                             acc.balance >= 0 -> incomeSemantic
                                             else -> expenseSemantic
                                         }
                                     )
 
-                                    if (isSelected) {
+                                    if (sheetCheckAlpha > 0.01f) {
                                         Spacer(modifier = Modifier.height(3.dp))
                                         Box(
                                             modifier = Modifier
                                                 .size(20.dp)
+                                                .graphicsLayer {
+                                                    scaleX = sheetCheckScale
+                                                    scaleY = sheetCheckScale
+                                                    alpha = sheetCheckAlpha.coerceIn(0f, 1f)
+                                                }
                                                 .clip(CircleShape)
                                                 .background(themePrimary),
                                             contentAlignment = Alignment.Center

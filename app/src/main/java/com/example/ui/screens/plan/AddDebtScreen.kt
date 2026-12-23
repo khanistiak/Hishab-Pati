@@ -1,19 +1,26 @@
 package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,6 +62,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Wallet
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -110,6 +118,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.data.local.UserSettingsPreferences
 import com.example.data.local.entity.DebtEntity
 import com.example.data.model.AppLanguage
@@ -122,7 +131,9 @@ import com.example.ui.components.CalculatorKeypad
 import com.example.ui.components.HishabPatiDatePickerDialog
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.formatCalculatorDisplayExpression
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.screens.home.resolveAccountCardColor
+import kotlinx.coroutines.delay
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalIsDarkTheme
@@ -485,8 +496,18 @@ fun AddDebtScreen(
         )
     }
 
+    val motionEnabled = rememberMotionEnabled()
+    var isSaveSuccess by remember { mutableStateOf(false) }
+    LaunchedEffect(isSaveSuccess) {
+        if (isSaveSuccess) {
+            delay(230L)
+            onBack()
+        }
+    }
+
     val submitDebt: () -> Unit = {
-        val amt = evalNonNegative(amountExpression)
+        if (!isSaveSuccess) {
+            val amt = evalNonNegative(amountExpression)
         val feeInput = evalNonNegative(feeExpression)
         val finalFeeAmount = when {
             !isPayable || feeInput <= 0.0 -> 0.0
@@ -584,9 +605,14 @@ fun AddDebtScreen(
                 } else {
                     viewModel.insertDebt(newDebt)
                 }
-                onBack()
+                if (motionEnabled) {
+                    isSaveSuccess = true
+                } else {
+                    onBack()
+                }
             }
         }
+    }
     }
 
     Scaffold(
@@ -645,27 +671,148 @@ fun AddDebtScreen(
             }
         },
         bottomBar = {
+            var lastCalcTarget by remember { mutableStateOf(ActiveDebtCalcField.AMOUNT) }
             if (activeCalcField != null) {
-                val target = activeCalcField!!
-                val activeExpr = if (target == ActiveDebtCalcField.AMOUNT) amountExpression else feeExpression
-                val activeUnit = if (target == ActiveDebtCalcField.FEE && isFeePercentMode) "%" else currencySymbol
-                val targetLabel = when (target) {
-                    ActiveDebtCalcField.AMOUNT -> if (isPayable) {
-                        if (isBn) "ধার নেওয়ার পরিমাণ" else "Amount Borrowed"
+                lastCalcTarget = activeCalcField!!
+            }
+            val calcVisible = activeCalcField != null
+            val saveButtonPulseScale by animateFloatAsState(
+                targetValue = if (isSaveSuccess && motionEnabled) 0.97f else 1f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                label = "save_debt_pulse_scale"
+            )
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                AnimatedVisibility(
+                    visible = !calcVisible,
+                    enter = if (motionEnabled) fadeIn(tween(150)) else EnterTransition.None,
+                    exit = if (motionEnabled) fadeOut(tween(100)) else ExitTransition.None
+                ) {
+                    val primaryColor = MaterialTheme.colorScheme.primary
+                    val primaryDeep = lerp(primaryColor, Color(0xFF0F172A), 0.24f)
+                    val ctaGradient = Brush.horizontalGradient(colors = listOf(primaryColor, primaryDeep))
+                    val saveLabel = if (debtToEdit != null) {
+                        if (isBn) "ঋণ আপডেট করুন" else "Update Debt"
                     } else {
-                        if (isBn) "ধার দেওয়ার পরিমাণ" else "Amount Lent"
+                        if (isBn) "ঋণ সংরক্ষণ করুন" else "Save Debt"
                     }
-                    ActiveDebtCalcField.FEE -> {
-                        if (isBn) "প্রসেসিং ফি / সুদ" else "Processing Fee / Interest"
+                    val savedLabel = if (isBn) "সংরক্ষিত" else "Saved"
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .graphicsLayer {
+                                    scaleX = saveButtonPulseScale
+                                    scaleY = saveButtonPulseScale
+                                }
+                                .shadow(
+                                    elevation = 6.dp,
+                                    shape = CircleShape,
+                                    ambientColor = primaryColor.copy(alpha = 0.28f),
+                                    spotColor = primaryColor.copy(alpha = 0.36f)
+                                )
+                                .clip(CircleShape)
+                                .background(ctaGradient, CircleShape)
+                                .clickable(enabled = !isSaveSuccess, onClick = submitDebt)
+                                .testTag("save_debt_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!motionEnabled) {
+                                Text(
+                                    text = saveLabel,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = bilingualFontFamily(saveLabel, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.5.sp,
+                                        color = Color.White
+                                    )
+                                )
+                            } else {
+                                AnimatedContent(
+                                    targetState = isSaveSuccess,
+                                    transitionSpec = {
+                                        (fadeIn(tween(140)) + scaleIn(initialScale = 0.85f, animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f)))
+                                            .togetherWith(fadeOut(tween(100)))
+                                            .using(SizeTransform(clip = false))
+                                    },
+                                    label = "save_debt_button_content"
+                                ) { succeeded ->
+                                    if (succeeded) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = savedLabel,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                            Text(
+                                                text = savedLabel,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontFamily = bilingualFontFamily(savedLabel, OutfitFontFamily),
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 15.5.sp,
+                                                    color = Color.White
+                                                )
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = saveLabel,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = bilingualFontFamily(saveLabel, OutfitFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.5.sp,
+                                                color = Color.White
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                val accent = if (target == ActiveDebtCalcField.AMOUNT) activeFlowAccentTint else MaterialTheme.colorScheme.primary
 
                 AnimatedVisibility(
-                    visible = true,
-                    enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
-                    exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(150))
+                    visible = calcVisible,
+                    enter = if (motionEnabled) {
+                        expandVertically(tween(200, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 2 } +
+                            fadeIn(tween(180))
+                    } else {
+                        EnterTransition.None
+                    },
+                    exit = if (motionEnabled) {
+                        shrinkVertically(tween(180, easing = FastOutSlowInEasing)) +
+                            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 } +
+                            fadeOut(tween(150))
+                    } else {
+                        ExitTransition.None
+                    }
                 ) {
+                    val target = lastCalcTarget
+                    val activeExpr = if (target == ActiveDebtCalcField.AMOUNT) amountExpression else feeExpression
+                    val activeUnit = if (target == ActiveDebtCalcField.FEE && isFeePercentMode) "%" else currencySymbol
+                    val targetLabel = when (target) {
+                        ActiveDebtCalcField.AMOUNT -> if (isPayable) {
+                            if (isBn) "ধার নেওয়ার পরিমাণ" else "Amount Borrowed"
+                        } else {
+                            if (isBn) "ধার দেওয়ার পরিমাণ" else "Amount Lent"
+                        }
+                        ActiveDebtCalcField.FEE -> {
+                            if (isBn) "প্রসেসিং ফি / সুদ" else "Processing Fee / Interest"
+                        }
+                    }
+                    val accent = if (target == ActiveDebtCalcField.AMOUNT) activeFlowAccentTint else MaterialTheme.colorScheme.primary
+
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Surface(
                             color = accent.copy(alpha = if (isDark) 0.16f else 0.11f),
@@ -747,48 +894,6 @@ fun AddDebtScreen(
                             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                             compactMode = true,
                             applyNavigationBarsPadding = true
-                        )
-                    }
-                }
-            } else {
-                val primaryColor = MaterialTheme.colorScheme.primary
-                val primaryDeep = lerp(primaryColor, Color(0xFF0F172A), 0.24f)
-                val ctaGradient = Brush.horizontalGradient(colors = listOf(primaryColor, primaryDeep))
-                val saveLabel = if (debtToEdit != null) {
-                    if (isBn) "ঋণ আপডেট করুন" else "Update Debt"
-                } else {
-                    if (isBn) "ঋণ সংরক্ষণ করুন" else "Save Debt"
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .shadow(
-                                elevation = 6.dp,
-                                shape = CircleShape,
-                                ambientColor = primaryColor.copy(alpha = 0.28f),
-                                spotColor = primaryColor.copy(alpha = 0.36f)
-                            )
-                            .clip(CircleShape)
-                            .background(ctaGradient, CircleShape)
-                            .clickable(onClick = submitDebt)
-                            .testTag("save_debt_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = saveLabel,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = bilingualFontFamily(saveLabel, OutfitFontFamily),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.5.sp,
-                                color = Color.White
-                            )
                         )
                     }
                 }

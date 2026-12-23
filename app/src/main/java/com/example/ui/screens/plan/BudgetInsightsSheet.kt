@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -53,6 +54,7 @@ import com.example.data.model.AppLanguage
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.budgetWarningPulse
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
@@ -160,24 +162,13 @@ fun BudgetInsightsModalSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(themePrimary, themeSecondary)
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Analytics,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                FlatEditorialIconBadge(
+                    icon = Icons.Default.Analytics,
+                    tint = themePrimary,
+                    size = 44.dp,
+                    iconSize = 22.dp,
+                    isDark = isDark
+                )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
@@ -341,20 +332,13 @@ fun BudgetInsightsModalSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = burnRateColor.copy(alpha = 0.14f),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.LocalFireDepartment,
-                                        contentDescription = null,
-                                        tint = burnRateColor,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
+                            FlatEditorialIconBadge(
+                                icon = Icons.Default.LocalFireDepartment,
+                                tint = burnRateColor,
+                                size = 34.dp,
+                                iconSize = 18.dp,
+                                isDark = isDark
+                            )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
@@ -460,20 +444,13 @@ fun BudgetInsightsModalSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = themePrimary.copy(alpha = 0.14f),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.TrendingUp,
-                                        contentDescription = null,
-                                        tint = themePrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
+                            FlatEditorialIconBadge(
+                                icon = Icons.Default.TrendingUp,
+                                tint = themePrimary,
+                                size = 34.dp,
+                                iconSize = 18.dp,
+                                isDark = isDark
+                            )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
@@ -482,19 +459,24 @@ fun BudgetInsightsModalSheet(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Text(
-                                    text = if (hasDefinedBudget) {
-                                        if (projectedDelta > 0.001) {
-                                            "${AppStrings.t("over_by", language)} ${CurrencyFormatter.format(projectedDelta, currencySymbol, language = language)}"
-                                        } else {
-                                            "${CurrencyFormatter.format(abs(projectedDelta), currencySymbol, language = language)} ${AppStrings.t("remaining_suffix", language)}"
-                                        }
+                                val deltaText = if (hasDefinedBudget) {
+                                    if (projectedDelta > 0.001) {
+                                        "${AppStrings.t("over_by", language)} ${CurrencyFormatter.format(projectedDelta, currencySymbol, language = language)}"
                                     } else {
-                                        AppStrings.t("no_limit_active", language)
-                                    },
+                                        "${CurrencyFormatter.format(abs(projectedDelta), currencySymbol, language = language)} ${AppStrings.t("remaining_suffix", language)}"
+                                    }
+                                } else {
+                                    AppStrings.t("no_limit_active", language)
+                                }
+                                Text(
+                                    text = deltaText,
                                     fontSize = 12.sp,
                                     color = projectedColor,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.budgetWarningPulse(
+                                        isWarning = hasDefinedBudget && projectedDelta > 0.001,
+                                        triggerKey = deltaText
+                                    )
                                 )
                             }
                         }
@@ -517,20 +499,13 @@ fun BudgetInsightsModalSheet(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
+                        FlatEditorialIconBadge(
+                            icon = Icons.Default.History,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            size = 34.dp,
+                            iconSize = 18.dp,
+                            isDark = isDark
+                        )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = AppStrings.t("historical_analysis", language),

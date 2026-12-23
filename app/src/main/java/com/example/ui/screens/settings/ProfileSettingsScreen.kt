@@ -10,6 +10,12 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -45,6 +51,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.util.AppHaptics
 import com.example.ui.util.AppStrings
@@ -56,6 +63,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
@@ -79,6 +87,26 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.DashboardCustomize
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Dialpad
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -125,6 +153,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -154,6 +183,7 @@ import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.LocalPrimaryCtaGradient
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.dualScriptAnnotatedString
 import com.example.ui.theme.resolveThemeAwareAvatarColor
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
@@ -431,7 +461,7 @@ fun SettingsScreen(
             contentPadding = scrollLayout.contentPadding
         ) {
             // 1. Profile Section
-            item(key = "settings_section_profile") {
+            item(key = "settings_section_profile", contentType = "settings_profile") {
                 SettingsGroupHeader(title = if (isBangla) "প্রোফাইল" else "PROFILE")
             val userState by viewModel.currentUser.collectAsState()
             val user = userState
@@ -710,7 +740,7 @@ fun SettingsScreen(
         }
 
         // 2. GENERAL & CUSTOMIZATION Card
-        item(key = "settings_section_general") {
+        item(key = "settings_section_general", contentType = "settings_card_group") {
             SettingsGroupHeader(title = if (isBangla) "সাধারণ ও কাস্টমাইজেশন" else "GENERAL & CUSTOMIZATION")
             TranslucentCard(
                 modifier = Modifier
@@ -719,8 +749,8 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     SettingsClickableRow(
-                        icon = Icons.Default.ColorLens,
-                        iconColor = Color(0xFF8B5CF6),
+                        icon = Icons.Outlined.Palette,
+                        iconColor = if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED),
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.THEME, language),
                         value = "${settings?.themeColor?.displayName ?: "Indigo"} · ${settings?.themeMode?.displayName ?: "Auto"}",
                         onClick = {
@@ -732,9 +762,28 @@ fun SettingsScreen(
 
                     SettingsRowDivider(isDark = isDark)
 
+                    val lgConfig = com.example.data.local.LocalLiquidGlassConfig.current
                     SettingsClickableRow(
-                        icon = Icons.Default.Language,
-                        iconColor = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Outlined.WaterDrop,
+                        iconColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
+                        title = if (isBangla) "লিকুইড গ্লাস" else "Liquid Glass",
+                        value = if (lgConfig.enabled) {
+                            if (isBangla) "চালু" else "On"
+                        } else {
+                            if (isBangla) "বন্ধ" else "Off"
+                        },
+                        onClick = {
+                            AppHaptics.performTap(view, hapticsEnabled)
+                            viewModel.openSubScreen(SubScreen.LIQUID_GLASS_SETTINGS)
+                        },
+                        testTag = "settings_row_liquid_glass"
+                    )
+
+                    SettingsRowDivider(isDark = isDark)
+
+                    SettingsClickableRow(
+                        icon = Icons.Outlined.Language,
+                        iconColor = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5),
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.LANGUAGE, language),
                         value = settings?.language?.displayName ?: "English",
                         onClick = {
@@ -747,8 +796,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsClickableRow(
-                        icon = Icons.Default.Notifications,
-                        iconColor = Color(0xFFF59E0B),
+                        icon = Icons.Outlined.Notifications,
+                        iconColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
                         title = if (isBangla) "নোটিফিকেশন ম্যানেজার" else "Notification Manager",
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -760,8 +809,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsClickableRow(
-                        icon = Icons.Default.DashboardCustomize,
-                        iconColor = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Outlined.DashboardCustomize,
+                        iconColor = if (isDark) Color(0xFFA5B4FC) else Color(0xFF6366F1),
                         title = if (isBangla) "হোম ড্যাশবোর্ড কাস্টমাইজ করুন" else "Customize Home Dashboard",
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -784,8 +833,8 @@ fun SettingsScreen(
                         }
                     }
                     SettingsClickableRow(
-                        icon = Icons.Default.Widgets,
-                        iconColor = Color(0xFF0EA5E9),
+                        icon = Icons.Outlined.GridView,
+                        iconColor = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
                         title = if (isBangla) "উইজেট সেটিং" else "Widget Setting",
                         value = widgetBalanceLabel,
                         onClick = {
@@ -798,8 +847,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsSwitchRow(
-                        icon = Icons.Default.Dialpad,
-                        iconColor = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Outlined.Dialpad,
+                        iconColor = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5),
                         title = if (isBangla) "স্বয়ংক্রিয়ভাবে অ্যামাউন্ট কীপ্যাড খুলুন" else "Auto-Open Amount Keypad",
                         checked = extendedSettings.autoOpenAmountKeypad,
                         onCheckedChange = { enabled ->
@@ -813,7 +862,7 @@ fun SettingsScreen(
         }
 
         // 3. WALLET, CURRENCY, DATA & TIME Card
-        item(key = "settings_section_wallet_data") {
+        item(key = "settings_section_wallet_data", contentType = "settings_card_group") {
             SettingsGroupHeader(title = if (isBangla) "ওয়ালেট, মুদ্রা, ডাটা ও সময়" else "WALLET, CURRENCY, DATA & TIME")
             TranslucentCard(
                 modifier = Modifier
@@ -823,8 +872,8 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     val walletName = resolvedDefaultWallet?.name ?: (if (isBangla) "ওয়ালেট ক্যাশ" else "Cash Wallet")
                     SettingsClickableRow(
-                        icon = Icons.Default.AccountBalanceWallet,
-                        iconColor = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Outlined.AccountBalanceWallet,
+                        iconColor = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5),
                         title = if (isBangla) "ডিফল্ট ওয়ালেট" else "Default Wallet",
                         value = walletName,
                         onClick = {
@@ -838,8 +887,8 @@ fun SettingsScreen(
 
                     val currencyCode = settings?.currencyCode ?: "BDT"
                     SettingsClickableRow(
-                        icon = Icons.Default.Payments,
-                        iconColor = Color(0xFF059669),
+                        icon = Icons.Outlined.Payments,
+                        iconColor = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
                         title = if (isBangla) "প্রধান মুদ্রা" else "Main Currency",
                         value = currencyCode,
                         onClick = {
@@ -852,8 +901,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsClickableRow(
-                        icon = Icons.Default.Category,
-                        iconColor = Color(0xFF10B981),
+                        icon = Icons.Outlined.Category,
+                        iconColor = if (isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488),
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.CATEGORIES, language),
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -865,8 +914,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsSwitchRow(
-                        icon = Icons.Default.SubdirectoryArrowRight,
-                        iconColor = Color(0xFF10B981),
+                        icon = Icons.Outlined.AccountTree,
+                        iconColor = if (isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488),
                         title = if (isBangla) "সাবক্যাটাগরি সক্রিয় করুন" else "Enable Subcategories",
                         checked = extendedSettings.enableSubcategories,
                         onCheckedChange = { enabled ->
@@ -879,8 +928,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsClickableRow(
-                        icon = Icons.Default.AccountBalanceWallet,
-                        iconColor = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Outlined.CreditCard,
+                        iconColor = if (isDark) Color(0xFFA78BFA) else Color(0xFF6D28D9),
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.ACCOUNTS, language),
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -892,8 +941,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsClickableRow(
-                        icon = Icons.Default.Sync,
-                        iconColor = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Outlined.CloudSync,
+                        iconColor = if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB),
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.BACKUP_RESTORE, language),
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -906,8 +955,8 @@ fun SettingsScreen(
 
                     val startOfWeekLabel = UserSettingsPreferences.dayName(extendedSettings.startOfWeek, language)
                     SettingsClickableRow(
-                        icon = Icons.Default.CalendarMonth,
-                        iconColor = Color(0xFF8B5CF6),
+                        icon = Icons.Outlined.CalendarMonth,
+                        iconColor = if (isDark) Color(0xFFC4B5FD) else Color(0xFF7C3AED),
                         title = if (isBangla) "সপ্তাহের শুরু" else "Start of Week",
                         value = startOfWeekLabel,
                         onClick = {
@@ -927,8 +976,8 @@ fun SettingsScreen(
                         endDay = extendedSettings.effectiveBillingCycleEndDay
                     )
                     SettingsClickableRow(
-                        icon = Icons.Default.DateRange,
-                        iconColor = Color(0xFF0EA5E9),
+                        icon = Icons.Outlined.DateRange,
+                        iconColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
                         title = if (isBangla) "বিলিং সাইকেল" else "Billing cycle",
                         value = billingCycleLabel,
                         onClick = {
@@ -942,7 +991,7 @@ fun SettingsScreen(
         }
 
         // 4. SECURITY, SYSTEM & ABOUT Card
-        item(key = "settings_section_security_about") {
+        item(key = "settings_section_security_about", contentType = "settings_card_group") {
             SettingsGroupHeader(title = if (isBangla) "নিরাপত্তা, সিস্টেম ও সম্পর্কে" else "SECURITY, SYSTEM & ABOUT")
             TranslucentCard(
                 modifier = Modifier
@@ -959,8 +1008,8 @@ fun SettingsScreen(
                             if (isBangla) "বন্ধ" else "Off"
                     }
                     SettingsClickableRow(
-                        icon = Icons.Default.Lock,
-                        iconColor = Color(0xFFF59E0B),
+                        icon = Icons.Outlined.Lock,
+                        iconColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706),
                         title = if (isBangla) "অ্যাপ লক" else "App lock",
                         value = appLockStatusText,
                         onClick = {
@@ -973,8 +1022,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsSwitchRow(
-                        icon = Icons.Default.Vibration,
-                        iconColor = Color(0xFF10B981),
+                        icon = Icons.Outlined.Vibration,
+                        iconColor = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
                         title = if (isBangla) "হ্যাপটিক ফিডব্যাক" else "Haptic Feedback",
                         checked = extendedSettings.hapticFeedbackEnabled,
                         onCheckedChange = { enabled ->
@@ -989,8 +1038,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsClickableRow(
-                        icon = Icons.Default.Info,
-                        iconColor = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Outlined.Info,
+                        iconColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569),
                         title = SettingsAndAboutSpec.rowTitle(SettingsRowItem.ABOUT, language),
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -1013,22 +1062,10 @@ fun SettingsScreen(
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        SettingsIconBadge(
+                            icon = Icons.Outlined.SystemUpdate,
+                            iconColor = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+                        )
                         Spacer(modifier = Modifier.width(14.dp))
                         Text(
                             text = AppStrings.t("check_for_updates", language),
@@ -1114,8 +1151,8 @@ fun SettingsScreen(
                     SettingsRowDivider(isDark = isDark)
 
                     SettingsClickableRow(
-                        icon = Icons.Default.AutoAwesome,
-                        iconColor = Color(0xFF8B5CF6),
+                        icon = Icons.Outlined.AutoAwesome,
+                        iconColor = if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED),
                         title = AppStrings.t("whats_new", language),
                         onClick = {
                             AppHaptics.performTap(view, hapticsEnabled)
@@ -1128,7 +1165,7 @@ fun SettingsScreen(
         }
 
         // 5. Footer Privacy Notice
-        item(key = "settings_section_footer") {
+        item(key = "settings_section_footer", contentType = "settings_footer") {
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = if (isBangla)
@@ -1179,14 +1216,21 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.width(16.dp))
 
-                Text(
-                    text = if (isBangla) "সেটিংস" else "Settings",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 22.sp
+                val settingsHeaderMotion = rememberMotionEnabled()
+                Crossfade(
+                    targetState = isBangla,
+                    animationSpec = if (settingsHeaderMotion) tween(durationMillis = 140, easing = FastOutSlowInEasing) else snap(),
+                    label = "settings_header_lang_crossfade"
+                ) { bn ->
+                    Text(
+                        text = if (bn) "সেটিংস" else "Settings",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 22.sp
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -1963,7 +2007,7 @@ fun WhatsNewScreen(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val primaryColor = MaterialTheme.colorScheme.primary
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(com.example.BuildConfig.VERSION_NAME) {
         viewModel.loadWhatsNewReleases(forceRefresh = false)
     }
 
@@ -1978,14 +2022,67 @@ fun WhatsNewScreen(
     )
 
     val releases = whatsNewState.releases
-    val latestRelease = releases.firstOrNull()
-    val previousReleases = releases.drop(1)
+    val latestRelease = releases.firstOrNull { it.isLatest } ?: releases.firstOrNull()
+    val previousReleases = if (latestRelease != null) {
+        releases.filterNot { it === latestRelease }
+    } else {
+        emptyList()
+    }
+
+    val motionEnabled = rememberMotionEnabled()
+    val refreshRotation = remember { Animatable(0f) }
+    var refreshGeneration by remember { mutableStateOf(0) }
+    var wasLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(whatsNewState.isLoading, motionEnabled) {
+        if (whatsNewState.isLoading) {
+            wasLoading = true
+            if (motionEnabled) {
+                while (true) {
+                    refreshRotation.animateTo(
+                        targetValue = refreshRotation.value + 360f,
+                        animationSpec = tween(durationMillis = 820, easing = LinearEasing)
+                    )
+                }
+            }
+        } else {
+            if (wasLoading) {
+                refreshGeneration++
+                wasLoading = false
+            }
+            if (motionEnabled) {
+                val remainder = refreshRotation.value % 360f
+                if (remainder > 1f) {
+                    val target = refreshRotation.value + (360f - remainder)
+                    refreshRotation.animateTo(
+                        targetValue = target,
+                        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+            refreshRotation.snapTo(0f)
+        }
+    }
+
+    val listAlpha = remember { Animatable(1f) }
+    LaunchedEffect(refreshGeneration, motionEnabled) {
+        if (refreshGeneration > 0 && motionEnabled) {
+            listAlpha.snapTo(0.45f)
+            listAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+            )
+        } else {
+            listAlpha.snapTo(1f)
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize().testTag("whats_new_screen")) {
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = listAlpha.value }
                 .recordFrostedBackdrop(
                     scrollLayout.backdropState,
                     listState,
@@ -1995,36 +2092,55 @@ fun WhatsNewScreen(
             contentPadding = scrollLayout.contentPadding
         ) {
             if (latestRelease != null) {
-                item(key = "whats_new_latest_header") {
+                item(key = "whats_new_latest_header", contentType = "whats_new_header") {
                     Spacer(modifier = Modifier.height(6.dp))
-                    SettingsGroupHeader(
-                        title = AppStrings.t("latest_release", language).uppercase(Locale.getDefault())
-                    )
+                    Crossfade(
+                        targetState = language,
+                        animationSpec = if (motionEnabled) tween(durationMillis = 140, easing = FastOutSlowInEasing) else snap(),
+                        label = "whats_new_latest_header_lang"
+                    ) { lang ->
+                        SettingsGroupHeader(
+                            title = AppStrings.t("latest_release", lang).uppercase(Locale.getDefault())
+                        )
+                    }
                 }
 
-                item(key = "whats_new_latest_card_${latestRelease.version}") {
-                    ReleaseNoteCard(
-                        entry = latestRelease,
-                        language = language,
-                        isBangla = isBangla,
-                        isDark = isDark,
-                        primaryColor = primaryColor,
-                        testTag = "whats_new_release_card_${latestRelease.version}"
-                    )
+                item(key = "whats_new_latest_card_${latestRelease.version}", contentType = "whats_new_release_card") {
+                    Crossfade(
+                        targetState = language,
+                        animationSpec = if (motionEnabled) tween(durationMillis = 140, easing = FastOutSlowInEasing) else snap(),
+                        label = "whats_new_latest_card_lang"
+                    ) { lang ->
+                        ReleaseNoteCard(
+                            entry = latestRelease,
+                            language = lang,
+                            isBangla = lang == AppLanguage.BANGLA,
+                            isDark = isDark,
+                            primaryColor = primaryColor,
+                            testTag = "whats_new_release_card_${latestRelease.version}"
+                        )
+                    }
                 }
             }
 
             if (previousReleases.isNotEmpty()) {
-                item(key = "whats_new_history_header") {
+                item(key = "whats_new_history_header", contentType = "whats_new_header") {
                     Spacer(modifier = Modifier.height(10.dp))
-                    SettingsGroupHeader(
-                        title = AppStrings.t("version_history", language).uppercase(Locale.getDefault())
-                    )
+                    Crossfade(
+                        targetState = language,
+                        animationSpec = if (motionEnabled) tween(durationMillis = 140, easing = FastOutSlowInEasing) else snap(),
+                        label = "whats_new_history_header_lang"
+                    ) { lang ->
+                        SettingsGroupHeader(
+                            title = AppStrings.t("version_history", lang).uppercase(Locale.getDefault())
+                        )
+                    }
                 }
 
                 items(
                     count = previousReleases.size,
-                    key = { index -> "whats_new_history_${previousReleases[index].version}" }
+                    key = { index -> "whats_new_history_${previousReleases[index].version}" },
+                    contentType = { "whats_new_release_card" }
                 ) { index ->
                     val release = previousReleases[index]
                     ReleaseNoteCard(
@@ -2039,22 +2155,28 @@ fun WhatsNewScreen(
                 }
             }
 
-            item(key = "whats_new_footer") {
+            item(key = "whats_new_footer", contentType = "whats_new_footer") {
                 Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = if (isBangla)
-                        "গোপনীয় ও নিরাপদ · আপনার সমস্ত তথ্য ডিভাইসে নিরাপদে থাকে"
-                    else
-                        "Private & Secure · All your data stays locally on device",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        fontSize = 11.sp
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 20.dp),
-                    textAlign = TextAlign.Center
-                )
+                Crossfade(
+                    targetState = isBangla,
+                    animationSpec = if (motionEnabled) tween(durationMillis = 140, easing = FastOutSlowInEasing) else snap(),
+                    label = "whats_new_footer_lang"
+                ) { bn ->
+                    Text(
+                        text = if (bn)
+                            "গোপনীয় ও নিরাপদ · আপনার সমস্ত তথ্য ডিভাইসে নিরাপদে থাকে"
+                        else
+                            "Private & Secure · All your data stays locally on device",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            fontSize = 11.sp
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 20.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
 
@@ -2089,15 +2211,23 @@ fun WhatsNewScreen(
 
                 Spacer(modifier = Modifier.width(16.dp))
 
-                Text(
-                    text = AppStrings.t("whats_new", language),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 22.sp
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
+                Crossfade(
+                    targetState = language,
+                    animationSpec = if (motionEnabled) tween(durationMillis = 140, easing = FastOutSlowInEasing) else snap(),
+                    modifier = Modifier.weight(1f),
+                    label = "whats_new_header_title_lang"
+                ) { lang ->
+                    val whatsNewHeaderTitle = AppStrings.t("whats_new", lang)
+                    Text(
+                        text = dualScriptAnnotatedString(whatsNewHeaderTitle),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = OutfitFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 22.sp
+                        )
+                    )
+                }
 
                 Surface(
                     shape = CircleShape,
@@ -2114,20 +2244,14 @@ fun WhatsNewScreen(
                     }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (whatsNewState.isLoading) {
-                            CircularProgressIndicator(
-                                color = primaryColor,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = AppStrings.t("refresh_release_notes", language),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = AppStrings.t("refresh_release_notes", language),
+                            tint = if (whatsNewState.isLoading) primaryColor else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer { rotationZ = refreshRotation.value }
+                        )
                     }
                 }
             }
@@ -2146,11 +2270,12 @@ private fun ReleaseNoteCard(
     testTag: String
 ) {
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val (_, cleanTitleRaw) = ChangelogExtractor.splitLeadingEmoji(
-        if (isBangla) entry.titleBn else entry.titleEn
-    )
-    val title = cleanTitleRaw.trim()
-    val dateLabel = if (isBangla) entry.dateBn else entry.dateEn
+    val title = remember(entry, isBangla) {
+        ChangelogExtractor.sanitizeDisplayBullet(entry.titleFor(isBangla)).trim()
+    }
+    val dateLabel = remember(entry, isBangla) {
+        if (isBangla) entry.dateBn else entry.dateEn
+    }
 
     val cardTitleSize = adaptiveFontScaledSp(15.5f, fontScale, maxEffectiveScale = 1.42f)
     val cardTitleLine = adaptiveFontScaledSp(21f, fontScale, maxEffectiveScale = 1.42f)
@@ -2188,9 +2313,9 @@ private fun ReleaseNoteCard(
                         val versionText = "v${entry.version}"
                         val baseVersionStyle = MaterialTheme.typography.labelMedium
                         Text(
-                            text = versionText,
+                            text = dualScriptAnnotatedString(versionText),
                             style = baseVersionStyle.copy(
-                                fontFamily = bilingualFontFamily(versionText, baseVersionStyle.fontFamily),
+                                fontFamily = OutfitFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = badgeFontSize,
                                 color = if (entry.isLatest) primaryColor else MaterialTheme.colorScheme.onSurface
@@ -2207,9 +2332,9 @@ private fun ReleaseNoteCard(
                             color = if (isDark) Color(0xFF064E3B).copy(alpha = 0.7f) else Color(0xFFDCFCE7)
                         ) {
                             Text(
-                                text = badgeText,
+                                text = dualScriptAnnotatedString(badgeText),
                                 style = baseBadgeStyle.copy(
-                                    fontFamily = bilingualFontFamily(badgeText, baseBadgeStyle.fontFamily),
+                                    fontFamily = OutfitFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = badgeFontSize,
                                     color = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
@@ -2225,9 +2350,9 @@ private fun ReleaseNoteCard(
                             color = primaryColor.copy(alpha = if (isDark) 0.22f else 0.12f)
                         ) {
                             Text(
-                                text = badgeText,
+                                text = dualScriptAnnotatedString(badgeText),
                                 style = baseBadgeStyle.copy(
-                                    fontFamily = bilingualFontFamily(badgeText, baseBadgeStyle.fontFamily),
+                                    fontFamily = OutfitFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = badgeFontSize,
                                     color = primaryColor
@@ -2241,9 +2366,9 @@ private fun ReleaseNoteCard(
                 if (dateLabel.isNotBlank()) {
                     val baseDateStyle = MaterialTheme.typography.labelSmall
                     Text(
-                        text = dateLabel,
+                        text = dualScriptAnnotatedString(dateLabel),
                         style = baseDateStyle.copy(
-                            fontFamily = bilingualFontFamily(dateLabel, baseDateStyle.fontFamily),
+                            fontFamily = OutfitFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = badgeFontSize,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2258,9 +2383,9 @@ private fun ReleaseNoteCard(
 
                 val baseTitleStyle = MaterialTheme.typography.titleMedium
                 Text(
-                    text = title,
+                    text = dualScriptAnnotatedString(title),
                     style = baseTitleStyle.copy(
-                        fontFamily = bilingualFontFamily(title, baseTitleStyle.fontFamily),
+                        fontFamily = OutfitFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = cardTitleSize,
                         lineHeight = cardTitleLine,
@@ -2302,6 +2427,30 @@ private fun SettingsGroupHeader(title: String) {
 }
 
 @Composable
+private fun SettingsIconBadge(
+    icon: ImageVector,
+    iconColor: Color
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .background(
+                color = iconColor.copy(alpha = if (isDark) 0.18f else 0.14f),
+                shape = CircleShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
 private fun SettingsClickableRow(
     icon: ImageVector,
     iconColor: Color,
@@ -2318,15 +2467,7 @@ private fun SettingsClickableRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            shape = CircleShape,
-            color = iconColor.copy(alpha = 0.12f),
-            modifier = Modifier.size(36.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(imageVector = icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(18.dp))
-            }
-        }
+        SettingsIconBadge(icon = icon, iconColor = iconColor)
         Spacer(modifier = Modifier.width(14.dp))
         Text(
             text = title,
@@ -2382,15 +2523,7 @@ private fun SettingsSwitchRow(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            shape = CircleShape,
-            color = iconColor.copy(alpha = 0.12f),
-            modifier = Modifier.size(36.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(imageVector = icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(18.dp))
-            }
-        }
+        SettingsIconBadge(icon = icon, iconColor = iconColor)
         Spacer(modifier = Modifier.width(14.dp))
         Text(
             text = title,

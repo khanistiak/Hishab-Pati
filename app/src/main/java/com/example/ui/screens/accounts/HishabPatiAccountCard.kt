@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -162,6 +163,8 @@ fun HishabPatiAccountCard(
     shadowElevation: Dp = 8.dp,
     peekingHeaderOnly: Boolean = false,
     hideContent: Boolean = false,
+    peekingAmount: Float = if (peekingHeaderOnly) 1f else 0f,
+    contentVisibility: Float = if (hideContent) 0f else 1f,
     cardDesignOverride: WalletCardDesign? = null,
     onClick: (() -> Unit)? = null
 ) {
@@ -382,46 +385,159 @@ fun HishabPatiAccountCard(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 3. Card Typography & Hardware Content (omitted entirely on slim depth strips)
-        if (!hideContent) {
+        // 3. Card Typography & Hardware Content (continuous crossfade between peeking strip and full card)
+        val resolvedPeeking = peekingAmount.coerceIn(0f, 1f)
+        val resolvedVisibility = contentVisibility.coerceIn(0f, 1f)
+        val fullContentAlpha = (resolvedVisibility * (1f - resolvedPeeking)).coerceIn(0f, 1f)
+        val peekingStripAlpha = (resolvedVisibility * resolvedPeeking).coerceIn(0f, 1f)
+
+        val styledDisplayName = remember(displayName) {
+            dualScriptAnnotatedString(displayName)
+        }
+        val styledTopSubtitle = remember(topSubtitle) {
+            dualScriptAnnotatedString(topSubtitle)
+        }
+        val topSubtitleHasBengali = remember(topSubtitle) {
+            containsBengaliScript(topSubtitle)
+        }
+
+        if (peekingStripAlpha > 0.005f) {
+            val peekingLast4 = remember(model.last4, isBangla) {
+                val raw = model.last4.trim()
+                if (raw.isBlank()) "" else {
+                    val digits = if (raw.length > 4) raw.takeLast(4) else raw
+                    if (isBangla) CurrencyFormatter.convertToBanglaDigits(digits) else digits
+                }
+            }
+            val styledPeekingLast4 = remember(peekingLast4) {
+                if (peekingLast4.isBlank()) null else dualScriptAnnotatedString("••$peekingLast4")
+            }
+            val styledPeekingBalance = remember(formattedBalance) {
+                dualScriptAnnotatedString(formattedBalance)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = peekingStripAlpha }
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
+                    .height(18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(end = 8.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = iconBadgeBg,
+                        modifier = Modifier.size(18.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = when (model.type) {
+                                    AccountType.CREDIT_CARD -> Icons.Default.CreditCard
+                                    AccountType.BANK -> Icons.Default.AccountBalance
+                                    AccountType.CASH -> Icons.Default.Payments
+                                    AccountType.MFS -> Icons.Default.PhoneAndroid
+                                    AccountType.OTHER -> Icons.Default.AccountBalance
+                                },
+                                contentDescription = null,
+                                tint = primaryInk,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(
+                            text = styledDisplayName,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = OutfitFontFamily,
+                                color = primaryInk,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                                letterSpacing = 0.sp
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (styledPeekingLast4 != null) {
+                            Text(
+                                text = styledPeekingLast4,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = OutfitFontFamily,
+                                    color = peekingLast4Ink,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = styledPeekingBalance,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = OutfitFontFamily,
+                        color = primaryInk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        letterSpacing = 0.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(start = 10.dp)
+                )
+            }
+        }
+
+        if (fullContentAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = fullContentAlpha }
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = if (peekingHeaderOnly) 0.dp else 14.dp,
-                        bottom = if (peekingHeaderOnly) 16.dp else 14.dp
-                    ),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 // TOP ROW
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (peekingHeaderOnly) {
-                                Modifier
-                                    .height(26.dp)
-                                    .padding(vertical = 4.dp)
-                            } else {
-                                Modifier
-                            }
-                        ),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (peekingHeaderOnly) 7.dp else 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .padding(end = if (peekingHeaderOnly) 8.dp else 12.dp)
+                            .padding(end = 12.dp)
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = iconBadgeBg,
-                            modifier = Modifier.size(if (peekingHeaderOnly) 18.dp else 34.dp)
+                            modifier = Modifier.size(34.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -434,70 +550,12 @@ fun HishabPatiAccountCard(
                                     },
                                     contentDescription = null,
                                     tint = primaryInk,
-                                    modifier = Modifier.size(if (peekingHeaderOnly) 11.dp else 18.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
 
-                        val styledDisplayName = remember(displayName) {
-                            dualScriptAnnotatedString(displayName)
-                        }
-                        val styledTopSubtitle = remember(topSubtitle) {
-                            dualScriptAnnotatedString(topSubtitle)
-                        }
-                        val topSubtitleHasBengali = remember(topSubtitle) {
-                            containsBengaliScript(topSubtitle)
-                        }
-
-                        if (peekingHeaderOnly) {
-                            val peekingLast4 = remember(model.last4, isBangla) {
-                                val raw = model.last4.trim()
-                                if (raw.isBlank()) "" else {
-                                    val digits = if (raw.length > 4) raw.takeLast(4) else raw
-                                    if (isBangla) CurrencyFormatter.convertToBanglaDigits(digits) else digits
-                                }
-                            }
-                            val styledPeekingLast4 = remember(peekingLast4) {
-                                if (peekingLast4.isBlank()) null else dualScriptAnnotatedString("••$peekingLast4")
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.weight(1f, fill = false)
-                            ) {
-                                Text(
-                                    text = styledDisplayName,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = OutfitFontFamily,
-                                        color = primaryInk,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        lineHeight = 15.sp,
-                                        letterSpacing = 0.sp
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (styledPeekingLast4 != null) {
-                                    Text(
-                                        text = styledPeekingLast4,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = OutfitFontFamily,
-                                            color = peekingLast4Ink,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 11.sp,
-                                            lineHeight = 14.sp,
-                                            letterSpacing = 0.sp,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        } else if (!isMfs) {
+                        if (!isMfs) {
                             Column {
                                 Text(
                                     text = styledDisplayName,
@@ -530,26 +588,6 @@ fun HishabPatiAccountCard(
                         }
                     }
 
-                    if (peekingHeaderOnly) {
-                        val styledPeekingBalance = remember(formattedBalance) {
-                            dualScriptAnnotatedString(formattedBalance)
-                        }
-                        Text(
-                            text = styledPeekingBalance,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = OutfitFontFamily,
-                                color = primaryInk,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                lineHeight = 15.sp,
-                                letterSpacing = 0.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(start = 10.dp)
-                        )
-                    } else {
                     when {
                         hasHardwareChip -> {
                             Icon(
@@ -619,7 +657,6 @@ fun HishabPatiAccountCard(
                         }
                     }
                 }
-            }
 
             // MIDDLE ROW: Micro-label + Enlarged Executive Tabular Balance (32.sp)
             Column(
@@ -643,7 +680,15 @@ fun HishabPatiAccountCard(
                     )
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                var cardBalanceFontSizeSp by remember(formattedBalance) { mutableFloatStateOf(32f) }
+                var cardBalanceFontSizeSp by remember(formattedBalance) {
+                    mutableFloatStateOf(
+                        when {
+                            formattedBalance.length > 15 -> 22f
+                            formattedBalance.length > 12 -> 26f
+                            else -> 32f
+                        }
+                    )
+                }
                 Text(
                     text = formattedBalance,
                     style = MaterialTheme.typography.headlineMedium.copy(
@@ -781,7 +826,7 @@ fun HishabPatiAccountCard(
             }
 
             // Right-middle EMV chip on large Bank/Credit cards (NFC stays at top-right)
-            if (!peekingHeaderOnly && hasHardwareChip) {
+            if (hasHardwareChip) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -795,6 +840,7 @@ fun HishabPatiAccountCard(
                         cornerRadius = 5.dp
                     )
                 }
+            }
             }
         }
 
@@ -825,6 +871,8 @@ fun HishabPatiAccountCard(
     shadowElevation: Dp = 8.dp,
     peekingHeaderOnly: Boolean = false,
     hideContent: Boolean = false,
+    peekingAmount: Float = if (peekingHeaderOnly) 1f else 0f,
+    contentVisibility: Float = if (hideContent) 0f else 1f,
     cardDesignOverride: WalletCardDesign? = null,
     onClick: (() -> Unit)? = null
 ) {
@@ -840,6 +888,8 @@ fun HishabPatiAccountCard(
         shadowElevation = shadowElevation,
         peekingHeaderOnly = peekingHeaderOnly,
         hideContent = hideContent,
+        peekingAmount = peekingAmount,
+        contentVisibility = contentVisibility,
         cardDesignOverride = resolvedDesign,
         onClick = onClick
     )

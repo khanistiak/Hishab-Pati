@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -60,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -203,6 +205,15 @@ fun AccountDetailScreen(
     }
 
     val isCreditCard = account.type == AccountType.CREDIT_CARD
+    val pendingPayBillAccountId by viewModel.pendingPayBillAccountId.collectAsState()
+    LaunchedEffect(pendingPayBillAccountId, account.id, isCreditCard) {
+        if (pendingPayBillAccountId == account.id) {
+            if (isCreditCard) {
+                showPayBillDialog = true
+            }
+            viewModel.consumePendingPayBillAccountId()
+        }
+    }
     val isDpsAccount = account.savingsKind() == SavingsAccountKind.DPS
     val linkedDpsRule = remember(recurringRules, account.id, isDpsAccount) {
         if (!isDpsAccount) null
@@ -439,20 +450,13 @@ fun AccountDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f),
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Payments,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
+                            FlatEditorialIconBadge(
+                                icon = Icons.Default.Payments,
+                                tint = MaterialTheme.colorScheme.primary,
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                isDark = isDark
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = payTitle,
@@ -567,20 +571,13 @@ fun AccountDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = incomeColor.copy(alpha = if (isDark) 0.22f else 0.14f),
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Autorenew,
-                                        contentDescription = null,
-                                        tint = incomeColor,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
+                            FlatEditorialIconBadge(
+                                icon = Icons.Default.Autorenew,
+                                tint = incomeColor,
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                isDark = isDark
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = recurringTitle,

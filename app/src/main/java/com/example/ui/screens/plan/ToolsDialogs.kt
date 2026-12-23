@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -95,20 +96,12 @@ fun CurrencyConverterSheet(
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.CurrencyExchange,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                FlatEditorialIconBadge(
+                    icon = Icons.Default.CurrencyExchange,
+                    tint = MaterialTheme.colorScheme.primary,
+                    size = 42.dp,
+                    iconSize = 22.dp
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
@@ -196,20 +189,12 @@ fun MonthlyRecapSheet(
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFDCFCE7),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Timeline,
-                            contentDescription = null,
-                            tint = Color(0xFF16A34A),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                FlatEditorialIconBadge(
+                    icon = Icons.Default.Timeline,
+                    tint = IncomeGreen,
+                    size = 42.dp,
+                    iconSize = 22.dp
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
@@ -327,20 +312,12 @@ fun SpendingComparisonSheet(
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFFEF3C7),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.TrendingDown,
-                            contentDescription = null,
-                            tint = Color(0xFFD97706),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                FlatEditorialIconBadge(
+                    icon = Icons.Default.TrendingDown,
+                    tint = Color(0xFFD97706),
+                    size = 42.dp,
+                    iconSize = 22.dp
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
@@ -451,20 +428,12 @@ fun IncomeTrackerSheet(
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFDCFCE7),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Payments,
-                            contentDescription = null,
-                            tint = Color(0xFF16A34A),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                FlatEditorialIconBadge(
+                    icon = Icons.Default.Payments,
+                    tint = IncomeGreen,
+                    size = 42.dp,
+                    iconSize = 22.dp
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
@@ -558,20 +527,12 @@ fun FinancialCalendarSheet(
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFF3E8FF),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = Color(0xFF9333EA),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                FlatEditorialIconBadge(
+                    icon = Icons.Default.CalendarMonth,
+                    tint = Color(0xFF9333EA),
+                    size = 42.dp,
+                    iconSize = 22.dp
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(

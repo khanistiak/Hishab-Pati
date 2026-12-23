@@ -12,6 +12,8 @@ import android.widget.RemoteViews
 import kotlin.math.roundToInt
 import com.example.R
 import com.example.data.model.AppLanguage
+import com.example.ui.util.AppStrings
+import com.example.ui.util.CurrencyFormatter
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -369,7 +371,33 @@ internal object FinanceCompactWidgetRenderer {
             TypedValue.COMPLEX_UNIT_DIP,
             typo.thisMonthDp
         )
-        views.setViewVisibility(R.id.widget_compact_today_expense_label, android.view.View.GONE)
+        if (snapshot.hasBudget) {
+            val safeValueText = when {
+                snapshot.hideBalance -> "${symbol}••••"
+                snapshot.isOverBudget -> FinanceWidgetRenderer.safeFormatAmount(0.0, symbol, snapshot.language, compact = true)
+                else -> FinanceWidgetRenderer.safeFormatAmount(snapshot.safeToSpendDaily, symbol, snapshot.language, compact = true)
+            }
+            val daysPart = when {
+                snapshot.isFinalDayOfMonth -> if (isBn) "শেষ দিন" else "1d"
+                isBn -> "${CurrencyFormatter.convertToBanglaDigits(snapshot.daysRemaining.toString())} দিন"
+                else -> "${snapshot.daysRemaining}d"
+            }
+            val pillText = if (safeWidthDp >= 210) {
+                val labelPrefix = AppStrings.t("safe_to_spend_inline_label", snapshot.language)
+                "$labelPrefix $safeValueText · $daysPart"
+            } else {
+                "$safeValueText · $daysPart"
+            }
+            views.setTextViewText(R.id.widget_compact_today_expense_label, pillText)
+            views.setTextViewTextSize(
+                R.id.widget_compact_today_expense_label,
+                TypedValue.COMPLEX_UNIT_DIP,
+                (typo.thisMonthDp - 0.5f).coerceAtLeast(8.5f)
+            )
+            views.setViewVisibility(R.id.widget_compact_today_expense_label, android.view.View.VISIBLE)
+        } else {
+            views.setViewVisibility(R.id.widget_compact_today_expense_label, android.view.View.GONE)
+        }
 
         val incomeLabelText = if (isBn) "আয়" else "Income"
         val expenseLabelText = if (isBn) "ব্যয়" else "Expense"

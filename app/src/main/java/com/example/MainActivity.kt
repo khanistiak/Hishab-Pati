@@ -25,6 +25,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import com.example.ui.components.AppMotionSpecs
 import com.example.ui.navigation.LocalNavAnimatedVisibilityScope
 import com.example.ui.navigation.LocalSharedTransitionScope
 import androidx.compose.foundation.background
@@ -77,8 +78,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -95,7 +98,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material3.ripple
@@ -120,12 +125,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.rememberCoroutineScope
+import com.example.data.local.LiquidGlassConfig
+import com.example.data.local.LiquidGlassController
+import com.example.data.local.LiquidGlassPreferences
+import com.example.data.local.LocalLiquidGlassConfig
+import com.example.data.local.LocalLiquidGlassController
 import com.example.ui.components.FrostedBackdropState
 import com.example.ui.components.FrostedGlassSurface
+import com.example.ui.components.LiquidGlassBottomNavPill
+import com.example.ui.components.LiquidGlassNavItem
 import com.example.ui.components.LocalFrostedBackdropState
 import com.example.ui.components.crystalOuterShadow
 import com.example.ui.components.pillColoredSoftShadow
 import com.example.ui.components.rememberReducedMotionEnabled
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import com.example.ui.theme.CrystalAquaDeep
 import com.example.ui.theme.CrystalSkyCyan
 import com.example.ui.theme.CrystalSkyCyanBright
@@ -154,6 +169,7 @@ import com.example.ui.screens.activity.ActivityScreen
 import com.example.ui.screens.activity.FilteredReportsScreen
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.home.SpendingStreakScreen
+import com.example.ui.screens.insights.FinancialHealthScreen
 import com.example.ui.screens.insights.InsightsScreen
 import com.example.ui.screens.plan.PlanScreen
 import androidx.activity.compose.BackHandler
@@ -183,6 +199,7 @@ import com.example.ui.screens.settings.AppLockOverlay
 import com.example.ui.screens.settings.AppLockSettingsScreen
 import com.example.ui.screens.settings.CategoriesScreen
 import com.example.ui.screens.settings.CurrencySelectionScreen
+import com.example.ui.screens.settings.LiquidGlassSettingsScreen
 import com.example.ui.screens.settings.ProfileSettingsScreen
 import com.example.ui.screens.settings.ProfileScreen
 import com.example.ui.screens.settings.SettingsScreen
@@ -220,6 +237,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Lock
@@ -230,6 +248,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.data.notification.NotificationHelper
+import com.example.data.notification.ReminderScheduler
 import com.example.data.notification.NotificationStore
 import com.example.ui.screens.notifications.NotificationDestinationType
 import com.example.ui.screens.notifications.generateRealNotifications
@@ -444,8 +463,18 @@ class MainActivity : ComponentActivity() {
             NotificationDestinationType.GENERAL
         }
 
-        viewModel.navigateToNotificationDestination(destType, entityId, searchQuery, amount)
+        val openRecordPayment = intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_RECORD_PAYMENT, false) ||
+            intent.action == NotificationHelper.ACTION_RECORD_PAYMENT
+
+        viewModel.navigateToNotificationDestination(
+            destinationType = destType,
+            targetEntityId = entityId,
+            targetSearchQuery = searchQuery,
+            targetAmount = amount,
+            openRecordPayment = openRecordPayment
+        )
         intent.removeExtra(NotificationHelper.EXTRA_NOTIFICATION_ID)
+        intent.removeExtra(NotificationHelper.EXTRA_OPEN_RECORD_PAYMENT)
     }
 }
 
@@ -455,6 +484,7 @@ fun MyWalletApp(viewModel: MainViewModel) {
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
     val isVoiceDialogVisible by viewModel.isVoiceDialogVisible.collectAsState()
     val notificationMessage by viewModel.userNotificationMessage.collectAsState()
+    val undoableSnackbarAction by viewModel.undoableSnackbarAction.collectAsState()
     val insightsSelectedCategory by viewModel.insightsSelectedCategory.collectAsState()
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -490,6 +520,7 @@ fun MyWalletApp(viewModel: MainViewModel) {
                     isBn = settings?.language == AppLanguage.BANGLA,
                     enabled = extendedSettings.notificationsEnabled && (settings?.notificationsEnabled ?: true)
                 )
+                ReminderScheduler.sync(context, extendedSettings)
             }
         }
     }
@@ -497,6 +528,7 @@ fun MyWalletApp(viewModel: MainViewModel) {
     LaunchedEffect(Unit) {
         viewModel.checkForUpdatesOnLaunch(forceRemoteCheck = false)
         viewModel.checkWhatsNewOnLaunch()
+        runCatching { ReminderScheduler.sync(context, extendedSettings) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(
                     context,
@@ -548,6 +580,17 @@ fun MyWalletApp(viewModel: MainViewModel) {
     ) {
         runCatching {
             com.example.widget.FinanceWidgetUpdater.refreshAll(context)
+        }
+    }
+
+    // Wire screenshot protection preference to WindowManager FLAG_SECURE
+    val screenshotProtectionEnabled = settings?.screenshotProtectionEnabled == true
+    LaunchedEffect(screenshotProtectionEnabled, context) {
+        val window = (context as? Activity)?.window ?: return@LaunchedEffect
+        if (screenshotProtectionEnabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
@@ -624,6 +667,16 @@ fun MyWalletApp(viewModel: MainViewModel) {
                     val isChangingConfig = (context as? Activity)?.isChangingConfigurations == true
                     if (!isAwaitingDeviceUnlockResult && !isChangingConfig) {
                         lastStoppedAtMillis = System.currentTimeMillis()
+                        val autoLock = AppLockAutoLockOption.fromKey(extendedSettings.appLockAutoLockOption)
+                        val hasLockMethodNow = extendedSettings.hasAppLockPin ||
+                            runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false)
+                        if (extendedSettings.useScreenLock &&
+                            hasLockMethodNow &&
+                            autoLock == AppLockAutoLockOption.INSTANT &&
+                            !viewModel.widgetSettings.value.hideBalance
+                        ) {
+                            viewModel.setWidgetHideBalance(true)
+                        }
                     }
                 }
                 Lifecycle.Event.ON_START -> {
@@ -647,6 +700,9 @@ fun MyWalletApp(viewModel: MainViewModel) {
                         if (shouldLockFromTimeout || returnedToLockedApp) {
                             isUnlockedForSession = false
                             hasAutoPromptedLock = false
+                            if (!viewModel.widgetSettings.value.hideBalance) {
+                                viewModel.setWidgetHideBalance(true)
+                            }
                         } else if (!hasLockMethodNow) {
                             isUnlockedForSession = true
                         }
@@ -664,6 +720,7 @@ fun MyWalletApp(viewModel: MainViewModel) {
                     viewModel.clearUpdatePermissionNoticeIfGranted(context)
                     viewModel.refreshWidgetSettingsFromStore()
                     viewModel.checkAndSyncOnAppResume()
+                    runCatching { ReminderScheduler.sync(context, viewModel.extendedSettings.value) }
                 }
                 else -> {}
             }
@@ -707,6 +764,21 @@ fun MyWalletApp(viewModel: MainViewModel) {
         }
     }
 
+    LaunchedEffect(undoableSnackbarAction) {
+        undoableSnackbarAction?.let { event ->
+            viewModel.clearUndoableSnackbarAction()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = event.actionLabel,
+                duration = SnackbarDuration.Indefinite
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                event.onUndo()
+            }
+        }
+    }
+
     // SaveableStateHolder + currentSubScreenEntry so switching between Home, Activity, Plan, Insights,
     // and nested SubScreens preserves each screen instance's exact scroll position and state atomically.
     val currentSubScreenEntry by viewModel.currentSubScreenEntry.collectAsState()
@@ -725,11 +797,65 @@ fun MyWalletApp(viewModel: MainViewModel) {
 
     val navSaveableStateHolder = rememberSaveableStateHolder()
     val homeSpotlightRegistry = remember { HomeSpotlightRegistry() }
+    val liquidGlassPrefs = remember(context) { LiquidGlassPreferences(context.applicationContext) }
+    val persistedGlassConfig by liquidGlassPrefs.configFlow.collectAsState(initial = LiquidGlassConfig())
+    var optimisticGlassConfig by remember { mutableStateOf<LiquidGlassConfig?>(null) }
+    var pendingGlassRevision by remember { mutableLongStateOf(0L) }
+    var savedGlassRevision by remember { mutableLongStateOf(0L) }
+    val activeGlassConfig = optimisticGlassConfig ?: persistedGlassConfig
+    val latestActiveGlassConfig by rememberUpdatedState(activeGlassConfig)
+    val pendingSaveChannel = remember { Channel<Pair<Long, LiquidGlassConfig?>>(Channel.CONFLATED) }
+
+    LaunchedEffect(liquidGlassPrefs) {
+        for ((revision, configToSave) in pendingSaveChannel) {
+            if (configToSave == null) {
+                liquidGlassPrefs.resetToDefault()
+            } else {
+                liquidGlassPrefs.save(configToSave)
+            }
+            savedGlassRevision = revision
+        }
+    }
+
+    LaunchedEffect(persistedGlassConfig, optimisticGlassConfig, savedGlassRevision, pendingGlassRevision) {
+        if (optimisticGlassConfig != null &&
+            savedGlassRevision >= pendingGlassRevision &&
+            persistedGlassConfig == optimisticGlassConfig
+        ) {
+            optimisticGlassConfig = null
+        }
+    }
+
+    val liquidGlassController = remember(liquidGlassPrefs, pendingSaveChannel) {
+        LiquidGlassController(
+            onUpdate = { next ->
+                val safe = next.clamped()
+                optimisticGlassConfig = safe
+                pendingGlassRevision += 1L
+                pendingSaveChannel.trySend(pendingGlassRevision to safe)
+            },
+            onReset = {
+                val defaults = LiquidGlassConfig()
+                optimisticGlassConfig = defaults
+                pendingGlassRevision += 1L
+                pendingSaveChannel.trySend(pendingGlassRevision to null)
+            },
+            onTransform = { transform ->
+                val base = optimisticGlassConfig ?: latestActiveGlassConfig
+                val safe = transform(base).clamped()
+                optimisticGlassConfig = safe
+                pendingGlassRevision += 1L
+                pendingSaveChannel.trySend(pendingGlassRevision to safe)
+            }
+        )
+    }
 
     CompositionLocalProvider(
         LocalFrostedBackdropState provides frostedBackdropState,
         LocalHapticsEnabled provides extendedSettings.hapticFeedbackEnabled,
-        LocalHomeSpotlightRegistry provides homeSpotlightRegistry
+        LocalHomeSpotlightRegistry provides homeSpotlightRegistry,
+        LocalLiquidGlassConfig provides activeGlassConfig,
+        LocalLiquidGlassController provides liquidGlassController
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -765,14 +891,26 @@ fun MyWalletApp(viewModel: MainViewModel) {
                 val rootHostKey = remember(currentSubScreenEntry) {
                     currentSubScreenEntry?.stateKey ?: "MAIN_TABS"
                 }
+                var navHistory by remember { mutableStateOf<List<String>>(emptyList()) }
+                LaunchedEffect(rootHostKey) {
+                    navHistory = when {
+                        rootHostKey == "MAIN_TABS" -> emptyList()
+                        navHistory.contains(rootHostKey) -> navHistory.subList(0, navHistory.indexOf(rootHostKey) + 1).toList()
+                        else -> navHistory + rootHostKey
+                    }
+                }
                 @OptIn(ExperimentalSharedTransitionApi::class)
                 SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
                     AnimatedContent(
                         targetState = rootHostKey,
                         transitionSpec = {
-                            val isHomeAccountDetailTransition =
+                            val isHeroSharedTransition =
                                 (targetState.contains(SubScreen.ACCOUNT_DETAIL.name) && initialState == "MAIN_TABS") ||
-                                    (initialState.contains(SubScreen.ACCOUNT_DETAIL.name) && targetState == "MAIN_TABS")
+                                    (initialState.contains(SubScreen.ACCOUNT_DETAIL.name) && targetState == "MAIN_TABS") ||
+                                    targetState.contains(SubScreen.GOAL_DETAILS.name) ||
+                                    initialState.contains(SubScreen.GOAL_DETAILS.name) ||
+                                    targetState.contains(SubScreen.DEBT_DETAILS.name) ||
+                                    initialState.contains(SubScreen.DEBT_DETAILS.name)
                             if (reducedMotion) {
                                 ContentTransform(
                                     targetContentEnter = fadeIn(tween(1)),
@@ -780,18 +918,48 @@ fun MyWalletApp(viewModel: MainViewModel) {
                                     targetContentZIndex = 1f,
                                     sizeTransform = null
                                 )
-                            } else if (isHomeAccountDetailTransition) {
-                                (fadeIn(tween(durationMillis = 220)) togetherWith
-                                    fadeOut(tween(durationMillis = 220))) using SizeTransform(clip = false)
+                            } else if (isHeroSharedTransition) {
+                                (fadeIn(
+                                    animationSpec = tween(
+                                        durationMillis = AppMotionSpecs.HERO_SHARED_MS,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                ) togetherWith fadeOut(
+                                    animationSpec = tween(
+                                        durationMillis = AppMotionSpecs.HERO_SHARED_MS - 20,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )) using SizeTransform(clip = false)
                             } else {
+                                val isBack = targetState == "MAIN_TABS" ||
+                                    (initialState != "MAIN_TABS" && navHistory.contains(targetState))
+                                val durationMs = if (isBack) AppMotionSpecs.NAV_BACK_MS else AppMotionSpecs.NAV_FORWARD_MS
+                                val enterOffsetFraction = if (isBack) -0.05f else 0.06f
+                                val exitOffsetFraction = if (isBack) 0.06f else -0.04f
                                 ContentTransform(
                                     targetContentEnter = fadeIn(
-                                        animationSpec = tween(durationMillis = 180)
-                                    ),
+                                        animationSpec = tween(
+                                            durationMillis = durationMs,
+                                            easing = FastOutSlowInEasing
+                                        )
+                                    ) + slideInHorizontally(
+                                        animationSpec = tween(
+                                            durationMillis = durationMs,
+                                            easing = FastOutSlowInEasing
+                                        )
+                                    ) { fullWidth -> (fullWidth * enterOffsetFraction).toInt() },
                                     initialContentExit = fadeOut(
-                                        animationSpec = tween(durationMillis = 180)
-                                    ),
-                                    targetContentZIndex = 1f,
+                                        animationSpec = tween(
+                                            durationMillis = AppMotionSpecs.NAV_EXIT_FADE_MS,
+                                            easing = FastOutSlowInEasing
+                                        )
+                                    ) + slideOutHorizontally(
+                                        animationSpec = tween(
+                                            durationMillis = durationMs,
+                                            easing = FastOutSlowInEasing
+                                        )
+                                    ) { fullWidth -> (fullWidth * exitOffsetFraction).toInt() },
+                                    targetContentZIndex = if (isBack) 0f else 1f,
                                     sizeTransform = null
                                 )
                             }
@@ -864,6 +1032,12 @@ fun MyWalletApp(viewModel: MainViewModel) {
                 }
                 SubScreen.THEME_SETTINGS -> {
                     ThemeScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen() }
+                    )
+                }
+                SubScreen.LIQUID_GLASS_SETTINGS -> {
+                    LiquidGlassSettingsScreen(
                         viewModel = viewModel,
                         onBack = { viewModel.closeSubScreen() }
                     )
@@ -1106,6 +1280,12 @@ fun MyWalletApp(viewModel: MainViewModel) {
                         onBack = { viewModel.closeSubScreen(SubScreen.SPENDING_STREAK) }
                     )
                 }
+                SubScreen.FINANCIAL_HEALTH -> {
+                    FinancialHealthScreen(
+                        viewModel = viewModel,
+                        onBack = { viewModel.closeSubScreen(SubScreen.FINANCIAL_HEALTH) }
+                    )
+                }
                             }
                         }
                     }
@@ -1263,641 +1443,49 @@ internal fun MyWalletBottomNavigationBar(
     onTabSelected: (MainTab) -> Unit,
     onAddClick: () -> Unit
 ) {
-    val items = remember(language) {
+    val navItems = remember(language) {
         listOf(
-            NavItem(MainTab.HOME, AppStrings.t("nav_home", language), Icons.Default.Home, "tab_home"),
-            NavItem(MainTab.ACTIVITY, AppStrings.t("nav_activity", language), Icons.AutoMirrored.Filled.ReceiptLong, "tab_activity"),
-            NavItem(MainTab.PLAN, AppStrings.t("nav_plan", language), Icons.Default.AccountBalanceWallet, "tab_plan"),
-            NavItem(MainTab.INSIGHTS, AppStrings.t("nav_insights", language), Icons.Default.PieChart, "tab_insights")
-        )
-    }
-
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val surfaceContainerHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-    val isDark = LocalIsDarkTheme.current ?: (surfaceColor.luminance() < 0.5f)
-    val view = LocalView.current
-    val hapticsEnabled = LocalHapticsEnabled.current
-    val reducedMotion = rememberReducedMotionEnabled()
-    val supportsRenderEffectBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    val themeColorOption = com.example.ui.theme.LocalThemeColorOption.current
-    val isRoyalIndigoTheme = themeColorOption == ThemeColorOption.ROYAL_INDIGO ||
-        themeColorOption == ThemeColorOption.INDIGO_NIGHT
-
-    // Translucent scroll-beneath Liquid Glass capsule styling (low blur & crisp see-through translucency)
-    val capsuleTintColor = remember(isDark, surfaceContainerHigh, primary, isRoyalIndigoTheme) {
-        if (isDark) {
-            val darkBase = if (isRoyalIndigoTheme) {
-                surfaceContainerHigh
-            } else {
-                lerp(surfaceContainerHigh, primary, 0.06f)
-            }
-            darkBase.copy(alpha = 0.16f)
-        } else {
-            val lightBase = if (isRoyalIndigoTheme) {
-                Color.White
-            } else {
-                lerp(Color.White, primary, 0.035f)
-            }
-            lightBase.copy(alpha = 0.18f)
-        }
-    }
-    val capsuleOverlayBrush = remember(isDark, primary, surfaceContainerHigh, supportsRenderEffectBlur, isRoyalIndigoTheme) {
-        if (isDark) {
-            val darkTop = if (isRoyalIndigoTheme) Color(0xFF1E293B) else lerp(surfaceContainerHigh, primary, 0.09f)
-            val darkMid = if (isRoyalIndigoTheme) Color(0xFF0F172A) else lerp(surfaceContainerHigh, primary, 0.05f)
-            if (supportsRenderEffectBlur) {
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to lerp(darkTop, Color.White, 0.10f).copy(alpha = 0.14f),
-                        0.38f to darkMid.copy(alpha = 0.07f),
-                        0.82f to darkMid.copy(alpha = 0.10f),
-                        1.0f to darkTop.copy(alpha = 0.16f)
-                    )
-                )
-            } else {
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to darkTop.copy(alpha = 0.68f),
-                        0.5f to darkMid.copy(alpha = 0.58f),
-                        1.0f to darkTop.copy(alpha = 0.66f)
-                    )
-                )
-            }
-        } else {
-            val lightTop = if (isRoyalIndigoTheme) Color.White else lerp(Color.White, primary, 0.04f)
-            val lightMid = if (isRoyalIndigoTheme) Color(0xFFF8FAFC) else lerp(Color(0xFFF8FAFC), primary, 0.05f)
-            val lightBottom = if (isRoyalIndigoTheme) Color(0xFFF1F5F9) else lerp(Color(0xFFF1F5F9), primary, 0.06f)
-            if (supportsRenderEffectBlur) {
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to lightTop.copy(alpha = 0.13f),
-                        0.36f to lightMid.copy(alpha = 0.05f),
-                        0.78f to lightBottom.copy(alpha = 0.08f),
-                        1.0f to lightTop.copy(alpha = 0.13f)
-                    )
-                )
-            } else {
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to lightTop.copy(alpha = 0.66f),
-                        0.5f to lightMid.copy(alpha = 0.56f),
-                        1.0f to lightBottom.copy(alpha = 0.64f)
-                    )
-                )
-            }
-        }
-    }
-    val capsuleInnerMeniscusBrush = remember(isDark) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = if (isDark) 0.16f else 0.44f),
-                0.11f to Color.White.copy(alpha = if (isDark) 0.05f else 0.15f),
-                0.24f to Color.Transparent,
-                0.84f to Color.Transparent,
-                1.0f to Color.White.copy(alpha = if (isDark) 0.08f else 0.22f)
+            LiquidGlassNavItem(
+                id = MainTab.HOME.name,
+                title = AppStrings.t("nav_home", language),
+                icon = Icons.Default.Home,
+                testTag = "tab_home"
+            ),
+            LiquidGlassNavItem(
+                id = MainTab.ACTIVITY.name,
+                title = AppStrings.t("nav_activity", language),
+                icon = Icons.AutoMirrored.Filled.ReceiptLong,
+                testTag = "tab_activity",
+                spotlightTarget = HomeSpotlightTarget.ACTIVITY_TAB
+            ),
+            LiquidGlassNavItem(
+                id = MainTab.PLAN.name,
+                title = AppStrings.t("nav_plan", language),
+                icon = Icons.Default.AccountBalanceWallet,
+                testTag = "tab_plan",
+                spotlightTarget = HomeSpotlightTarget.PLAN_TAB
+            ),
+            LiquidGlassNavItem(
+                id = MainTab.INSIGHTS.name,
+                title = AppStrings.t("nav_insights", language),
+                icon = Icons.Default.PieChart,
+                testTag = "tab_insights",
+                spotlightTarget = HomeSpotlightTarget.INSIGHTS_TAB
             )
         )
     }
-    val capsuleBorder = remember(isDark, primary) {
-        val midRimColor = if (isDark) {
-            lerp(primary, Color.White, 0.25f).copy(alpha = 0.20f)
-        } else {
-            lerp(primary, Color(0xFF475569), 0.45f).copy(alpha = 0.17f)
-        }
-        val lowerFlankColor = if (isDark) {
-            Color.White.copy(alpha = 0.14f)
-        } else {
-            lerp(primary, Color(0xFF64748B), 0.35f).copy(alpha = 0.13f)
-        }
-        BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.66f else 0.96f),
-                    0.22f to Color.White.copy(alpha = if (isDark) 0.28f else 0.62f),
-                    0.52f to midRimColor,
-                    0.80f to lowerFlankColor,
-                    1.0f to Color.White.copy(alpha = if (isDark) 0.38f else 0.78f)
-                )
-            )
-        )
-    }
-    val capsuleOuterShadowColor = remember(isDark) {
-        Color.Black.copy(alpha = if (isDark) 0.26f else 0.085f)
-    }
-    val capsuleUpperRimPath = remember { Path() }
-    val capsuleInnerRimPath = remember { Path() }
-    val capsuleLowerRimPath = remember { Path() }
 
-    // Reflective Liquid Glass lens styling & fluid spring spec for the active tab's sliding pill indicator
-    val activeTabAccent = remember(isDark, primary) {
-        if (isDark) lerp(primary, Color.White, 0.28f) else primary
-    }
-    val pillFillBrush = remember(isDark, primary) {
-        if (isDark) {
-            Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to lerp(primary, Color.White, 0.28f).copy(alpha = 0.28f),
-                    0.50f to primary.copy(alpha = 0.16f),
-                    1.0f to primary.copy(alpha = 0.24f)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to lerp(Color.White, primary, 0.18f).copy(alpha = 0.54f),
-                    0.50f to primary.copy(alpha = 0.11f),
-                    1.0f to primary.copy(alpha = 0.18f)
-                )
-            )
-        }
-    }
-    val pillSheenBrush = remember(isDark) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = if (isDark) 0.20f else 0.50f),
-                0.34f to Color.Transparent,
-                1.0f to Color.White.copy(alpha = if (isDark) 0.06f else 0.15f)
-            )
-        )
-    }
-    val pillBorder = remember(isDark, primary) {
-        BorderStroke(
-            width = 0.95.dp,
-            brush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.46f else 0.92f),
-                    0.48f to primary.copy(alpha = if (isDark) 0.30f else 0.20f),
-                    1.0f to Color.White.copy(alpha = if (isDark) 0.22f else 0.62f)
-                )
-            )
-        )
-    }
-    val animatedTabIndex = remember { Animatable(currentTab.ordinal.toFloat()) }
-    var slideStartIndex by remember { mutableFloatStateOf(currentTab.ordinal.toFloat()) }
-    var slideTargetIndex by remember { mutableFloatStateOf(currentTab.ordinal.toFloat()) }
-    LaunchedEffect(currentTab, reducedMotion) {
-        val target = currentTab.ordinal.toFloat()
-        slideStartIndex = animatedTabIndex.value
-        slideTargetIndex = target
-        if (reducedMotion) {
-            animatedTabIndex.snapTo(target)
-        } else {
-            animatedTabIndex.animateTo(
-                targetValue = target,
-                animationSpec = spring(
-                    dampingRatio = 0.84f,
-                    stiffness = 340f
-                )
-            )
-        }
-    }
-
-    val targetPillShadowColor = remember(currentTab, primary, isDark) {
-        when {
-            isDark -> lerp(primary, Color.White, 0.14f)
-            else -> primary
-        }
-    }
-    val activePillShadowColor by animateColorAsState(
-        targetValue = targetPillShadowColor,
-        animationSpec = if (reducedMotion) snap() else tween(
-            durationMillis = 260,
-            easing = FastOutSlowInEasing
-        ),
-        label = "bottom_nav_pill_shadow_color"
+    LiquidGlassBottomNavPill(
+        items = navItems,
+        selectedIndex = currentTab.ordinal,
+        onItemSelected = { idx ->
+            val targetTab = MainTab.entries.getOrNull(idx) ?: return@LiquidGlassBottomNavPill
+            onTabSelected(targetTab)
+        },
+        onAddClick = onAddClick,
+        addContentDescription = "Add Transaction",
+        addTestTag = "floating_add_transaction_button",
+        showBottomEdgeScrim = true,
+        applySystemInsetsAndPadding = true
     )
-    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
-        androidx.compose.ui.unit.LayoutDirection.Rtl
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .navigationBarsPadding()
-            .testTag("bottom_nav_container"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Wrapper keeps exact 60.dp capsule height & insets while allowing the active tab's
-        // vivid color-matched soft shadow to bloom smoothly beneath the clipped glass bar.
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(60.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(horizontal = 5.dp, vertical = 5.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .fillMaxWidth(1f / items.size.toFloat())
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            val currentIdx = animatedTabIndex.value
-                            translationX = (if (isRtl) -1f else 1f) * size.width * currentIdx
-                            if (!reducedMotion) {
-                                val span = abs(slideTargetIndex - slideStartIndex)
-                                if (span > 0.05f) {
-                                    val progress = (abs(currentIdx - slideStartIndex) / span).coerceIn(0f, 1f)
-                                    val stretch = sin(progress * PI.toFloat()).coerceIn(0f, 1f)
-                                    scaleX = 1f + 0.065f * stretch
-                                    scaleY = 1f - 0.035f * stretch
-                                } else {
-                                    scaleX = 1f
-                                    scaleY = 1f
-                                }
-                            }
-                        }
-                        .pillColoredSoftShadow(
-                            baseColor = activePillShadowColor,
-                            cornerRadius = 999.dp,
-                            isDark = isDark,
-                            shadowScale = 1.0f,
-                            ambientDropDp = 9.dp
-                        )
-                )
-            }
-
-            // Floating scroll-beneath Liquid Glass capsule with continuous GPU-accelerated sliding lens pill
-            FrostedGlassSurface(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .crystalOuterShadow(
-                        shape = CircleShape,
-                        color = capsuleOuterShadowColor,
-                        blurSpread = 12.dp,
-                        offsetY = 4.dp
-                    )
-                    .testTag("bottom_nav_capsule"),
-                shape = CircleShape,
-                baseBackgroundColor = capsuleTintColor,
-                overlayBrush = capsuleOverlayBrush,
-                restingTintBrush = capsuleOverlayBrush,
-                blurRadius = 4.5.dp,
-                glassProgressOverride = 1f,
-                border = capsuleBorder
-            ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        if (size.width > size.height && size.height > 0f) {
-                            val halfH = size.height / 2f
-
-                            // 1. Soft internal meniscus & curved shoulder inner-edge highlights (behind tabs)
-                            drawRect(brush = capsuleInnerMeniscusBrush)
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.15f else 0.36f),
-                                        Color.White.copy(alpha = if (isDark) 0.04f else 0.11f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(halfH * 0.78f, size.height * 0.04f),
-                                    radius = size.height * 0.92f
-                                )
-                            )
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.11f else 0.28f),
-                                        Color.White.copy(alpha = if (isDark) 0.03f else 0.08f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width - halfH * 0.78f, size.height * 0.06f),
-                                    radius = size.height * 0.85f
-                                )
-                            )
-
-                            // Soft inner-edge Fresnel bevel glow just inside the capsule boundary
-                            val innerBevelInset = 2.1.dp.toPx()
-                            val innerBevelCorner = ((size.height - innerBevelInset * 2f) / 2f).coerceAtLeast(0f)
-                            drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.34f),
-                                        0.26f to Color.Transparent,
-                                        0.78f to Color.Transparent,
-                                        1.0f to Color.White.copy(alpha = if (isDark) 0.07f else 0.18f)
-                                    )
-                                ),
-                                topLeft = Offset(innerBevelInset, innerBevelInset),
-                                size = Size(
-                                    (size.width - innerBevelInset * 2f).coerceAtLeast(0f),
-                                    (size.height - innerBevelInset * 2f).coerceAtLeast(0f)
-                                ),
-                                cornerRadius = CornerRadius(innerBevelCorner, innerBevelCorner),
-                                style = Stroke(width = 2.4.dp.toPx())
-                            )
-                        }
-
-                        drawContent()
-
-                        if (size.width > size.height && size.height > 0f) {
-                            // 2. Crisp outer specular rim along top & upper-side curved shoulders (over boundary)
-                            val outerInset = 0.55.dp.toPx()
-                            val outerDiameter = (size.height - outerInset * 2f).coerceAtLeast(0f)
-                            val leftOuterOval = Rect(
-                                left = outerInset,
-                                top = outerInset,
-                                right = outerInset + outerDiameter,
-                                bottom = outerInset + outerDiameter
-                            )
-                            val rightOuterOval = Rect(
-                                left = size.width - outerInset - outerDiameter,
-                                top = outerInset,
-                                right = size.width - outerInset,
-                                bottom = outerInset + outerDiameter
-                            )
-
-                            capsuleUpperRimPath.reset()
-                            capsuleUpperRimPath.arcTo(
-                                rect = leftOuterOval,
-                                startAngleDegrees = 186f,
-                                sweepAngleDegrees = 84f,
-                                forceMoveTo = true
-                            )
-                            capsuleUpperRimPath.arcTo(
-                                rect = rightOuterOval,
-                                startAngleDegrees = 270f,
-                                sweepAngleDegrees = 84f,
-                                forceMoveTo = false
-                            )
-
-                            val shoulderTint = lerp(Color.White, primary, 0.22f)
-                            drawPath(
-                                path = capsuleUpperRimPath,
-                                brush = Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.78f else 0.98f),
-                                        0.38f to Color.White.copy(alpha = if (isDark) 0.38f else 0.68f),
-                                        0.75f to shoulderTint.copy(alpha = if (isDark) 0.14f else 0.26f),
-                                        1.0f to Color.Transparent
-                                    ),
-                                    startY = 0f,
-                                    endY = size.height * 0.44f
-                                ),
-                                style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
-                            )
-
-                            // Directional upper-left & upper-right studio catchlight glints along the rim curve
-                            drawPath(
-                                path = capsuleUpperRimPath,
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.52f else 0.85f),
-                                        Color.White.copy(alpha = if (isDark) 0.16f else 0.32f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.16f, 0f),
-                                    radius = size.width * 0.42f
-                                ),
-                                style = Stroke(width = 1.55.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                            drawPath(
-                                path = capsuleUpperRimPath,
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.34f else 0.56f),
-                                        Color.White.copy(alpha = if (isDark) 0.10f else 0.18f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.86f, size.height * 0.06f),
-                                    radius = size.width * 0.26f
-                                ),
-                                style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
-                            )
-
-                            // 3. Delicate recessed inner-edge meniscus highlight filament along top & upper sides
-                            val innerInset = 1.85.dp.toPx()
-                            val innerDiameter = (size.height - innerInset * 2f).coerceAtLeast(0f)
-                            val leftInnerOval = Rect(
-                                left = innerInset,
-                                top = innerInset,
-                                right = innerInset + innerDiameter,
-                                bottom = innerInset + innerDiameter
-                            )
-                            val rightInnerOval = Rect(
-                                left = size.width - innerInset - innerDiameter,
-                                top = innerInset,
-                                right = size.width - innerInset,
-                                bottom = innerInset + innerDiameter
-                            )
-                            capsuleInnerRimPath.reset()
-                            capsuleInnerRimPath.arcTo(
-                                rect = leftInnerOval,
-                                startAngleDegrees = 194f,
-                                sweepAngleDegrees = 76f,
-                                forceMoveTo = true
-                            )
-                            capsuleInnerRimPath.arcTo(
-                                rect = rightInnerOval,
-                                startAngleDegrees = 270f,
-                                sweepAngleDegrees = 76f,
-                                forceMoveTo = false
-                            )
-                            drawPath(
-                                path = capsuleInnerRimPath,
-                                brush = Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.White.copy(alpha = if (isDark) 0.26f else 0.58f),
-                                        0.55f to Color.White.copy(alpha = if (isDark) 0.09f else 0.22f),
-                                        1.0f to Color.Transparent
-                                    ),
-                                    startY = innerInset,
-                                    endY = size.height * 0.38f
-                                ),
-                                style = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round)
-                            )
-
-                            // 4. Subtle bottom-edge reflected bounce rim completing the liquid-glass curve
-                            val bottomInset = 0.65.dp.toPx()
-                            val bottomDiameter = (size.height - bottomInset * 2f).coerceAtLeast(0f)
-                            val leftBottomOval = Rect(
-                                left = bottomInset,
-                                top = bottomInset,
-                                right = bottomInset + bottomDiameter,
-                                bottom = bottomInset + bottomDiameter
-                            )
-                            val rightBottomOval = Rect(
-                                left = size.width - bottomInset - bottomDiameter,
-                                top = bottomInset,
-                                right = size.width - bottomInset,
-                                bottom = bottomInset + bottomDiameter
-                            )
-                            capsuleLowerRimPath.reset()
-                            capsuleLowerRimPath.arcTo(
-                                rect = rightBottomOval,
-                                startAngleDegrees = 14f,
-                                sweepAngleDegrees = 76f,
-                                forceMoveTo = true
-                            )
-                            capsuleLowerRimPath.arcTo(
-                                rect = leftBottomOval,
-                                startAngleDegrees = 90f,
-                                sweepAngleDegrees = 76f,
-                                forceMoveTo = false
-                            )
-                            drawPath(
-                                path = capsuleLowerRimPath,
-                                brush = Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.Transparent,
-                                        0.55f to lerp(Color.White, primary, 0.28f).copy(
-                                            alpha = if (isDark) 0.14f else 0.26f
-                                        ),
-                                        1.0f to Color.White.copy(alpha = if (isDark) 0.36f else 0.68f)
-                                    ),
-                                    startY = size.height * 0.62f,
-                                    endY = size.height
-                                ),
-                                style = Stroke(width = 0.95.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                    }
-                    .padding(horizontal = 5.dp, vertical = 5.dp)
-            ) {
-                // Single continuous sliding liquid-glass lens pill behind all 4 tabs (zero-recomposition GPU motion)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .fillMaxWidth(1f / items.size.toFloat())
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            val currentIdx = animatedTabIndex.value
-                            translationX = (if (isRtl) -1f else 1f) * size.width * currentIdx
-                            if (!reducedMotion) {
-                                val span = abs(slideTargetIndex - slideStartIndex)
-                                if (span > 0.05f) {
-                                    val progress = (abs(currentIdx - slideStartIndex) / span).coerceIn(0f, 1f)
-                                    val stretch = sin(progress * PI.toFloat()).coerceIn(0f, 1f)
-                                    scaleX = 1f + 0.065f * stretch
-                                    scaleY = 1f - 0.035f * stretch
-                                } else {
-                                    scaleX = 1f
-                                    scaleY = 1f
-                                }
-                            }
-                        }
-                        .clip(CircleShape)
-                        .background(pillFillBrush)
-                        .background(pillSheenBrush)
-                        .border(pillBorder, CircleShape)
-                        .testTag("bottom_nav_selected_indicator")
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    items.forEach { item ->
-                        val selected = currentTab == item.tab
-                        val targetTint = if (selected) {
-                            activeTabAccent
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.84f else 0.80f)
-                        }
-                        val contentTint by animateColorAsState(
-                            targetValue = targetTint,
-                            animationSpec = if (reducedMotion) snap() else tween(
-                                durationMillis = 240,
-                                easing = FastOutSlowInEasing
-                            ),
-                            label = "aura_tab_tint_${item.tab.name}"
-                        )
-
-                        val tabInteractionSource = remember { MutableInteractionSource() }
-                        val isTabPressed by tabInteractionSource.collectIsPressedAsState()
-                        val selectionScale by animateFloatAsState(
-                            targetValue = if (selected) 1.05f else 0.97f,
-                            animationSpec = if (reducedMotion) snap() else spring(
-                                dampingRatio = 0.82f,
-                                stiffness = 360f
-                            ),
-                            label = "aura_tab_selection_scale_${item.tab.name}"
-                        )
-                        val pressScale by animateFloatAsState(
-                            targetValue = if (isTabPressed && !reducedMotion) 0.94f else 1f,
-                            animationSpec = if (reducedMotion) snap() else spring(
-                                dampingRatio = 0.72f,
-                                stiffness = 500f
-                            ),
-                            label = "aura_tab_press_scale_${item.tab.name}"
-                        )
-
-                        val tabSpotlightModifier = when (item.tab) {
-                            MainTab.ACTIVITY -> Modifier.homeSpotlightTarget(HomeSpotlightTarget.ACTIVITY_TAB)
-                            MainTab.PLAN -> Modifier.homeSpotlightTarget(HomeSpotlightTarget.PLAN_TAB)
-                            MainTab.INSIGHTS -> Modifier.homeSpotlightTarget(HomeSpotlightTarget.INSIGHTS_TAB)
-                            else -> Modifier
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .then(tabSpotlightModifier)
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = tabInteractionSource,
-                                    indication = null,
-                                    onClick = {
-                                        if (item.tab != currentTab) {
-                                            AppHaptics.performTap(view, hapticsEnabled)
-                                            onTabSelected(item.tab)
-                                        }
-                                    }
-                                )
-                                .padding(vertical = 3.dp)
-                                .testTag(item.testTag),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.graphicsLayer {
-                                    val combinedScale = selectionScale * pressScale
-                                    scaleX = combinedScale
-                                    scaleY = combinedScale
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.title,
-                                    tint = contentTint,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                                Spacer(modifier = Modifier.height(1.dp))
-                                Text(
-                                    text = item.title,
-                                    fontFamily = bilingualFontFamily(item.title, OutfitFontFamily),
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    fontSize = 11.sp,
-                                    lineHeight = 13.sp,
-                                    color = contentTint,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        // Circular 56.dp "+" quick-add FAB with matching scroll-beneath translucent Liquid Glass treatment
-        com.example.ui.components.LiquidGlassAddFab(
-            onClick = onAddClick,
-            contentDescription = "Add Transaction",
-            testTag = "floating_add_transaction_button"
-        )
-    }
 }

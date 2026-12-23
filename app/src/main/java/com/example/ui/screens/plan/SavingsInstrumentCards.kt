@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -367,20 +368,14 @@ fun SavingsInstrumentCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = accent.copy(alpha = if (isDark) 0.20f else 0.12f),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = providerIcon,
-                                contentDescription = providerLabel,
-                                tint = accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    FlatEditorialIconBadge(
+                        icon = providerIcon,
+                        tint = accent,
+                        size = 38.dp,
+                        iconSize = 18.dp,
+                        contentDescription = providerLabel,
+                        isDark = isDark
+                    )
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.backup.AutoBackupFrequency
 import com.example.data.backup.AutoBackupScheduler
+import com.example.data.notification.ReminderScheduler
 import com.example.data.backup.BackupDiagnosticError
 import com.example.data.backup.BackupErrorCode
 import com.example.data.backup.BackupPreview
@@ -115,6 +116,13 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
+data class UndoableSnackbarAction(
+    val id: Long = System.nanoTime(),
+    val message: String,
+    val actionLabel: String,
+    val onUndo: () -> Unit
+)
+
 data class CurrencyConverterUiState(
     val fromCode: String = "BDT",
     val toCode: String = "USD",
@@ -140,6 +148,7 @@ enum class SubScreen {
     SETTINGS,
     PROFILE_SETTINGS,
     THEME_SETTINGS,
+    LIQUID_GLASS_SETTINGS,
     CARD_DESIGN_SETTINGS,
     CATEGORIES_MANAGEMENT,
     ACCOUNT_DETAIL,
@@ -176,7 +185,8 @@ enum class SubScreen {
     APP_LOCK,
     EMI_CALCULATOR,
     RULE_503020_PLANNER,
-    SPENDING_STREAK
+    SPENDING_STREAK,
+    FINANCIAL_HEALTH
 }
 
 data class FilteredReportArgs(
@@ -526,6 +536,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runCatching {
             UserSettingsPreferences.save(getApplication(), updated)
         }
+        runCatching {
+            ReminderScheduler.sync(getApplication(), updated)
+        }
     }
 
     fun setDailyLoggingReminder(
@@ -780,6 +793,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val restoreUiState = MutableStateFlow<RestoreUiState>(RestoreUiState.Idle)
     val dashboardRefreshTrigger = MutableStateFlow(0L)
     val userNotificationMessage = MutableStateFlow<String?>(null)
+    val undoableSnackbarAction = MutableStateFlow<UndoableSnackbarAction?>(null)
 
     val selectedAccountId = MutableStateFlow<String?>(null)
     val accountToEdit = MutableStateFlow<AccountEntity?>(null)
@@ -827,11 +841,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var updateAutoCheckJob: Job? = null
     private val whatsNewRepository = WhatsNewRepository()
     private val _whatsNewState = MutableStateFlow(
-        WhatsNewUiState(
-            releases = LocalBundledChangelog.entries(
-                GitHubUpdateManager.getInstalledVersionName(application)
+        WhatsNewRepository.resolveEffectiveInstalledVersion(
+            GitHubUpdateManager.getInstalledVersionName(application)
+        ).let { installedVer ->
+            WhatsNewUiState(
+                releases = LocalBundledChangelog.entries(installedVer),
+                loadedForVersion = installedVer
             )
-        )
+        }
     )
     val whatsNewState: StateFlow<WhatsNewUiState> = _whatsNewState.asStateFlow()
     private var whatsNewLoadJob: Job? = null
@@ -2210,7 +2227,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         tags: String = "",
         customTitle: String = "",
         timestamp: Long = System.currentTimeMillis(),
-        assignedBudgetIds: Set<String> = emptySet()
+        assignedBudgetIds: Set<String> = emptySet(),
+        closeOnComplete: Boolean = true
     ) {
         if (amount <= 0.0) {
             return
@@ -2250,7 +2268,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-        closeSubScreen(SubScreen.ADD_DEBT_TRANSACTION)
+        if (closeOnComplete) {
+            closeSubScreen(SubScreen.ADD_DEBT_TRANSACTION)
+        }
     }
 
     fun toggleThemeModeQuick() {
@@ -2469,17 +2489,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    val pendingRecordPaymentDebtId = MutableStateFlow<String?>(null)
+    val pendingPayBillAccountId = MutableStateFlow<String?>(null)
+
+    fun consumePendingRecordPaymentDebtId() {
+        pendingRecordPaymentDebtId.value = null
+    }
+
+    fun consumePendingPayBillAccountId() {
+        pendingPayBillAccountId.value = null
+    }
+
     fun navigateToNotificationDestination(
         destinationType: NotificationDestinationType,
         targetEntityId: String? = null,
         targetSearchQuery: String? = null,
-        targetAmount: Double? = null
+        targetAmount: Double? = null,
+        openRecordPayment: Boolean = false
     ) {
         when (destinationType) {
             NotificationDestinationType.BUDGET -> openBudgetDashboard()
             NotificationDestinationType.DEBT -> {
                 val matchedDebt = targetEntityId?.let { id -> debts.value.firstOrNull { it.id == id } }
                 if (matchedDebt != null) {
+                    if (openRecordPayment && !matchedDebt.isSettled) {
+                        pendingRecordPaymentDebtId.value = matchedDebt.id
+                    }
                     openDebtDetails(matchedDebt)
                 } else {
                     openManageDebts()
@@ -2487,6 +2522,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             NotificationDestinationType.WALLET, NotificationDestinationType.BILL -> {
                 if (!targetEntityId.isNullOrBlank()) {
+                    if (openRecordPayment && destinationType == NotificationDestinationType.BILL) {
+                        pendingPayBillAccountId.value = targetEntityId
+                    }
                     openAccountDetail(targetEntityId)
                 } else {
                     openSubScreen(SubScreen.ACCOUNTS_MANAGEMENT)
@@ -2647,11 +2685,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val existing = transactions.value.firstOrNull { it.id == id }
                 ?: repository.getTransactionById(id)
-            repository.deleteTransaction(id)
             val linkedDebtId = existing?.debtId?.takeIf { it.isNotBlank() }
                 ?: extractDebtIdFromNotes(existing?.notes)
+            val previousDebt = if (!linkedDebtId.isNullOrBlank()) {
+                repository.getDebtById(linkedDebtId) ?: debts.value.firstOrNull { it.id == linkedDebtId }
+            } else {
+                null
+            }
+            repository.deleteTransaction(id)
             if (!linkedDebtId.isNullOrBlank() && existing != null) {
                 syncDebtAfterTransactionDeleted(linkedDebtId, existing)
+                val lang = settings.value?.language ?: AppLanguage.ENGLISH
+                undoableSnackbarAction.value = UndoableSnackbarAction(
+                    message = if (lang == AppLanguage.BANGLA) {
+                        "ঋণের লেনদেন মুছে ফেলা হয়েছে"
+                    } else {
+                        "Deleted debt record"
+                    },
+                    actionLabel = if (lang == AppLanguage.BANGLA) "পূর্বাবস্থায়" else "Undo",
+                    onUndo = {
+                        viewModelScope.launch {
+                            repository.insertTransaction(existing)
+                            if (previousDebt != null) {
+                                repository.updateDebt(previousDebt)
+                                if (selectedDebt.value?.id == linkedDebtId) {
+                                    selectedDebt.value = previousDebt
+                                }
+                            } else {
+                                performRecalculateDebt(linkedDebtId)
+                            }
+                            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+                        }
+                    }
+                )
             }
             if (existing?.id?.startsWith("tx_sg_") == true) {
                 syncSavingsGoalAfterTransactionDeleted(existing)
@@ -3604,6 +3670,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteDebt(id: String) {
         viewModelScope.launch {
+            val existingDebt = repository.getDebtById(id)
+                ?: debts.value.firstOrNull { it.id == id }
             val linkedTxs = findAllTransactionsForDebt(id)
             linkedTxs.forEach { tx ->
                 repository.deleteTransaction(tx.id)
@@ -3617,6 +3685,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (debtToEdit.value?.id == id) {
                 debtToEdit.value = null
+            }
+            if (existingDebt != null) {
+                val lang = settings.value?.language ?: AppLanguage.ENGLISH
+                undoableSnackbarAction.value = UndoableSnackbarAction(
+                    message = if (lang == AppLanguage.BANGLA) {
+                        "${existingDebt.personName} মুছে ফেলা হয়েছে"
+                    } else {
+                        "Deleted ${existingDebt.personName}"
+                    },
+                    actionLabel = if (lang == AppLanguage.BANGLA) "পূর্বাবস্থায়" else "Undo",
+                    onUndo = {
+                        viewModelScope.launch {
+                            repository.insertDebt(existingDebt)
+                            linkedTxs.forEach { tx ->
+                                repository.insertTransaction(tx)
+                            }
+                            com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+                        }
+                    }
+                )
             }
             com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
@@ -3640,6 +3728,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedDebt.value = updated
             }
 
+            var createdSettlementTxId: String? = null
             if (remaining > 0.001 && existing.bindToWallet && existing.accountId.isNotBlank()) {
                 val isPayable = existing.type == DebtType.BORROWED
                 val settlementTx = TransactionEntity(
@@ -3656,7 +3745,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     debtId = existing.id
                 )
                 repository.insertTransaction(settlementTx)
+                createdSettlementTxId = settlementTx.id
             }
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            undoableSnackbarAction.value = UndoableSnackbarAction(
+                message = if (lang == AppLanguage.BANGLA) {
+                    "${existing.personName} পরিশোধিত হয়েছে"
+                } else {
+                    "Marked ${existing.personName} settled"
+                },
+                actionLabel = if (lang == AppLanguage.BANGLA) "পূর্বাবস্থায়" else "Undo",
+                onUndo = {
+                    viewModelScope.launch {
+                        repository.updateDebt(existing)
+                        if (selectedDebt.value?.id == debtId) {
+                            selectedDebt.value = existing
+                        }
+                        createdSettlementTxId?.let { txId ->
+                            repository.deleteTransaction(txId)
+                        }
+                        com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+                    }
+                }
+            )
             com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
@@ -3710,6 +3821,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 assignedBudgetIds = cleanAssignedBudgetIds
             )
             repository.insertTransaction(tx)
+            val lang = settings.value?.language ?: AppLanguage.ENGLISH
+            undoableSnackbarAction.value = UndoableSnackbarAction(
+                message = if (lang == AppLanguage.BANGLA) {
+                    "${existing.personName}-এর পেমেন্ট রেকর্ড হয়েছে"
+                } else {
+                    "Recorded payment for ${existing.personName}"
+                },
+                actionLabel = if (lang == AppLanguage.BANGLA) "পূর্বাবস্থায়" else "Undo",
+                onUndo = {
+                    viewModelScope.launch {
+                        repository.updateDebt(existing)
+                        if (selectedDebt.value?.id == debtId) {
+                            selectedDebt.value = existing
+                        }
+                        repository.deleteTransaction(tx.id)
+                        com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
+                    }
+                }
+            )
             com.example.widget.FinanceWidgetUpdater.refreshAll(getApplication())
         }
     }
@@ -4823,6 +4953,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         userNotificationMessage.value = null
     }
 
+    fun clearUndoableSnackbarAction() {
+        undoableSnackbarAction.value = null
+    }
+
     fun calculateNetWorth(
         accountsList: List<AccountEntity> = accounts.value,
         debtsList: List<DebtEntity> = debts.value,
@@ -5251,35 +5385,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadWhatsNewReleases(forceRefresh: Boolean = false) {
         val current = _whatsNewState.value
-        if (current.isLoading) return
-        if (!forceRefresh && current.hasLoadedRemote && current.source == ChangelogSource.GITHUB) return
+        val installedVersion = WhatsNewRepository.resolveEffectiveInstalledVersion(
+            GitHubUpdateManager.getInstalledVersionName(getApplication())
+        )
+        val hasInstalledInState = current.releases.any {
+            GitHubUpdateManager.normalizeVersionTag(it.version)
+                .equals(installedVersion, ignoreCase = true)
+        }
+        val isCacheStale = !current.loadedForVersion.equals(installedVersion, ignoreCase = true) ||
+            !hasInstalledInState
+        if (current.isLoading && !forceRefresh) return
+        if (!forceRefresh && !isCacheStale && current.hasLoadedRemote && current.source == ChangelogSource.GITHUB) {
+            return
+        }
 
         whatsNewLoadJob?.cancel()
         whatsNewLoadJob = viewModelScope.launch {
-            _whatsNewState.update { it.copy(isLoading = true) }
+            _whatsNewState.update { state ->
+                val baseReleases = if (forceRefresh || isCacheStale) {
+                    LocalBundledChangelog.entries(installedVersion)
+                } else {
+                    state.releases
+                }
+                state.copy(
+                    releases = baseReleases,
+                    isLoading = true,
+                    hasLoadedRemote = if (forceRefresh || isCacheStale) false else state.hasLoadedRemote,
+                    loadedForVersion = installedVersion
+                )
+            }
             try {
-                val installedVersion = GitHubUpdateManager.getInstalledVersionName(getApplication())
                 val (releases, source) = whatsNewRepository.loadHybridReleases(installedVersion)
                 _whatsNewState.value = WhatsNewUiState(
                     releases = releases,
                     source = source,
                     isLoading = false,
-                    hasLoadedRemote = true
+                    hasLoadedRemote = true,
+                    loadedForVersion = installedVersion
                 )
             } catch (ce: CancellationException) {
                 _whatsNewState.update { it.copy(isLoading = false) }
                 throw ce
             } catch (_: Throwable) {
-                val installedVersion = GitHubUpdateManager.getInstalledVersionName(getApplication())
                 _whatsNewState.update { state ->
-                    val safeReleases = state.releases.ifEmpty {
-                        LocalBundledChangelog.entries(installedVersion)
-                    }
+                    val safeReleases = WhatsNewRepository.mergeWithLocalFallback(
+                        remoteReleases = state.releases,
+                        installedVersion = installedVersion
+                    )
                     state.copy(
                         releases = safeReleases,
                         source = ChangelogSource.LOCAL_FALLBACK,
                         isLoading = false,
-                        hasLoadedRemote = true
+                        hasLoadedRemote = true,
+                        loadedForVersion = installedVersion
                     )
                 }
             }
@@ -5318,15 +5476,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val (currentEntry, fullCache) = whatsNewRepository.loadCurrentVersionRelease(currentVersion)
                 if (fullCache != null) {
+                    val effectiveVersion = WhatsNewRepository.resolveEffectiveInstalledVersion(currentVersion)
                     val mergedReleases = WhatsNewRepository.mergeWithLocalFallback(
                         remoteReleases = fullCache.first,
-                        installedVersion = currentVersion
+                        installedVersion = effectiveVersion
                     )
                     _whatsNewState.value = WhatsNewUiState(
                         releases = mergedReleases,
                         source = fullCache.second,
                         isLoading = false,
-                        hasLoadedRemote = true
+                        hasLoadedRemote = true,
+                        loadedForVersion = effectiveVersion
                     )
                 }
                 if (currentEntry != null && currentEntry.highlightsEn.isNotEmpty()) {

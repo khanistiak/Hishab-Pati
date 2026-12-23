@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -17,7 +19,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -56,11 +60,14 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 enum class ToastType {
@@ -110,13 +117,29 @@ fun CrystalLiquidSnackbarHost(
     val currentData = hostState.currentSnackbarData
     var activeData by remember { mutableStateOf<SnackbarData?>(null) }
     var visible by remember { mutableStateOf(false) }
+    val countdownProgress = remember { Animatable(1f) }
 
     LaunchedEffect(currentData) {
         if (currentData != null) {
             activeData = currentData
             visible = true
-            val timeoutMs = if (currentData.visuals.actionLabel != null) 4000L else 2500L
-            delay(timeoutMs)
+            val hasAction = currentData.visuals.actionLabel != null
+            val timeoutMs = if (hasAction) 4000L else 2500L
+            countdownProgress.snapTo(1f)
+            if (hasAction) {
+                coroutineScope {
+                    val progressJob = launch {
+                        countdownProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = timeoutMs.toInt(), easing = LinearEasing)
+                        )
+                    }
+                    delay(timeoutMs)
+                    progressJob.cancel()
+                }
+            } else {
+                delay(timeoutMs)
+            }
             visible = false
             delay(220L)
             currentData.dismiss()
@@ -166,6 +189,7 @@ fun CrystalLiquidSnackbarHost(
                 CrystalLiquidToastPill(
                     message = data.visuals.message,
                     actionLabel = data.visuals.actionLabel,
+                    countdownProgress = if (data.visuals.actionLabel != null) countdownProgress.value else null,
                     onActionClick = { data.performAction() }
                 )
             }
@@ -179,6 +203,7 @@ fun CrystalLiquidToastPill(
     modifier: Modifier = Modifier,
     toastType: ToastType = CrystalLiquidToastClassifier.resolve(message),
     actionLabel: String? = null,
+    countdownProgress: Float? = null,
     onActionClick: (() -> Unit)? = null
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -242,64 +267,87 @@ fun CrystalLiquidToastPill(
             .border(width = 1.dp, brush = specularBorderBrush, shape = capsuleShape)
             .testTag("crystal_liquid_toast")
     ) {
-        Row(
-            modifier = Modifier.padding(
-                start = 10.dp,
-                end = if (actionLabel != null) 10.dp else 16.dp,
-                top = 9.dp,
-                bottom = 9.dp
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(badgeBgColor),
-                contentAlignment = Alignment.Center
+        Box(modifier = Modifier.clip(capsuleShape)) {
+            Row(
+                modifier = Modifier.padding(
+                    start = 10.dp,
+                    end = if (actionLabel != null) 10.dp else 16.dp,
+                    top = 9.dp,
+                    bottom = if (countdownProgress != null) 11.dp else 9.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = badgeIcon,
-                    contentDescription = null,
-                    tint = badgeIconColor,
-                    modifier = Modifier.size(16.dp)
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(badgeBgColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = badgeIcon,
+                        contentDescription = null,
+                        tint = badgeIconColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+
+                if (actionLabel != null && onActionClick != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TextButton(
+                        onClick = onActionClick,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.textButtonColors(
+                            containerColor = primary.copy(alpha = 0.14f),
+                            contentColor = primary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 32.dp)
+                            .testTag("crystal_liquid_toast_undo")
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = primary
+                            )
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Text(
-                text = message,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.5.sp,
-                    lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-
-            if (actionLabel != null && onActionClick != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                TextButton(
-                    onClick = onActionClick,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.textButtonColors(
-                        containerColor = primary.copy(alpha = 0.14f),
-                        contentColor = primary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.heightIn(min = 30.dp)
+            if (countdownProgress != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(primary.copy(alpha = if (isDark) 0.16f else 0.12f))
                 ) {
-                    Text(
-                        text = actionLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = primary
-                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(countdownProgress.coerceIn(0f, 1f))
+                            .fillMaxHeight()
+                            .background(primary.copy(alpha = 0.85f))
+                            .testTag("crystal_liquid_toast_countdown")
                     )
                 }
             }

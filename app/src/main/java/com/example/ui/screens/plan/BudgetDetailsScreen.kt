@@ -2,6 +2,10 @@ package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -81,7 +85,10 @@ import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.budgetWarningPulse
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
+import com.example.ui.components.rememberOneTimeAnimatedProgress
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.ExpenseRed
@@ -916,7 +923,11 @@ fun BudgetDetailsScreen(
                                 }
                                 Surface(
                                     shape = CircleShape,
-                                    color = statusColor.copy(alpha = 0.14f)
+                                    color = statusColor.copy(alpha = 0.14f),
+                                    modifier = Modifier.budgetWarningPulse(
+                                        isWarning = isOverBudget || isNearLimit,
+                                        triggerKey = pctTextRaw
+                                    )
                                 ) {
                                     Text(
                                         text = CurrencyFormatter.localizeDigits(pctTextRaw, language),
@@ -932,8 +943,18 @@ fun BudgetDetailsScreen(
                         Spacer(modifier = Modifier.height(7.dp))
 
                         // Semantic Progress Bar
+                        val motionEnabled = rememberMotionEnabled()
+                        val animatedBudgetProgress by animateFloatAsState(
+                            targetValue = progressFraction.coerceIn(0f, 1f),
+                            animationSpec = if (motionEnabled) {
+                                tween(durationMillis = 520, easing = FastOutSlowInEasing)
+                            } else {
+                                snap()
+                            },
+                            label = "budget_details_progress"
+                        )
                         LinearProgressIndicator(
-                            progress = { progressFraction },
+                            progress = { animatedBudgetProgress },
                             color = statusColor,
                             trackColor = statusColor.copy(alpha = 0.15f),
                             modifier = Modifier
@@ -1009,6 +1030,10 @@ fun BudgetDetailsScreen(
                                 onClick = { showInsightsSheet = true },
                                 modifier = Modifier
                                     .weight(1f)
+                                    .budgetWarningPulse(
+                                        isWarning = hasDefinedBudget && (isOverBudget || isNearLimit),
+                                        triggerKey = "$statusLabel|$periodSpent"
+                                    )
                                     .testTag("budget_status_tile")
                             ) {
                                 Column(
@@ -1346,8 +1371,13 @@ fun BudgetDetailsScreen(
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(4.dp))
+                                        val animatedShare = rememberOneTimeAnimatedProgress(
+                                            targetProgress = share,
+                                            key = "budget_subcat_${subcatName}",
+                                            durationMillis = 480
+                                        )
                                         LinearProgressIndicator(
-                                            progress = { share },
+                                            progress = { animatedShare },
                                             color = accentColor,
                                             trackColor = accentColor.copy(alpha = 0.14f),
                                             modifier = Modifier

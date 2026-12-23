@@ -744,6 +744,32 @@ fun isSameCategoryIcon(selectedIcon: String, candidateIcon: String): Boolean {
 }
 
 @Composable
+fun FlatEditorialIconBadge(
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    iconSize: Dp = size * 0.50f,
+    contentDescription: String? = null,
+    isDark: Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = if (isDark) 0.18f else 0.14f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
 fun CategoryIcon(
     iconName: String,
     colorHex: String,
@@ -755,21 +781,13 @@ fun CategoryIcon(
     } catch (_: Exception) {
         MaterialTheme.colorScheme.primary
     }
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(tint.copy(alpha = 0.12f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = getIconForName(iconName),
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(size * 0.50f)
-        )
-    }
+    FlatEditorialIconBadge(
+        icon = getIconForName(iconName),
+        tint = tint,
+        modifier = modifier,
+        size = size,
+        iconSize = size * 0.50f
+    )
 }
 
 private val GOOGLE_AVATAR_EQ_SIZE_REGEX = Regex("=s\\d+(?:-[a-zA-Z0-9]+)*")

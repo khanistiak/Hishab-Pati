@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +55,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
+import com.example.data.model.AppLanguage
+import com.example.data.update.CategorizedChangelog
+import com.example.data.update.ChangelogExtractor
 import com.example.data.update.GitHubReleaseInfo
 import com.example.data.update.UpdateState
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.dualScriptAnnotatedString
 import java.io.File
 import java.util.Locale
 
@@ -125,8 +131,9 @@ fun UpdateDialog(
 
     val canDismissOnBack = state !is UpdateState.Downloading
 
+    val dialogPop = rememberDialogPopState(onDismiss = onDismiss)
     Dialog(
-        onDismissRequest = { if (canDismissOnBack) onDismiss() },
+        onDismissRequest = { if (canDismissOnBack) dialogPop.dismissWithAnimation() },
         properties = DialogProperties(
             dismissOnBackPress = canDismissOnBack,
             dismissOnClickOutside = canDismissOnBack,
@@ -138,6 +145,7 @@ fun UpdateDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .widthIn(max = 440.dp)
+                .then(dialogPop.modifier)
                 .testTag("update_dialog")
                 .crystalOuterShadow(
                     shape = dialogShape,
@@ -293,12 +301,28 @@ private fun AvailableContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        val highlightsTitle = if (isBangla) "নতুন যা থাকছে" else "Release Highlights"
         Text(
-            text = if (isBangla) "নতুন যা থাকছে" else "Release Highlights",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            text = dualScriptAnnotatedString(highlightsTitle),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = OutfitFontFamily,
+                fontWeight = FontWeight.SemiBold
+            ),
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(6.dp))
+
+        val parsedCategorized = remember(releaseInfo.releaseNotes, isBangla) {
+            val extracted = ChangelogExtractor.extractCategorizedChanges(releaseInfo.releaseNotes)
+            if (extracted.isEmpty) {
+                CategorizedChangelog(
+                    generalItems = ChangelogExtractor.fallbackHighlights(isBangla = isBangla)
+                )
+            } else {
+                extracted
+            }
+        }
+        val dialogLanguage = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH
 
         val notesContainerColor = if (isDark) {
             primary.copy(alpha = 0.10f)
@@ -314,21 +338,13 @@ private fun AvailableContent(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 64.dp, max = 190.dp)
+                .heightIn(min = 64.dp, max = 210.dp)
         ) {
-            Text(
-                text = releaseInfo.releaseNotes.ifBlank {
-                    if (isBangla) {
-                        "স্থায়িত্ব ও পারফরম্যান্স উন্নতি সহ নতুন সংস্করণ।"
-                    } else {
-                        "Bug fixes and performance improvements."
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall.copy(
-                    lineHeight = 19.sp,
-                    fontSize = 13.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            CategorizedChangelogSections(
+                categorized = parsedCategorized,
+                language = dialogLanguage,
+                isDark = isDark,
+                showSectionDividers = true,
                 modifier = Modifier
                     .verticalScroll(notesScroll)
                     .padding(14.dp)

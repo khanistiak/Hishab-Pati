@@ -56,6 +56,11 @@ import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Pin
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -100,6 +105,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CompactSwitch
 import com.example.ui.components.CompactSwitchAnimationDefaults
+import com.example.ui.components.FlatEditorialIconBadge
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.bentoCardDepth
@@ -294,20 +300,13 @@ fun AppLockSettingsScreen(
                             .testTag("app_lock_master_toggle"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = badgeTint.copy(alpha = if (isDark) 0.20f else 0.12f),
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isLockEnabled) Icons.Default.Lock else Icons.Default.LockOpen,
-                                    contentDescription = null,
-                                    tint = badgeTint,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
+                        FlatEditorialIconBadge(
+                            icon = if (isLockEnabled) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                            tint = badgeTint,
+                            size = 36.dp,
+                            iconSize = 18.dp,
+                            isDark = isDark
+                        )
 
                         Spacer(modifier = Modifier.width(12.dp))
 
@@ -424,20 +423,13 @@ fun AppLockSettingsScreen(
                                 .testTag("app_lock_pin_row"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = primaryColor.copy(alpha = if (isDark) 0.20f else 0.12f),
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Pin,
-                                        contentDescription = null,
-                                        tint = primaryColor,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
+                            FlatEditorialIconBadge(
+                                icon = Icons.Outlined.Pin,
+                                tint = primaryColor,
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                isDark = isDark
+                            )
                             Spacer(modifier = Modifier.width(13.dp))
                             Text(
                                 text = pinTitle,
@@ -502,20 +494,13 @@ fun AppLockSettingsScreen(
                                 .testTag("app_lock_security_questions_row"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = incomeColor.copy(alpha = if (isDark) 0.20f else 0.12f),
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = incomeColor,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
+                            FlatEditorialIconBadge(
+                                icon = Icons.Outlined.VerifiedUser,
+                                tint = incomeColor,
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                isDark = isDark
+                            )
                             Spacer(modifier = Modifier.width(13.dp))
                             Text(
                                 text = secQTitle,
@@ -577,20 +562,13 @@ fun AppLockSettingsScreen(
                                 .testTag("app_lock_auto_lock_row"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFFF59E0B).copy(alpha = if (isDark) 0.20f else 0.12f),
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Timer,
-                                        contentDescription = null,
-                                        tint = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
+                            FlatEditorialIconBadge(
+                                icon = Icons.Outlined.Timer,
+                                tint = Color(0xFFF59E0B),
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                isDark = isDark
+                            )
                             Spacer(modifier = Modifier.width(13.dp))
                             Text(
                                 text = autoLockTitle,

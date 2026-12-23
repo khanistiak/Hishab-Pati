@@ -101,6 +101,7 @@ import com.example.data.model.TransactionType
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.bentoCardDepth
+import com.example.ui.components.sheetSpringSettle
 import com.example.ui.theme.LocalThemeColorOption
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.ambientPalette
@@ -545,6 +546,7 @@ fun CategorySelectionBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        scrimColor = Color.Black.copy(alpha = if (isDark) 0.56f else 0.36f),
         shape = RoundedCornerShape(
             topStart = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS,
             topEnd = CategorySelectionSheetStyle.SHEET_CORNER_RADIUS
@@ -558,6 +560,7 @@ fun CategorySelectionBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.86f)
+                .sheetSpringSettle(triggerKey = "category_selection_sheet")
                 .background(sheetCanvasBrush)
                 .navigationBarsPadding()
         ) {

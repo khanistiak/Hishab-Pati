@@ -1,14 +1,20 @@
 package com.example.ui.screens.insights
 
 import androidx.compose.ui.graphics.Color
+import com.example.data.backup.FinancialIntegrityValidator
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.DebtEntity
+import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.stripInternalDebtTags
+import com.example.data.model.AccountType
 import com.example.data.model.AppLanguage
+import com.example.data.model.DebtType
 import com.example.data.model.TransactionType
+import com.example.ui.screens.plan.calculateDebtRemaining
 import com.example.ui.InsightsPeriod
 import com.example.ui.util.CurrencyFormatter
 import java.io.ByteArrayOutputStream
@@ -578,11 +584,25 @@ object InsightsCalculator {
         )
     }
 
+    /**
+     * Transparent, auditable Financial Health Score (0..100) using explicit weights:
+     * - Income Retention / Savings Rate: 35 pts (35%)
+     * - Budget Adherence: 30 pts (30%)
+     * - Debt & Credit Card Utilization: 25 pts (25%)
+     * - Consistency & Completeness: 10 pts (10%)
+     *
+     * Applies conservative completeness clamping so incomplete profiles (missing savings goals,
+     * budgets, prior-month history, or credit/debt data) cannot silently score 90+.
+     */
     fun calculateFinancialHealth(
         transactions: List<TransactionEntity>,
         budgets: List<BudgetEntity>,
         dateRange: InsightsDateRange,
-        language: AppLanguage = AppLanguage.ENGLISH
+        language: AppLanguage = AppLanguage.ENGLISH,
+        accounts: List<AccountEntity> = emptyList(),
+        debts: List<DebtEntity> = emptyList(),
+        savingsGoals: List<SavingsGoalEntity> = emptyList(),
+        allTransactions: List<TransactionEntity> = transactions
     ): FinancialHealthData {
         val periodTxs = transactions.filter {
             !isTransfer(it) && it.timestamp in dateRange.startMillis..dateRange.endMillis
@@ -590,80 +610,340 @@ object InsightsCalculator {
         val inc = periodTxs.filter { isIncome(it) }.sumOf { it.amount }
         val exp = periodTxs.filter { isExpense(it) }.sumOf { it.amount }
         val net = inc - exp
+        val hasActivity = inc > 0.0 || exp > 0.0
 
-        if (inc <= 0.0 && exp <= 0.0) {
+        val activeGoals = savingsGoals.filter { !it.isCompleted && it.targetAmount > 0.0 }
+        val hasAnyGoals = savingsGoals.isNotEmpty()
+        val hasPriorMonthHistory = allTransactions.any {
+            !isTransfer(it) && (isIncome(it) || isExpense(it)) && it.timestamp < dateRange.startMillis
+        }
+
+        // Credit card utilization
+        val creditCards = accounts.filter { !it.isHidden && it.type == AccountType.CREDIT_CARD && it.creditLimit > 0.0 }
+        val hasCreditCardData = creditCards.isNotEmpty()
+        val cardUtilPct: Double? = if (hasCreditCardData) {
+            val totalLimit = creditCards.sumOf { it.creditLimit }
+            val totalUsed = creditCards.sumOf { if (it.balance < 0.0) abs(it.balance) else 0.0 }
+            if (totalLimit > 0.0) ((totalUsed / totalLimit) * 100.0).coerceAtLeast(0.0) else null
+        } else null
+
+        // Debt load (unsettled BORROWED debts)
+        val borrowedDebts = debts.filter { it.type == DebtType.BORROWED && !it.isSettled }
+        val totalBorrowedRemaining = borrowedDebts.sumOf { calculateDebtRemaining(it) }
+        val hasDebtHistory = debts.isNotEmpty()
+        val debtToIncomePct: Double? = if (totalBorrowedRemaining > 0.0) {
+            if (inc > 0.0) ((totalBorrowedRemaining / inc) * 100.0) else 100.0
+        } else null
+
+        val missingNotesEn = mutableListOf<String>()
+        val missingNotesBn = mutableListOf<String>()
+        if (budgets.isEmpty()) {
+            missingNotesEn.add("No budgets set — budget adherence uses a conservative 15/30 baseline.")
+            missingNotesBn.add("কোনো বাজেট সেট নেই — বাজেট অনুসরণে রক্ষণশীল ১৫/৩০ বেসলাইন ব্যবহৃত হয়েছে।")
+        }
+        if (!hasAnyGoals) {
+            missingNotesEn.add("No active savings goals — score cap applied until goals are tracked.")
+            missingNotesBn.add("কোনো সক্রিয় সঞ্চয় লক্ষ্য নেই — লক্ষ্য যোগ না করা পর্যন্ত স্কোর সীমাবদ্ধ।")
+        }
+        if (!hasPriorMonthHistory) {
+            missingNotesEn.add("No prior-month history yet — multi-month consistency is incomplete.")
+            missingNotesBn.add("পূর্ববর্তী মাসের লেনদেন ইতিহাস নেই — ধারাবাহিকতা যাচাই অসম্পূর্ণ।")
+        }
+        if (!hasCreditCardData && !hasDebtHistory) {
+            missingNotesEn.add("No credit card limits or debt records tracked — utilization uses a 16/25 baseline.")
+            missingNotesBn.add("কোনো ক্রেডিট কার্ড বা ঋণের তথ্য নেই — ব্যবহারে রক্ষণশীল ১৬/২৫ বেসলাইন ব্যবহৃত হয়েছে।")
+        }
+
+        if (!hasActivity) {
+            val emptySubs = listOf(
+                HealthSubScore("savings", "Savings Rate", "সঞ্চয়ের হার", 0, 35, 35, "No income/expense activity", "আয় ও ব্যয়ের তথ্য নেই", false),
+                HealthSubScore("budget", "Budget Adherence", "বাজেট অনুসরণ", 0, 30, 30, "Waiting for spending data", "খরচের তথ্যের অপেক্ষায়", budgets.isNotEmpty()),
+                HealthSubScore("debt_card", "Debt & Card Usage", "ঋণ ও কার্ড ব্যবহার", 0, 25, 25, "Waiting for activity", "তথ্যের অপেক্ষায়", hasCreditCardData || hasDebtHistory),
+                HealthSubScore("consistency", "Consistency & Data", "ধারাবাহিকতা ও তথ্য", 0, 10, 10, "Incomplete period data", "অসম্পূর্ণ তথ্য", false)
+            )
             return FinancialHealthData(
-                score = 50,
-                rating = "Good",
-                ratingBn = "ভালো",
+                score = 0,
+                rating = "No Data Yet",
+                ratingBn = "এখনো তথ্য নেই",
                 totalIncome = 0.0,
                 totalExpenses = 0.0,
                 netSavings = 0.0,
                 savingsRate = null,
                 expenseToIncomeRatio = null,
                 budgetAdherencePct = null,
-                explanation = "Log income and expense transactions in this period to evaluate your financial health score.",
-                explanationBn = "নির্দিষ্ট সময়ের আর্থিক স্বাস্থ্য স্কোর দেখতে আয় ও ব্যয়ের তথ্য যোগ করুন।"
+                explanation = "Add income and expense transactions in this period to calculate your calibrated score.",
+                explanationBn = "আপনার প্রকৃত আর্থিক স্বাস্থ্য স্কোর পেতে এই মাসের আয় ও ব্যয় যোগ করুন।",
+                letterGrade = "--",
+                hasActivity = false,
+                subScores = emptySubs,
+                rawScoreUncapped = 0,
+                scoreCap = 0,
+                isCappedByCompleteness = false,
+                missingDataNotes = missingNotesEn,
+                missingDataNotesBn = missingNotesBn,
+                creditCardUtilizationPct = cardUtilPct,
+                totalBorrowedRemaining = totalBorrowedRemaining,
+                debtToIncomePct = debtToIncomePct,
+                activeSavingsGoalsCount = activeGoals.size,
+                hasPriorMonthHistory = hasPriorMonthHistory,
+                nextGradeSteps = listOf(
+                    "Log your monthly income and regular expenses.",
+                    "Set at least one monthly budget and one savings goal."
+                ),
+                nextGradeStepsBn = listOf(
+                    "আপনার মাসিক আয় ও নিয়মিত ব্যয় যোগ করুন।",
+                    "কমপক্ষে একটি মাসিক বাজেট ও একটি সঞ্চয় লক্ষ্য তৈরি করুন।"
+                )
             )
         }
 
         val savingsRate = if (inc > 0.0) ((net / inc) * 100.0) else null
         val expToInc = if (inc > 0.0) ((exp / inc) * 100.0) else null
 
-        val adherencePct: Double? = if (budgets.isNotEmpty()) {
-            val withinCount = budgets.count { b ->
-                val catSpent = periodTxs.filter {
-                    isExpense(it) && it.category.equals(b.categoryName, ignoreCase = true)
-                }.sumOf { it.amount }
-                catSpent <= b.monthlyLimit
-            }
-            (withinCount.toDouble() / budgets.size.toDouble()) * 100.0
+        // 1. Income Retention / Savings Rate (35 pts max)
+        val savingsPts: Int = when {
+            inc <= 0.0 -> 0
+            savingsRate == null -> 0
+            savingsRate >= 30.0 -> 35
+            savingsRate >= 20.0 -> (28.0 + (savingsRate - 20.0) * 0.7).roundToInt()
+            savingsRate >= 10.0 -> (20.0 + (savingsRate - 10.0) * 0.8).roundToInt()
+            savingsRate >= 0.0 -> (10.0 + savingsRate * 1.0).roundToInt()
+            else -> (10.0 + savingsRate * 0.25).roundToInt().coerceIn(0, 10)
+        }.coerceIn(0, 35)
+        val savingsDetailEn = if (savingsRate != null) {
+            "Savings rate ${savingsRate.roundToInt()}% (30%+ for full 35 pts)"
         } else {
-            null
+            "No income recorded this period"
+        }
+        val savingsDetailBn = if (savingsRate != null) {
+            "সঞ্চয়ের হার ${CurrencyFormatter.convertToBanglaDigits(savingsRate.roundToInt().toString())}% (পূর্ণ ৩৫ পেতে ৩০%+ প্রয়োজন)"
+        } else {
+            "এই সময়ে কোনো আয় রেকর্ড করা হয়নি"
         }
 
-        val rawScore = when {
-            inc <= 0.0 && exp > 0.0 -> 25
-            savingsRate != null -> {
-                val base = (50.0 + savingsRate * 0.9).roundToInt()
-                val bonus = if ((adherencePct ?: 100.0) >= 80.0) 8 else 0
-                (base + bonus).coerceIn(10, 100)
+        // 2. Budget Adherence (30 pts max)
+        val adherencePct: Double?
+        val budgetPts: Int
+        val budgetDetailEn: String
+        val budgetDetailBn: String
+        if (budgets.isEmpty()) {
+            adherencePct = null
+            budgetPts = 15 // Conservative neutral baseline (NOT 100% bonus)
+            budgetDetailEn = "No budgets configured (15/30 conservative baseline)"
+            budgetDetailBn = "বাজেট সেট নেই (রক্ষণশীল ১৫/৩০ বেসলাইন)"
+        } else {
+            var withinCount = 0
+            var overshootSum = 0.0
+            for (b in budgets) {
+                if (b.monthlyLimit <= 0.0) continue
+                val spent = periodTxs.filter {
+                    FinancialIntegrityValidator.isMatchingBudgetTransaction(it, b)
+                }.sumOf { it.amount }
+                if (spent <= b.monthlyLimit + 0.009) {
+                    withinCount++
+                } else {
+                    overshootSum += ((spent / b.monthlyLimit) - 1.0).coerceIn(0.0, 1.0)
+                }
             }
-            else -> 50
+            val validCount = budgets.count { it.monthlyLimit > 0.0 }.coerceAtLeast(1)
+            val ratio = withinCount.toDouble() / validCount.toDouble()
+            adherencePct = (ratio * 100.0).coerceIn(0.0, 100.0)
+            val overshootPenalty = (overshootSum / validCount.toDouble()) * 12.0
+            budgetPts = (ratio * 30.0 - overshootPenalty).roundToInt().coerceIn(0, 30)
+            budgetDetailEn = "$withinCount/$validCount budgets on track (${adherencePct.roundToInt()}%)"
+            budgetDetailBn = "${CurrencyFormatter.convertToBanglaDigits(withinCount.toString())}/${CurrencyFormatter.convertToBanglaDigits(validCount.toString())} টি বাজেট সীমার মধ্যে (${CurrencyFormatter.convertToBanglaDigits(adherencePct.roundToInt().toString())}%)"
         }
 
-        val (rating, ratingBn) = when {
-            rawScore >= 80 -> "Excellent" to "চমৎকার"
-            rawScore >= 60 -> "Good" to "ভালো"
-            rawScore >= 40 -> "Fair" to "মোটামুটি"
-            else -> "Needs Improvement" to "উন্নতি প্রয়োজন"
+        // 3. Debt & Credit Card Utilization (25 pts max)
+        val hasUtilData = hasCreditCardData || hasDebtHistory
+        val debtCardPts: Int
+        val debtCardDetailEn: String
+        val debtCardDetailBn: String
+        if (!hasUtilData) {
+            debtCardPts = 16 // Conservative baseline when neither credit card nor debt records exist
+            debtCardDetailEn = "No card or debt records (16/25 baseline)"
+            debtCardDetailBn = "কার্ড বা ঋণের তথ্য নেই (১৬/২৫ বেসলাইন)"
+        } else {
+            val cardPenalty: Double = if (cardUtilPct != null) {
+                when {
+                    cardUtilPct <= 10.0 -> 0.0
+                    cardUtilPct <= 30.0 -> ((cardUtilPct - 10.0) / 20.0) * 3.0
+                    cardUtilPct <= 50.0 -> 3.0 + ((cardUtilPct - 30.0) / 20.0) * 6.0
+                    cardUtilPct <= 80.0 -> 9.0 + ((cardUtilPct - 50.0) / 30.0) * 6.0
+                    else -> (15.0 + ((cardUtilPct - 80.0) / 20.0) * 4.0).coerceAtMost(19.0)
+                }
+            } else 0.0
+            val debtPenalty: Double = if (debtToIncomePct != null && totalBorrowedRemaining > 0.0) {
+                when {
+                    debtToIncomePct <= 20.0 -> (debtToIncomePct / 20.0) * 2.0
+                    debtToIncomePct <= 50.0 -> 2.0 + ((debtToIncomePct - 20.0) / 30.0) * 5.0
+                    debtToIncomePct <= 100.0 -> 7.0 + ((debtToIncomePct - 50.0) / 50.0) * 5.0
+                    else -> (12.0 + ((debtToIncomePct - 100.0) / 100.0) * 4.0).coerceAtMost(16.0)
+                }
+            } else 0.0
+            val totalPenalty = (cardPenalty + if (cardPenalty > 0.0) debtPenalty * 0.75 else debtPenalty).roundToInt()
+            debtCardPts = (25 - totalPenalty).coerceIn(0, 25)
+            val partsEn = mutableListOf<String>()
+            val partsBn = mutableListOf<String>()
+            if (cardUtilPct != null) {
+                partsEn.add("Card ${cardUtilPct.roundToInt()}% used")
+                partsBn.add("কার্ড ${CurrencyFormatter.convertToBanglaDigits(cardUtilPct.roundToInt().toString())}% ব্যবহৃত")
+            }
+            if (totalBorrowedRemaining > 0.0) {
+                val dtiStr = debtToIncomePct?.roundToInt()?.toString() ?: "100+"
+                partsEn.add("Debt ${dtiStr}% of income")
+                partsBn.add("ঋণ আয়ের ${CurrencyFormatter.convertToBanglaDigits(dtiStr)}%")
+            }
+            if (partsEn.isEmpty()) {
+                partsEn.add("No active borrowed debt or card usage")
+                partsBn.add("কোনো বকেয়া ঋণ বা কার্ড ব্যবহার নেই")
+            }
+            debtCardDetailEn = partsEn.joinToString(" • ")
+            debtCardDetailBn = partsBn.joinToString(" • ")
+        }
+
+        // 4. Consistency & Completeness (10 pts max)
+        var consistencyPts = 0
+        if (inc > 0.0 && exp > 0.0) consistencyPts += 3
+        if (activeGoals.isNotEmpty()) consistencyPts += 3 else if (hasAnyGoals) consistencyPts += 2
+        if (budgets.isNotEmpty()) consistencyPts += 2
+        if (hasPriorMonthHistory) consistencyPts += 2
+        consistencyPts = consistencyPts.coerceIn(0, 10)
+        val consistencyDetailEn = "$consistencyPts/10 profile signals tracked"
+        val consistencyDetailBn = "${CurrencyFormatter.convertToBanglaDigits(consistencyPts.toString())}/১০ টি প্রোফাইল সূচক সক্রিয়"
+
+        val rawSum = (savingsPts + budgetPts + debtCardPts + consistencyPts).coerceIn(0, 100)
+
+        // Conservative completeness cap so incomplete profiles cannot silently score 90+
+        val missingIncomeOrExpense = (inc <= 0.0 || exp <= 0.0)
+        val scoreCap = when {
+            missingIncomeOrExpense -> 68
+            budgets.isEmpty() && !hasAnyGoals -> 74
+            budgets.isEmpty() || !hasAnyGoals || !hasPriorMonthHistory -> 84
+            !hasUtilData -> 89
+            else -> 100
+        }
+        val finalScore = minOf(rawSum, scoreCap).coerceIn(0, 100)
+        val isCapped = rawSum > scoreCap
+
+        val (rating, ratingBn, letter) = when {
+            finalScore >= 85 -> Triple("Excellent", "চমৎকার", "A")
+            finalScore >= 70 -> Triple("Good", "ভালো", "B")
+            finalScore >= 50 -> Triple("Fair", "মোটামুটি", "C")
+            else -> Triple("Needs Attention", "মনোযোগ প্রয়োজন", "D")
         }
 
         val (explanation, explanationBn) = when {
             net < 0 -> (
-                "Expenses exceed income for this period (negative net savings). Consider cutting back on discretionary spending." to
-                    "এই মেয়াদে ব্যয় আয়ের চেয়ে বেশি (ঋণাত্মক সঞ্চয়)। অপ্রয়োজনীয় ব্যয় কমানোর পরামর্শ দেওয়া হচ্ছে।"
+                "Expenses exceeded income this period. Reducing top discretionary categories will recover score fast." to
+                    "এই সময়ে ব্যয় আয়ের চেয়ে বেশি। অপ্রয়োজনীয় খরচ কমালে স্কোর দ্রুত বাড়বে।"
                 )
-            rawScore >= 80 -> (
-                "Strong savings rate and spending comfortably within limits." to
-                    "উচ্চ সঞ্চয় হার এবং খরচের চমৎকার নিয়ন্ত্রণ রয়েছে।"
+            isCapped -> (
+                "Raw score is $rawSum/100, capped at $scoreCap until key profile data (goals, budgets, or history) is complete." to
+                    "মূল স্কোর ${CurrencyFormatter.convertToBanglaDigits(rawSum.toString())}/১০০, তবে অসম্পূর্ণ তথ্যের কারণে ${CurrencyFormatter.convertToBanglaDigits(scoreCap.toString())}-এ সীমাবদ্ধ।"
                 )
-            rawScore >= 60 -> (
-                "Balanced cash flow with healthy budget control." to
-                    "স্থিতিশীল ক্যাশ ফ্লো এবং স্বাস্থ্যকর বাজেট অনুপাত।"
+            finalScore >= 85 -> (
+                "Strong savings retention, controlled budgets, and healthy utilization across your full profile." to
+                    "উচ্চ সঞ্চয়ের হার, নিয়ন্ত্রিত বাজেট ও স্বাস্থ্যকর কার্ড/ঋণ ব্যবহার রয়েছে।"
                 )
-            rawScore >= 40 -> (
-                "Spending is close to earnings; watch discretionary expenses." to
-                    "আয়ের বড় অংশ ব্যয় হচ্ছে; খরচের খাতগুলো পর্যালোচনা করুন।"
+            finalScore >= 70 -> (
+                "Solid financial balance. Tighten budget overruns or trim debt/card usage to reach Grade A (85+)." to
+                    "ভালো আর্থিক ভারসাম্য। গ্রেড A (৮৫+) পেতে বাজেট ও কার্ড/ঋণের ব্যবহার আরও কমান।"
+                )
+            finalScore >= 50 -> (
+                "Moderate cushion. Boosting income retention toward 20–30% will lift your score significantly." to
+                    "মাঝারি স্থিতি। সঞ্চয়ের হার ২০–৩০%-এ বাড়ালে স্কোর উল্লেখযোগ্যভাবে বাড়বে।"
                 )
             else -> (
-                "Outflows exceed or closely match inflows. Consider reviewing your top categories." to
-                    "ব্যয় আয়ের সমতুল্য বা বেশি হচ্ছে। শীর্ষ খরচ কমানোর চেষ্টা করুন।"
+                "High spending relative to income or elevated debt/card utilization is weighing on your score." to
+                    "আয়ের তুলনায় অতিরিক্ত ব্যয় বা বেশি ঋণ/কার্ড ব্যবহার স্কোর কমিয়ে দিচ্ছে।"
                 )
         }
 
+        // Concrete steps to reach 95–100
+        val stepsEn = mutableListOf<String>()
+        val stepsBn = mutableListOf<String>()
+        if ((savingsRate ?: 0.0) < 30.0) {
+            stepsEn.add("Lift your savings rate to 30%+ to earn full 35/35 on Income Retention.")
+            stepsBn.add("আয় সংরক্ষণে পূর্ণ ৩৫/৩৫ পেতে সঞ্চয়ের হার ৩০%+ করুন।")
+        }
+        if (budgets.isEmpty()) {
+            stepsEn.add("Create monthly category budgets and stay within limits for 30/30.")
+            stepsBn.add("পূর্ণ ৩০/৩০ পেতে মাসিক বাজেট তৈরি করুন ও সীমার মধ্যে থাকুন।")
+        } else if (budgetPts < 28) {
+            stepsEn.add("Bring over-budget categories back under limit to unlock up to ${30 - budgetPts} more pts.")
+            stepsBn.add("বাজেট-অতিক্রান্ত খাতগুলো নিয়ন্ত্রণে এনে আরও ${CurrencyFormatter.convertToBanglaDigits((30 - budgetPts).toString())} পয়েন্ট যোগ করুন।")
+        }
+        if ((cardUtilPct ?: 0.0) > 10.0) {
+            stepsEn.add("Keep credit card utilization at or below 10% for top utilization points.")
+            stepsBn.add("সর্বোচ্চ পয়েন্ট পেতে ক্রেডিট কার্ড ব্যবহার ১০% বা তার নিচে রাখুন।")
+        }
+        if (totalBorrowedRemaining > 0.0) {
+            stepsEn.add("Pay down active borrowed debt below 20% of monthly income.")
+            stepsBn.add("সক্রিয় ঋণের পরিমাণ মাসিক আয়ের ২০%-এর নিচে নামিয়ে আনুন।")
+        }
+        if (activeGoals.isEmpty()) {
+            stepsEn.add("Add at least one active savings goal to remove the completeness cap.")
+            stepsBn.add("স্কোরের সীমা তুলতে অন্তত একটি সক্রিয় সঞ্চয় লক্ষ্য যোগ করুন।")
+        }
+        if (!hasPriorMonthHistory) {
+            stepsEn.add("Keep logging consistently into a second month to complete history scoring.")
+            stepsBn.add("ইতিহাস স্কোর সম্পূর্ণ করতে ধারাবাহিকভাবে পরের মাসেও লেনদেন যুক্ত করুন।")
+        }
+        if (stepsEn.isEmpty()) {
+            stepsEn.add("Maintain your current savings rate, budgets, and low utilization to stay at 95–100.")
+            stepsBn.add("৯৫–১০০ স্কোর ধরে রাখতে বর্তমান সঞ্চয়, বাজেট ও কম কার্ড ব্যবহার বজায় রাখুন।")
+        }
+
+        val subScores = listOf(
+            HealthSubScore(
+                key = "savings",
+                label = "Income Retention / Savings Rate",
+                labelBn = "আয় সংরক্ষণ / সঞ্চয়ের হার",
+                pointsEarned = savingsPts,
+                maxPoints = 35,
+                weightPct = 35,
+                detail = savingsDetailEn,
+                detailBn = savingsDetailBn,
+                hasData = inc > 0.0
+            ),
+            HealthSubScore(
+                key = "budget",
+                label = "Budget Adherence",
+                labelBn = "বাজেট অনুসরণ",
+                pointsEarned = budgetPts,
+                maxPoints = 30,
+                weightPct = 30,
+                detail = budgetDetailEn,
+                detailBn = budgetDetailBn,
+                hasData = budgets.isNotEmpty()
+            ),
+            HealthSubScore(
+                key = "debt_card",
+                label = "Debt & Card Utilization",
+                labelBn = "ঋণ ও কার্ড ব্যবহার",
+                pointsEarned = debtCardPts,
+                maxPoints = 25,
+                weightPct = 25,
+                detail = debtCardDetailEn,
+                detailBn = debtCardDetailBn,
+                hasData = hasUtilData
+            ),
+            HealthSubScore(
+                key = "consistency",
+                label = "Consistency & Completeness",
+                labelBn = "ধারাবাহিকতা ও সম্পূর্ণতা",
+                pointsEarned = consistencyPts,
+                maxPoints = 10,
+                weightPct = 10,
+                detail = consistencyDetailEn,
+                detailBn = consistencyDetailBn,
+                hasData = consistencyPts >= 8
+            )
+        )
+
         return FinancialHealthData(
-            score = rawScore,
+            score = finalScore,
             rating = rating,
             ratingBn = ratingBn,
             totalIncome = inc,
@@ -673,7 +953,22 @@ object InsightsCalculator {
             expenseToIncomeRatio = expToInc,
             budgetAdherencePct = adherencePct,
             explanation = explanation,
-            explanationBn = explanationBn
+            explanationBn = explanationBn,
+            letterGrade = letter,
+            hasActivity = true,
+            subScores = subScores,
+            rawScoreUncapped = rawSum,
+            scoreCap = scoreCap,
+            isCappedByCompleteness = isCapped,
+            missingDataNotes = missingNotesEn,
+            missingDataNotesBn = missingNotesBn,
+            creditCardUtilizationPct = cardUtilPct,
+            totalBorrowedRemaining = totalBorrowedRemaining,
+            debtToIncomePct = debtToIncomePct,
+            activeSavingsGoalsCount = activeGoals.size,
+            hasPriorMonthHistory = hasPriorMonthHistory,
+            nextGradeSteps = stepsEn,
+            nextGradeStepsBn = stepsBn
         )
     }
 

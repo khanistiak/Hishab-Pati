@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -80,6 +81,7 @@ import com.example.ui.components.CategoryIcon
 import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.formatCalculatorDisplayExpression
 import com.example.ui.components.formatEvaluatedNumber
+import com.example.ui.components.sheetSpringSettle
 import com.example.ui.screens.plan.ModalBottomSheetBackHandler
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.ExpenseRed
@@ -227,6 +229,7 @@ internal fun PayCreditCardBillSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .sheetSpringSettle(triggerKey = "pay_cc_bill_sheet")
                 .clip(sheetShape)
                 .heightIn(min = if (isCalculatorVisible) 460.dp else 0.dp)
                 .animateContentSize(animationSpec = tween(durationMillis = 200))
@@ -630,24 +633,14 @@ internal fun PayCreditCardBillSheet(
 
                                 Spacer(modifier = Modifier.width(10.dp))
 
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = primaryColor.copy(alpha = if (isDark) 0.22f else 0.12f),
-                                    border = BorderStroke(
-                                        width = 0.8.dp,
-                                        color = primaryColor.copy(alpha = if (isDark) 0.36f else 0.22f)
-                                    ),
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Calculate,
-                                            contentDescription = if (isBn) "ক্যালকুলেটর খুলুন" else "Open Calculator",
-                                            tint = primaryColor,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
+                                FlatEditorialIconBadge(
+                                    icon = Icons.Default.Calculate,
+                                    tint = primaryColor,
+                                    size = 40.dp,
+                                    iconSize = 20.dp,
+                                    contentDescription = if (isBn) "ক্যালকুলেটর খুলুন" else "Open Calculator",
+                                    isDark = isDark
+                                )
                             }
                         }
 

@@ -1,10 +1,20 @@
 package com.example.ui.screens.plan
 
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +26,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -25,40 +34,38 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.BeachAccess
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Savings
@@ -68,18 +75,14 @@ import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -94,32 +97,46 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.activity.compose.BackHandler
-import androidx.compose.ui.window.Dialog
+import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.SavingsGoalEntity
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.CalculatorEvaluator
+import com.example.ui.components.CalculatorKeypad
+import com.example.ui.components.CompactSwitch
 import com.example.ui.components.FrostedGlassSurface
+import com.example.ui.components.HishabPatiDatePickerDialog
+import com.example.ui.components.HishabPatiDatePickerStyle
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.formatCalculatorDisplayExpression
+import com.example.ui.screens.accounts.HishabPatiMiniAccountCard
+import com.example.ui.screens.transaction.WalletSelectionBottomSheet
+import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.round
 
 data class GoalColorOption(
     val name: String,
@@ -218,6 +235,78 @@ private fun formatGoalEditableAmount(amount: Double, allowZero: Boolean = false)
     }
 }
 
+private fun calculateAutoMonthlyContribution(
+    targetAmount: Double,
+    initialDeposit: Double,
+    deadlineMillis: Long?,
+    nowMillis: Long = System.currentTimeMillis()
+): Pair<Double, Int> {
+    if (targetAmount <= 0.0 || deadlineMillis == null) return 0.0 to 0
+    val remaining = (targetAmount - initialDeposit).coerceAtLeast(0.0)
+    if (remaining <= 0.0) return 0.0 to 0
+    val startToday = HishabPatiDatePickerStyle.startOfDayMillis(nowMillis)
+    val endDay = HishabPatiDatePickerStyle.startOfDayMillis(deadlineMillis)
+    val days = ((endDay - startToday) / 86_400_000.0).coerceAtLeast(1.0)
+    val months = round(days / 30.4375).toInt().coerceAtLeast(1)
+    return (remaining / months.toDouble()) to months
+}
+
+private data class SavingsGoalExtras(
+    val linkedWalletId: String = "",
+    val note: String = "",
+    val monthlyReminderEnabled: Boolean = false,
+    val customMonthlyContribution: Double = 0.0
+)
+
+private object SavingsGoalExtrasStore {
+    private const val PREFS = "hishab_pati_savings_goal_extras"
+    private const val KEY_MAP = "goal_extras_json"
+
+    fun load(context: Context, goalId: String): SavingsGoalExtras {
+        if (goalId.isBlank()) return SavingsGoalExtras()
+        return runCatching {
+            val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_MAP, null).orEmpty()
+            if (raw.isBlank()) return SavingsGoalExtras()
+            val obj = JSONObject(raw).optJSONObject(goalId) ?: return SavingsGoalExtras()
+            SavingsGoalExtras(
+                linkedWalletId = obj.optString("linkedWalletId", ""),
+                note = obj.optString("note", ""),
+                monthlyReminderEnabled = obj.optBoolean("monthlyReminderEnabled", false),
+                customMonthlyContribution = obj.optDouble("customMonthlyContribution", 0.0)
+                    .takeIf { !it.isNaN() && !it.isInfinite() } ?: 0.0
+            )
+        }.getOrDefault(SavingsGoalExtras())
+    }
+
+    fun save(context: Context, goalId: String, extras: SavingsGoalExtras) {
+        if (goalId.isBlank()) return
+        runCatching {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val root = runCatching {
+                val raw = prefs.getString(KEY_MAP, null).orEmpty()
+                if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            }.getOrDefault(JSONObject())
+            root.put(
+                goalId,
+                JSONObject().apply {
+                    put("linkedWalletId", extras.linkedWalletId)
+                    put("note", extras.note)
+                    put("monthlyReminderEnabled", extras.monthlyReminderEnabled)
+                    put("customMonthlyContribution", extras.customMonthlyContribution.coerceAtLeast(0.0))
+                }
+            )
+            prefs.edit().putString(KEY_MAP, root.toString()).apply()
+        }
+    }
+}
+
+private enum class GoalCalculatorTarget {
+    TARGET,
+    INITIAL_DEPOSIT,
+    MONTHLY_TARGET
+}
+
 @Composable
 fun NewSavingsGoalScreen(
     viewModel: MainViewModel,
@@ -227,6 +316,9 @@ fun NewSavingsGoalScreen(
 ) {
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
+    val widgetSettings by viewModel.widgetSettings.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
     val goalToEdit by viewModel.savingsGoalToEdit.collectAsState()
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val language = settings?.language ?: AppLanguage.ENGLISH
@@ -251,11 +343,13 @@ fun NewSavingsGoalScreen(
         scrollState = scrollState,
         initialGoal = goalToEdit,
         language = language,
-        handleBack = currentSubScreen == SubScreen.NEW_SAVINGS_GOAL
+        handleBack = currentSubScreen == SubScreen.NEW_SAVINGS_GOAL,
+        firstDayOfWeek = extendedSettings.startOfWeek,
+        accounts = accounts,
+        hideBalance = widgetSettings.hideBalance
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewSavingsGoalContent(
     currencySymbol: String = "৳",
@@ -266,27 +360,61 @@ fun NewSavingsGoalContent(
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     initialGoal: SavingsGoalEntity? = null,
     language: AppLanguage = AppLanguage.ENGLISH,
-    handleBack: Boolean = false
+    handleBack: Boolean = false,
+    firstDayOfWeek: Int = Calendar.SATURDAY,
+    accounts: List<AccountEntity> = emptyList(),
+    hideBalance: Boolean = false
 ) {
+    val context = LocalContext.current
+    val isBn = language == AppLanguage.BANGLA
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
     val rememberedInitialGoal = remember { initialGoal }
     val isEditMode = remember { initialGoal != null }
-    val initialDeadlineMillis = remember(rememberedInitialGoal?.id, rememberedInitialGoal?.targetDeadline, rememberedInitialGoal?.targetDeadlineStr) {
+    val initialExtras = remember(rememberedInitialGoal?.id) {
+        rememberedInitialGoal?.let { SavingsGoalExtrasStore.load(context, it.id) } ?: SavingsGoalExtras()
+    }
+    val initialDeadlineMillis = remember(
+        rememberedInitialGoal?.id,
+        rememberedInitialGoal?.targetDeadline,
+        rememberedInitialGoal?.targetDeadlineStr
+    ) {
         rememberedInitialGoal?.let { resolveGoalDeadlineMillis(it) }
     }
 
     var goalName by remember(rememberedInitialGoal?.id) {
         mutableStateOf(rememberedInitialGoal?.name ?: "")
     }
-    var targetAmountStr by remember(rememberedInitialGoal?.id) {
+    var targetAmountExpr by remember(rememberedInitialGoal?.id) {
         mutableStateOf(
             rememberedInitialGoal?.let { formatGoalEditableAmount(it.targetAmount) } ?: ""
         )
     }
-    var savedAmountStr by remember(rememberedInitialGoal?.id) {
+    var initialDepositExpr by remember(rememberedInitialGoal?.id) {
         mutableStateOf(
-            rememberedInitialGoal?.let { formatGoalEditableAmount(it.savedAmount, allowZero = true) } ?: ""
+            rememberedInitialGoal?.let { formatGoalEditableAmount(it.savedAmount, allowZero = false) } ?: ""
         )
     }
+    var customMonthlyExpr by remember(rememberedInitialGoal?.id) {
+        mutableStateOf(
+            if (initialExtras.customMonthlyContribution > 0.0) {
+                formatGoalEditableAmount(initialExtras.customMonthlyContribution)
+            } else {
+                ""
+            }
+        )
+    }
+    var linkedWalletId by remember(rememberedInitialGoal?.id) {
+        mutableStateOf(initialExtras.linkedWalletId)
+    }
+    var noteText by remember(rememberedInitialGoal?.id) {
+        mutableStateOf(initialExtras.note)
+    }
+    var monthlyReminderEnabled by remember(rememberedInitialGoal?.id) {
+        mutableStateOf(initialExtras.monthlyReminderEnabled)
+    }
+
+    var activeCalculatorTarget by remember { mutableStateOf<GoalCalculatorTarget?>(null) }
+    var showWalletPickerSheet by remember { mutableStateOf(false) }
 
     val themeColors = DefaultGoalThemeColors
     var selectedColorIndex by remember(initialGoal?.id) {
@@ -295,8 +423,6 @@ fun NewSavingsGoalContent(
         } ?: -1
         mutableIntStateOf(if (matched >= 0) matched else 0)
     }
-    var showAllColorsSheet by remember { mutableStateOf(false) }
-
     val goalIcons = DefaultGoalIcons
     var selectedIconIndex by remember(initialGoal?.id) {
         val matched = initialGoal?.let { goal ->
@@ -304,7 +430,7 @@ fun NewSavingsGoalContent(
         } ?: -1
         mutableIntStateOf(if (matched >= 0) matched else 0)
     }
-    var showAllIconsSheet by remember { mutableStateOf(false) }
+    var showCustomizeIconColorSheet by remember { mutableStateOf(false) }
 
     var selectedDeadlineMillis by remember(initialGoal?.id) {
         mutableStateOf<Long?>(initialDeadlineMillis)
@@ -313,7 +439,7 @@ fun NewSavingsGoalContent(
         mutableStateOf<String?>(if (initialDeadlineMillis != null) "Custom date" else null)
     }
     var deadlineError by remember { mutableStateOf<String?>(null) }
-    var showDatePickerDialog by remember { mutableStateOf(false) }
+    var showTimelinePickerSheet by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -329,14 +455,72 @@ fun NewSavingsGoalContent(
         wasImeVisible = isImeVisible
     }
 
-    BackHandler(
-        enabled = handleBack && !showDatePickerDialog && !showAllColorsSheet && !showAllIconsSheet
+    val targetAmtValue = remember(targetAmountExpr) {
+        (CurrencyFormatter.parseLocalizedDouble(targetAmountExpr) ?: CalculatorEvaluator.evaluate(targetAmountExpr))
+            .takeIf { !it.isNaN() && !it.isInfinite() }?.coerceAtLeast(0.0) ?: 0.0
+    }
+    val initialDepositValue = remember(initialDepositExpr) {
+        (CurrencyFormatter.parseLocalizedDouble(initialDepositExpr) ?: CalculatorEvaluator.evaluate(initialDepositExpr))
+            .takeIf { !it.isNaN() && !it.isInfinite() }?.coerceAtLeast(0.0) ?: 0.0
+    }
+    val customMonthlyValue = remember(customMonthlyExpr) {
+        (CurrencyFormatter.parseLocalizedDouble(customMonthlyExpr) ?: CalculatorEvaluator.evaluate(customMonthlyExpr))
+            .takeIf { !it.isNaN() && !it.isInfinite() }?.coerceAtLeast(0.0) ?: 0.0
+    }
+    val (autoMonthlyContribution, monthsUntilDeadline) = remember(
+        targetAmtValue,
+        initialDepositValue,
+        selectedDeadlineMillis
     ) {
-        if (isImeVisible || hasFocusedInput) {
-            keyboardController?.hide()
-            focusManager.clearFocus(force = true)
-        } else {
-            onBack()
+        calculateAutoMonthlyContribution(targetAmtValue, initialDepositValue, selectedDeadlineMillis)
+    }
+    val effectiveMonthlyContribution = if (customMonthlyValue > 0.0) customMonthlyValue else autoMonthlyContribution
+    val activeAccounts = remember(accounts) { accounts.filter { !it.isHidden } }
+    val selectedWallet = remember(activeAccounts, linkedWalletId) {
+        if (linkedWalletId.isBlank()) null else activeAccounts.firstOrNull { it.id == linkedWalletId }
+    }
+
+    val commitAndCloseCalculator: () -> Unit = {
+        when (activeCalculatorTarget) {
+            GoalCalculatorTarget.TARGET -> {
+                val evaluated = CalculatorEvaluator.evaluate(targetAmountExpr)
+                if (!evaluated.isNaN() && !evaluated.isInfinite() && evaluated > 0.0) {
+                    targetAmountExpr = formatGoalEditableAmount(evaluated)
+                } else if (targetAmountExpr.isNotBlank() && evaluated <= 0.0) {
+                    targetAmountExpr = ""
+                }
+            }
+            GoalCalculatorTarget.INITIAL_DEPOSIT -> {
+                val evaluated = CalculatorEvaluator.evaluate(initialDepositExpr)
+                if (!evaluated.isNaN() && !evaluated.isInfinite() && evaluated > 0.0) {
+                    initialDepositExpr = formatGoalEditableAmount(evaluated)
+                } else {
+                    initialDepositExpr = ""
+                }
+            }
+            GoalCalculatorTarget.MONTHLY_TARGET -> {
+                val evaluated = CalculatorEvaluator.evaluate(customMonthlyExpr)
+                if (!evaluated.isNaN() && !evaluated.isInfinite() && evaluated > 0.0) {
+                    customMonthlyExpr = formatGoalEditableAmount(evaluated)
+                } else {
+                    customMonthlyExpr = ""
+                }
+            }
+            null -> Unit
+        }
+        activeCalculatorTarget = null
+    }
+
+    BackHandler(
+        enabled = handleBack && !showTimelinePickerSheet && !showCustomizeIconColorSheet && !showWalletPickerSheet
+    ) {
+        when {
+            activeCalculatorTarget != null -> commitAndCloseCalculator()
+            isImeVisible || hasFocusedInput -> {
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+            }
+            else -> onBack()
         }
     }
 
@@ -350,18 +534,39 @@ fun NewSavingsGoalContent(
     val activeIcon = goalIcons[selectedIconIndex].icon
     val activeIconName = goalIcons[selectedIconIndex].name
 
-    val colorListState = rememberLazyListState()
-    val iconListState = rememberLazyListState()
-
-    LaunchedEffect(selectedColorIndex) {
-        colorListState.animateScrollToItem(selectedColorIndex)
+    if (showCustomizeIconColorSheet) {
+        GoalCustomizeIconColorSheet(
+            themeColors = themeColors,
+            goalIcons = goalIcons,
+            selectedColorIndex = selectedColorIndex,
+            selectedIconIndex = selectedIconIndex,
+            onSelectColor = { selectedColorIndex = it },
+            onSelectIcon = { selectedIconIndex = it },
+            language = language,
+            onDismiss = { showCustomizeIconColorSheet = false }
+        )
     }
 
-    LaunchedEffect(selectedIconIndex) {
-        iconListState.animateScrollToItem(selectedIconIndex)
+    if (showWalletPickerSheet) {
+        WalletSelectionBottomSheet(
+            title = if (isBn) "ওয়ালেট নির্বাচন করুন" else "Select Wallet",
+            subtitleTextOverride = if (isBn) {
+                "এই লক্ষ্যের সাথে সংযুক্ত করার জন্য একটি অ্যাকাউন্ট বাছুন"
+            } else {
+                "Choose an account to link with this goal"
+            },
+            selectedAccountId = linkedWalletId,
+            accounts = activeAccounts,
+            currencySymbol = currencySymbol,
+            hideBalance = hideBalance,
+            onSelectAccount = { acc ->
+                linkedWalletId = acc.id
+            },
+            onDismiss = { showWalletPickerSheet = false }
+        )
     }
 
-    if (showDatePickerDialog) {
+    if (showTimelinePickerSheet) {
         val defaultPickerMillis = remember(selectedDeadlineMillis, initialCustomPickerDateMillis) {
             initialCustomPickerDateMillis ?: selectedDeadlineMillis ?: run {
                 val cal = Calendar.getInstance()
@@ -369,640 +574,202 @@ fun NewSavingsGoalContent(
                 cal.timeInMillis
             }
         }
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = defaultPickerMillis
-        )
-
-        DatePickerDialog(
-            onDismissRequest = { showDatePickerDialog = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val pickedMillis = datePickerState.selectedDateMillis
-                        if (pickedMillis == null) {
-                            deadlineError = "Please select a valid date"
-                        } else if (!isValidGoalDeadline(pickedMillis)) {
-                            deadlineError = "Deadline cannot be in the past"
-                            showDatePickerDialog = false
-                        } else {
-                            selectedDeadlineMillis = pickedMillis
-                            selectedPresetLabel = "Custom date"
-                            deadlineError = null
-                            showDatePickerDialog = false
-                        }
-                    },
-                    modifier = Modifier.testTag("date_picker_confirm_button")
-                ) {
-                    Text("OK", fontWeight = FontWeight.Bold)
+        val minDeadlineMillis = remember(selectedDeadlineMillis, initialCustomPickerDateMillis) {
+            if (initialCustomPickerDateMillis != null) {
+                null
+            } else {
+                val today = System.currentTimeMillis()
+                selectedDeadlineMillis?.let { minOf(today, it) } ?: today
+            }
+        }
+        HishabPatiDatePickerDialog(
+            initialSelectedDateMillis = defaultPickerMillis,
+            onDateSelected = { pickedMillis ->
+                if (!isValidGoalDeadline(pickedMillis)) {
+                    deadlineError = if (isBn) "সময়সীমা অতীতের তারিখ হতে পারে না" else "Deadline cannot be in the past"
+                    showTimelinePickerSheet = false
+                } else {
+                    selectedDeadlineMillis = pickedMillis
+                    selectedPresetLabel = "Custom date"
+                    deadlineError = null
+                    showTimelinePickerSheet = false
                 }
             },
-            dismissButton = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (selectedDeadlineMillis != null) {
-                        TextButton(
-                            onClick = {
-                                selectedDeadlineMillis = null
-                                selectedPresetLabel = null
-                                deadlineError = null
-                                showDatePickerDialog = false
-                            },
-                            modifier = Modifier.testTag("date_picker_clear_button")
-                        ) {
-                            Text("Clear")
-                        }
-                    }
-                    TextButton(
-                        onClick = { showDatePickerDialog = false },
-                        modifier = Modifier.testTag("date_picker_cancel_button")
-                    ) {
-                        Text("Cancel")
-                    }
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+            onDismissRequest = { showTimelinePickerSheet = false },
+            language = language,
+            titleText = if (isBn) "লক্ষ্যের তারিখ" else "Target Date",
+            minDateMillis = minDeadlineMillis,
+            firstDayOfWeek = firstDayOfWeek
+        )
     }
 
-    if (showAllColorsSheet) {
-        Dialog(onDismissRequest = { showAllColorsSheet = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("all_colors_dialog")
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Select theme color",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+    Box(modifier = Modifier.fillMaxSize()) {
+        ScaffoldWithBottomAction(
+            onBack = onBack,
+            title = if (isEditMode) {
+                AppStrings.t("edit_savings_goal", language)
+            } else {
+                AppStrings.t("new_savings_goal", language)
+            },
+            language = language,
+            bottomAction = {
+                val buttonLabel = if (isEditMode) {
+                    AppStrings.t("save_changes", language)
+                } else {
+                    AppStrings.t("create_goal", language)
+                }
+                Button(
+                    onClick = {
+                        val amount = targetAmtValue
+                        val saved = if (isEditMode) {
+                            if (initialDepositExpr.isBlank()) initialGoal!!.savedAmount.coerceAtLeast(0.0)
+                            else initialDepositValue
+                        } else {
+                            initialDepositValue
+                        }
+                        val name = if (goalName.isBlank()) {
+                            initialGoal?.name ?: if (isBn) "আমার সঞ্চয় লক্ষ্য" else "My Savings Goal"
+                        } else {
+                            goalName.trim()
+                        }
+                        val isUnchangedExistingDeadline = isEditMode &&
+                            selectedDeadlineMillis != null &&
+                            selectedDeadlineMillis == initialDeadlineMillis
+                        val validDeadline = selectedDeadlineMillis?.takeIf {
+                            isUnchangedExistingDeadline || isValidGoalDeadline(it)
+                        }
+                        val validDeadlineStr = when {
+                            validDeadline == null -> ""
+                            isUnchangedExistingDeadline && !rememberedInitialGoal?.targetDeadlineStr.isNullOrBlank() ->
+                                rememberedInitialGoal!!.targetDeadlineStr
+                            else -> deadlineFormatter.format(Date(validDeadline))
+                        }
+                        val goalId = rememberedInitialGoal?.id ?: "goal_${System.currentTimeMillis()}"
+                        SavingsGoalExtrasStore.save(
+                            context = context,
+                            goalId = goalId,
+                            extras = SavingsGoalExtras(
+                                linkedWalletId = linkedWalletId,
+                                note = noteText.trim(),
+                                monthlyReminderEnabled = monthlyReminderEnabled,
+                                customMonthlyContribution = customMonthlyValue
+                            )
                         )
-                        IconButton(
-                            onClick = { showAllColorsSheet = false },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("close_all_colors_dialog")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close color picker"
+                        val resultGoal = if (rememberedInitialGoal != null) {
+                            rememberedInitialGoal.copy(
+                                name = name,
+                                targetAmount = amount,
+                                savedAmount = saved,
+                                themeColorHex = activeColorHex,
+                                iconName = activeIconName,
+                                targetDeadline = validDeadline,
+                                targetDeadlineStr = validDeadlineStr,
+                                isCompleted = amount > 0.0 && saved >= amount
+                            )
+                        } else {
+                            SavingsGoalEntity(
+                                id = goalId,
+                                name = name,
+                                targetAmount = amount,
+                                savedAmount = saved,
+                                themeColorHex = activeColorHex,
+                                iconName = activeIconName,
+                                targetDeadline = validDeadline,
+                                targetDeadlineStr = validDeadlineStr,
+                                createdAt = System.currentTimeMillis(),
+                                isCompleted = amount > 0.0 && saved >= amount
                             )
                         }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 320.dp)
-                            .testTag("all_colors_grid")
-                    ) {
-                        itemsIndexed(themeColors) { index, colorOption ->
-                            val isSelected = selectedColorIndex == index
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        selectedColorIndex = index
-                                        showAllColorsSheet = false
-                                    }
-                                    .padding(vertical = 6.dp, horizontal = 4.dp)
-                                    .testTag("all_colors_item_${colorOption.name.lowercase()}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(colorOption.color)
-                                        .then(
-                                            if (isSelected) {
-                                                Modifier.border(
-                                                    2.5.dp,
-                                                    MaterialTheme.colorScheme.onSurface,
-                                                    CircleShape
-                                                )
-                                            } else {
-                                                Modifier.border(
-                                                    1.dp,
-                                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
-                                                    CircleShape
-                                                )
-                                            }
-                                        )
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected ${colorOption.name}",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = colorOption.name,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                                        }
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showAllIconsSheet) {
-        Dialog(onDismissRequest = { showAllIconsSheet = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("all_icons_dialog")
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Select goal icon",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                        IconButton(
-                            onClick = { showAllIconsSheet = false },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("close_all_icons_dialog")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close icon picker"
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp)
-                            .testTag("all_icons_grid")
-                    ) {
-                        itemsIndexed(goalIcons) { index, iconItem ->
-                            val isSelected = selectedIconIndex == index
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        selectedIconIndex = index
-                                        showAllIconsSheet = false
-                                    }
-                                    .padding(vertical = 4.dp, horizontal = 2.dp)
-                                    .testTag("all_icons_item_${iconItem.name}")
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (isSelected) {
-                                        activeColor.copy(alpha = 0.22f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-                                    },
-                                    border = if (isSelected) {
-                                        BorderStroke(1.8.dp, activeColor)
-                                    } else {
-                                        BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
-                                    },
-                                    modifier = Modifier.size(46.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = iconItem.icon,
-                                            contentDescription = iconItem.label,
-                                            tint = if (isSelected) {
-                                                activeColor
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                                            },
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = iconItem.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                                        }
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    ScaffoldWithBottomAction(
-        onBack = onBack,
-        title = if (isEditMode) {
-            AppStrings.t("edit_savings_goal", language)
-        } else {
-            AppStrings.t("new_savings_goal", language)
-        },
-        bottomAction = {
-            Button(
-                onClick = {
-                    val amount = (CurrencyFormatter.parseLocalizedDouble(targetAmountStr) ?: 0.0).coerceAtLeast(0.0)
-                    val saved = if (isEditMode) {
-                        (CurrencyFormatter.parseLocalizedDouble(savedAmountStr) ?: initialGoal!!.savedAmount)
-                            .coerceAtLeast(0.0)
-                    } else {
-                        0.0
-                    }
-                    val name = if (goalName.isBlank()) {
-                        initialGoal?.name ?: "My Savings Goal"
-                    } else {
-                        goalName.trim()
-                    }
-                    val isUnchangedExistingDeadline = isEditMode &&
-                        selectedDeadlineMillis != null &&
-                        selectedDeadlineMillis == initialDeadlineMillis
-                    val validDeadline = selectedDeadlineMillis?.takeIf {
-                        isUnchangedExistingDeadline || isValidGoalDeadline(it)
-                    }
-                    val validDeadlineStr = when {
-                        validDeadline == null -> ""
-                        isUnchangedExistingDeadline && !rememberedInitialGoal?.targetDeadlineStr.isNullOrBlank() ->
-                            rememberedInitialGoal!!.targetDeadlineStr
-                        else -> deadlineFormatter.format(Date(validDeadline))
-                    }
-                    val resultGoal = if (rememberedInitialGoal != null) {
-                        rememberedInitialGoal.copy(
-                            name = name,
-                            targetAmount = amount,
-                            savedAmount = saved,
-                            themeColorHex = activeColorHex,
-                            iconName = activeIconName,
-                            targetDeadline = validDeadline,
-                            targetDeadlineStr = validDeadlineStr,
-                            isCompleted = amount > 0.0 && saved >= amount
-                        )
-                    } else {
-                        SavingsGoalEntity(
-                            id = "goal_${System.currentTimeMillis()}",
-                            name = name,
-                            targetAmount = amount,
-                            savedAmount = 0.0,
-                            themeColorHex = activeColorHex,
-                            iconName = activeIconName,
-                            targetDeadline = validDeadline,
-                            targetDeadlineStr = validDeadlineStr,
-                            createdAt = System.currentTimeMillis(),
-                            isCompleted = false
-                        )
-                    }
-                    onCreateGoal(resultGoal)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("create_goal_button"),
-                shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                Text(
-                    text = if (isEditMode) {
-                        AppStrings.t("save_changes", language)
-                    } else {
-                        AppStrings.t("create_goal", language)
+                        onCreateGoal(resultGoal)
                     },
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    ) { contentPadding ->
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .onFocusChanged { hasFocusedInput = it.hasFocus }
-                .padding(contentPadding)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 18.dp, vertical = 4.dp)
-                .testTag("new_savings_goal_form"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Compact Top Preview Icon
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .testTag("goal_preview_card"),
-                    shape = RoundedCornerShape(18.dp),
-                    color = activeColor.copy(alpha = 0.18f),
-                    border = BorderStroke(1.5.dp, activeColor.copy(alpha = 0.4f))
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = activeIcon,
-                            contentDescription = "Goal Preview: $activeIconName",
-                            tint = activeColor,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-            }
-
-            // Section 1: GOAL DETAILS
-            Text(
-                text = AppStrings.t("goal_details_section", language),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    letterSpacing = 1.sp,
-                    fontSize = 11.sp
-                )
-            )
-
-            TranslucentCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 14.dp
-            ) {
-                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .height(50.dp)
+                        .testTag("create_goal_button"),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
                     Text(
-                        text = AppStrings.t("goal_name_label", language),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    BasicTextField(
-                        value = goalName,
-                        onValueChange = { goalName = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .testTag("goal_name_input"),
-                        decorationBox = { innerTextField ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (goalName.isEmpty()) {
-                                    Text(
-                                        text = if (language == AppLanguage.BANGLA) "যেমন: জরুরি তহবিল" else "e.g. Dream Vacation",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 15.sp,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                                        )
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        }
+                        text = buttonLabel,
+                        fontFamily = bilingualFontFamily(buttonLabel, OutfitFontFamily),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
+        ) { contentPadding ->
+            Column(
+                modifier = modifier
+                    .fillMaxSize()
+                    .onFocusChanged { hasFocusedInput = it.hasFocus }
+                    .padding(contentPadding)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag("new_savings_goal_form"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Section 1: GOAL DETAILS
+                GoalSectionLabel(
+                    title = AppStrings.t("goal_details_section", language)
+                )
 
-            if (isEditMode) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TranslucentCard(
-                        modifier = Modifier.weight(1f),
-                        cornerRadius = 14.dp
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = AppStrings.t("target_amount_label", language),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "$currencySymbol ",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                BasicTextField(
-                                    value = targetAmountStr,
-                                    onValueChange = { targetAmountStr = it },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    textStyle = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 2.dp)
-                                        .testTag("goal_amount_input"),
-                                    decorationBox = { innerTextField ->
-                                        Box(contentAlignment = Alignment.CenterStart) {
-                                            if (targetAmountStr.isEmpty()) {
-                                                Text(
-                                                    text = "0.00",
-                                                    style = MaterialTheme.typography.titleMedium.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 15.sp,
-                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                                                    )
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    TranslucentCard(
-                        modifier = Modifier.weight(1f),
-                        cornerRadius = 14.dp
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = AppStrings.t("saved_amount_label", language),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "$currencySymbol ",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                BasicTextField(
-                                    value = savedAmountStr,
-                                    onValueChange = { savedAmountStr = it },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    textStyle = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 2.dp)
-                                        .testTag("goal_saved_amount_input"),
-                                    decorationBox = { innerTextField ->
-                                        Box(contentAlignment = Alignment.CenterStart) {
-                                            if (savedAmountStr.isEmpty()) {
-                                                Text(
-                                                    text = "0.00",
-                                                    style = MaterialTheme.typography.titleMedium.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 15.sp,
-                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                                                    )
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
+                // Goal Name Card with Circular Theme-Tinted Icon Badge on the Right
                 TranslucentCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 14.dp
+                    cornerRadius = 18.dp
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = AppStrings.t("target_amount_label", language),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            val goalNameLabel = AppStrings.t("goal_name_label", language)
                             Text(
-                                text = "$currencySymbol ",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = goalNameLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(goalNameLabel, OutfitFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp
+                                )
                             )
+                            Spacer(modifier = Modifier.height(3.dp))
                             BasicTextField(
-                                value = targetAmountStr,
-                                onValueChange = { targetAmountStr = it },
+                                value = goalName,
+                                onValueChange = { goalName = it },
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                textStyle = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = bilingualFontFamily(
+                                        goalName.ifEmpty { if (isBn) "জরুরি" else "Dream" },
+                                        OutfitFontFamily
+                                    ),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.5.sp,
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 2.dp)
-                                    .testTag("goal_amount_input"),
+                                    .testTag("goal_name_input"),
                                 decorationBox = { innerTextField ->
                                     Box(contentAlignment = Alignment.CenterStart) {
-                                        if (targetAmountStr.isEmpty()) {
+                                        if (goalName.isEmpty()) {
+                                            val placeholder = if (isBn) "যেমন: জরুরি তহবিল" else "e.g. Dream Vacation"
                                             Text(
-                                                text = "0.00",
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 16.sp,
-                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                                                )
+                                                text = placeholder,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontFamily = bilingualFontFamily(placeholder, OutfitFontFamily),
+                                                    fontSize = 15.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         innerTextField()
@@ -1010,325 +777,941 @@ fun NewSavingsGoalContent(
                                 }
                             )
                         }
-                    }
-                }
-            }
 
-            // Section 2: CUSTOMIZATION
-            Text(
-                text = AppStrings.t("customization_section", language),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    letterSpacing = 1.sp,
-                    fontSize = 11.sp
-                )
-            )
+                        Spacer(modifier = Modifier.width(10.dp))
 
-            // Theme color row + Show all
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = AppStrings.t("theme_color_label", language),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                    Text(
-                        text = AppStrings.t("show_all", language),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showAllColorsSheet = true }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                            .testTag("theme_color_show_all")
-                    )
-                }
-
-                LazyRow(
-                    state = colorListState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("theme_color_row"),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    itemsIndexed(themeColors) { index, colorOption ->
-                        val isSelected = selectedColorIndex == index
+                        // Circular theme-tinted Goal Icon badge -> opens merged Icon & Color sheet
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(34.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(colorOption.color)
-                                .clickable { selectedColorIndex = index }
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            2.5.dp,
-                                            MaterialTheme.colorScheme.onBackground,
-                                            CircleShape
-                                        )
+                                .clickable {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus(force = true)
+                                    activeCalculatorTarget = null
+                                    showCustomizeIconColorSheet = true
+                                }
+                                .testTag("goal_icon_color_badge")
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = activeColor.copy(alpha = if (isDark) 0.22f else 0.14f),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = activeIcon,
+                                        contentDescription = "Goal Icon: $activeIconName",
+                                        tint = activeColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Target Amount Card -> opens In-App Calculator on tap (no system keyboard)
+                GoalAmountCalculatorCard(
+                    label = AppStrings.t("target_amount_label", language),
+                    expression = targetAmountExpr,
+                    currencySymbol = currencySymbol,
+                    language = language,
+                    accentColor = activeColor,
+                    isActive = activeCalculatorTarget == GoalCalculatorTarget.TARGET,
+                    testTag = "goal_amount_input",
+                    onClick = {
+                        keyboardController?.hide()
+                        focusManager.clearFocus(force = true)
+                        activeCalculatorTarget = GoalCalculatorTarget.TARGET
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Section 2: TIMELINE
+                GoalSectionLabel(
+                    title = AppStrings.t("timeline_section", language)
+                )
+
+                TranslucentCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            keyboardController?.hide()
+                            focusManager.clearFocus(force = true)
+                            activeCalculatorTarget = null
+                            showTimelinePickerSheet = true
+                        }
+                        .testTag("deadline_card"),
+                    cornerRadius = 18.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularTintedIconBadge(
+                            icon = Icons.Default.CalendarMonth,
+                            tint = activeColor,
+                            contentDescription = if (isBn) "ক্যালেন্ডার" else "Calendar",
+                            isDark = isDark
+                        )
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            val deadlineLabel = AppStrings.t("target_deadline_optional", language)
+                            Text(
+                                text = deadlineLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(deadlineLabel, OutfitFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp
+                                )
+                            )
+                            Text(
+                                text = deadlineDisplay,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = bilingualFontFamily(deadlineDisplay, OutfitFontFamily),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = if (selectedDeadlineMillis != null) {
+                                        MaterialTheme.colorScheme.onSurface
                                     } else {
-                                        Modifier.border(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
-                                            CircleShape
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                    }
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("deadline_display_text")
+                            )
+                        }
+
+                        if (selectedDeadlineMillis != null) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        selectedDeadlineMillis = null
+                                        selectedPresetLabel = null
+                                        deadlineError = null
+                                    }
+                                    .testTag("clear_deadline_button")
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f),
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = if (isBn) "সময়সীমা মুছুন" else "Clear deadline",
+                                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(15.dp)
                                         )
                                     }
-                                )
-                                .testTag("theme_color_option_${colorOption.name.lowercase()}")
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = "Selected color ${colorOption.name}",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                }
                             }
-                        }
-                    }
-                }
-            }
-
-            // Goal icon row + Show all
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = AppStrings.t("goal_icon_label", language),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                    Text(
-                        text = AppStrings.t("show_all", language),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showAllIconsSheet = true }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                            .testTag("goal_icon_show_all")
-                    )
-                }
-
-                LazyRow(
-                    state = iconListState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("goal_icon_row"),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    itemsIndexed(goalIcons) { index, iconItem ->
-                        val isSelected = selectedIconIndex == index
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isSelected) {
-                                activeColor.copy(alpha = 0.22f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-                            },
-                            border = if (isSelected) {
-                                BorderStroke(1.8.dp, activeColor)
-                            } else {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
-                            },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .clickable { selectedIconIndex = index }
-                                .testTag("goal_icon_option_${iconItem.name}")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = iconItem.icon,
-                                    contentDescription = iconItem.name,
-                                    tint = if (isSelected) {
-                                        activeColor
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                                    },
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Section 3: TIMELINE
-            Text(
-                text = AppStrings.t("timeline_section", language),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    letterSpacing = 1.sp,
-                    fontSize = 11.sp
-                )
-            )
-
-            TranslucentCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showDatePickerDialog = true }
-                    .testTag("deadline_card"),
-                cornerRadius = 14.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFFFEF3C7),
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        } else {
                             Icon(
-                                imageVector = Icons.Default.CalendarMonth,
-                                contentDescription = "Calendar",
-                                tint = Color(0xFFD97706),
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                if (deadlineError != null) {
+                    Text(
+                        text = deadlineError!!,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = bilingualFontFamily(deadlineError!!, OutfitFontFamily),
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        modifier = Modifier.testTag("deadline_error_text")
+                    )
+                }
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = AppStrings.t("target_deadline_optional", language),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp
-                            )
-                        )
-                        Text(
-                            text = deadlineDisplay,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = if (selectedDeadlineMillis != null) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                                }
+                // Compact inline quick duration chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val quickOptions = listOf(
+                        Triple("3 Months", if (isBn) "৩ মাস" else "3 Months", 90),
+                        Triple("6 Months", if (isBn) "৬ মাস" else "6 Months", 180),
+                        Triple("1 Year", if (isBn) "১ বছর" else "1 Year", 365)
+                    )
+                    quickOptions.forEach { (key, displayLabel, days) ->
+                        val isSelected = selectedPresetLabel == key && selectedDeadlineMillis != null
+                        val tagSuffix = key.lowercase(Locale.US).replace(" ", "_")
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                keyboardController?.hide()
+                                focusManager.clearFocus(force = true)
+                                val cal = Calendar.getInstance()
+                                cal.add(Calendar.DAY_OF_YEAR, days)
+                                selectedDeadlineMillis = cal.timeInMillis
+                                selectedPresetLabel = key
+                                deadlineError = null
+                            },
+                            label = {
+                                Text(
+                                    text = displayLabel,
+                                    fontFamily = bilingualFontFamily(displayLabel, OutfitFontFamily),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .height(34.dp)
+                                .testTag("deadline_preset_$tagSuffix"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = activeColor.copy(alpha = if (isDark) 0.22f else 0.16f),
+                                selectedLabelColor = MaterialTheme.colorScheme.onSurface
                             ),
-                            modifier = Modifier.testTag("deadline_display_text")
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                selectedBorderColor = activeColor.copy(alpha = 0.55f)
+                            )
                         )
                     }
 
-                    if (selectedDeadlineMillis != null) {
-                        IconButton(
-                            onClick = {
-                                selectedDeadlineMillis = null
-                                selectedPresetLabel = null
-                                deadlineError = null
-                            },
-                            modifier = Modifier
-                                .size(30.dp)
-                                .testTag("clear_deadline_button")
-                        ) {
+                    val isCustomSelected = selectedPresetLabel == "Custom date" && selectedDeadlineMillis != null
+                    val customChipLabel = if (isBn) "নির্দিষ্ট তারিখ" else "Custom date"
+                    FilterChip(
+                        selected = isCustomSelected,
+                        onClick = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus(force = true)
+                            activeCalculatorTarget = null
+                            showTimelinePickerSheet = true
+                        },
+                        leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Clear deadline",
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Default.EditCalendar,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = customChipLabel,
+                                fontFamily = bilingualFontFamily(customChipLabel, OutfitFontFamily),
+                                fontSize = 12.sp,
+                                fontWeight = if (isCustomSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("deadline_preset_custom_date"),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = activeColor.copy(alpha = if (isDark) 0.22f else 0.16f),
+                            selectedLabelColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isCustomSelected,
+                            selectedBorderColor = activeColor.copy(alpha = 0.55f)
+                        )
+                    )
+                }
+
+                // Section 3: INITIAL SAVINGS & CONTRIBUTION (Bento Grouped Card)
+                GoalSectionLabel(
+                    title = if (isBn) "প্রাথমিক সঞ্চয় ও কিস্তি" else "INITIAL SAVINGS & CONTRIBUTION"
+                )
+
+                TranslucentCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 18.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // Row A: Initial deposit (optional) / Saved amount
+                        val initLabel = if (isEditMode) {
+                            AppStrings.t("saved_amount_label", language)
+                        } else {
+                            if (isBn) "প্রাথমিক জমা (ঐচ্ছিক)" else "Initial deposit (optional)"
+                        }
+                        val initSubtitle = if (isBn) "বিদ্যমান তহবিল দিয়ে শুরু করুন" else "Start with existing funds"
+                        val initDisplay = if (initialDepositValue > 0.0) {
+                            CurrencyFormatter.format(initialDepositValue, currencySymbol, language = language)
+                        } else {
+                            CurrencyFormatter.format(0.0, currencySymbol, language = language)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus(force = true)
+                                    activeCalculatorTarget = GoalCalculatorTarget.INITIAL_DEPOSIT
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("goal_saved_amount_input"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularTintedIconBadge(
+                                icon = Icons.Default.Savings,
+                                tint = IncomeGreen,
+                                contentDescription = initLabel,
+                                isDark = isDark
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = initLabel,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = bilingualFontFamily(initLabel, OutfitFontFamily),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = initSubtitle,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(initSubtitle, OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                                        fontSize = 11.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = initDisplay,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = bilingualFontFamily(initDisplay, OutfitFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = if (initialDepositValue > 0.0) IncomeGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f),
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = IncomeGreen.copy(alpha = if (isDark) 0.18f else 0.12f),
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Calculate,
+                                        contentDescription = if (isBn) "ক্যালকুলেটর খুলুন" else "Open calculator",
+                                        tint = IncomeGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                            thickness = 0.75.dp,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+
+                        // Row B: Monthly target contribution (auto-calculated or editable)
+                        val monthlyLabel = if (isBn) "মাসিক লক্ষ্য সঞ্চয়" else "Monthly target contribution"
+                        val monthlySubtitle = when {
+                            customMonthlyValue > 0.0 -> if (isBn) "কাস্টম মাসিক লক্ষ্য" else "Custom monthly target"
+                            monthsUntilDeadline > 0 -> {
+                                val mStr = if (isBn) CurrencyFormatter.convertToBanglaDigits(monthsUntilDeadline.toString()) else monthsUntilDeadline.toString()
+                                if (isBn) "$mStr মাসের সময়সীমা অনুযায়ী হিসাবকৃত" else "Auto-calculated over $mStr mo"
+                            }
+                            else -> if (isBn) "লক্ষ্য ও সময়সীমা দিলে হিসাব হবে" else "Auto-fills from target & timeline"
+                        }
+                        val monthSuffix = if (isBn) " / মাস" else " / month"
+                        val monthlyDisplay = CurrencyFormatter.format(effectiveMonthlyContribution, currencySymbol, language = language) + monthSuffix
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus(force = true)
+                                    activeCalculatorTarget = GoalCalculatorTarget.MONTHLY_TARGET
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("goal_monthly_contribution_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularTintedIconBadge(
+                                icon = Icons.Default.EventRepeat,
+                                tint = MaterialTheme.colorScheme.primary,
+                                contentDescription = monthlyLabel,
+                                isDark = isDark
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = monthlyLabel,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = bilingualFontFamily(monthlyLabel, OutfitFontFamily),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = monthlySubtitle,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(monthlySubtitle, OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                                        fontSize = 11.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = monthlyDisplay,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = bilingualFontFamily(monthlyDisplay, OutfitFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    color = if (effectiveMonthlyContribution > 0.0) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.50f)
+                                    },
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1
+                            )
+                            if (customMonthlyValue > 0.0) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .clickable { customMonthlyExpr = "" }
+                                        .testTag("reset_monthly_contribution_button")
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f),
+                                        modifier = Modifier.size(22.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = if (isBn) "স্বয়ংক্রিয় হিসাব" else "Reset to auto",
+                                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                            thickness = 0.75.dp,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+
+                        // Row C: Linked Wallet / Account (optional) with Hishab Pati signature mini-card thumbnail
+                        val walletTitle = if (isBn) "সংযুক্ত ওয়ালেট / অ্যাকাউন্ট (ঐচ্ছিক)" else "Linked Wallet / Account (optional)"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus(force = true)
+                                    activeCalculatorTarget = null
+                                    showWalletPickerSheet = true
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("goal_linked_wallet_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (selectedWallet != null) {
+                                HishabPatiMiniAccountCard(
+                                    account = selectedWallet,
+                                    currencySymbol = currencySymbol,
+                                    width = 46.dp,
+                                    height = 30.dp,
+                                    cornerRadius = 6.dp
+                                )
+                            } else {
+                                CircularTintedIconBadge(
+                                    icon = Icons.Default.AccountBalanceWallet,
+                                    tint = Color(0xFF0EA5E9),
+                                    contentDescription = walletTitle,
+                                    isDark = isDark
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = selectedWallet?.name ?: walletTitle,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = bilingualFontFamily(selectedWallet?.name ?: walletTitle, OutfitFontFamily),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val subText = if (selectedWallet != null) {
+                                    val balDisplay = if (hideBalance) {
+                                        "$currencySymbol••••••"
+                                    } else {
+                                        CurrencyFormatter.format(selectedWallet.balance, currencySymbol, language = language)
+                                    }
+                                    val inst = selectedWallet.institution.ifBlank { selectedWallet.type.name }
+                                    "$inst · $balDisplay"
+                                } else {
+                                    if (isBn) "অ্যাকাউন্ট / ওয়ালেট বাছাই করুন" else "Choose account / wallet"
+                                }
+                                Text(
+                                    text = subText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(subText, OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                                        fontSize = 11.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (selectedWallet != null) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable { linkedWalletId = "" }
+                                        .testTag("clear_linked_wallet_button")
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f),
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = if (isBn) "ওয়ালেট সরান" else "Unlink wallet",
+                                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Section 4: NOTES & REMINDERS (Bento Grouped Card)
+                GoalSectionLabel(
+                    title = if (isBn) "নোট ও রিমাইন্ডার" else "NOTES & REMINDERS"
+                )
+
+                TranslucentCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 18.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // Row A: Add note / reason (optional)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularTintedIconBadge(
+                                icon = Icons.AutoMirrored.Filled.Notes,
+                                tint = Color(0xFF8B5CF6),
+                                contentDescription = if (isBn) "নোট" else "Note",
+                                isDark = isDark
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            BasicTextField(
+                                value = noteText,
+                                onValueChange = { noteText = it },
+                                maxLines = 2,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = bilingualFontFamily(
+                                        noteText.ifEmpty { if (isBn) "কারণ" else "Reason" },
+                                        OutfitFontFamily
+                                    ),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("goal_note_input"),
+                                decorationBox = { innerTextField ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (noteText.isEmpty()) {
+                                            val notePlaceholder = if (isBn) "নোট বা কারণ লিখুন (ঐচ্ছিক)" else "Add note / reason (optional)"
+                                            Text(
+                                                text = notePlaceholder,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontFamily = bilingualFontFamily(notePlaceholder, OutfitFontFamily),
+                                                    fontSize = 13.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                }
+                            )
+                        }
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                            thickness = 0.75.dp,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+
+                        // Row B: Monthly reminder to save (toggle switch)
+                        val reminderTitle = if (isBn) "মাসিক সঞ্চয় রিমাইন্ডার" else "Monthly reminder to save"
+                        val reminderSub = if (isBn) "প্রতি মাসে সঞ্চয়ের কথা মনে করিয়ে দেবে" else "Gentle nudge each billing cycle"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { monthlyReminderEnabled = !monthlyReminderEnabled }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("goal_monthly_reminder_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularTintedIconBadge(
+                                icon = Icons.Default.NotificationsActive,
+                                tint = Color(0xFFF59E0B),
+                                contentDescription = reminderTitle,
+                                isDark = isDark
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = reminderTitle,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = bilingualFontFamily(reminderTitle, OutfitFontFamily),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = reminderSub,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(reminderSub, OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                                        fontSize = 11.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            CompactSwitch(
+                                checked = monthlyReminderEnabled,
+                                onCheckedChange = { monthlyReminderEnabled = it },
+                                modifier = Modifier.testTag("goal_monthly_reminder_switch")
                             )
                         }
                     }
                 }
-            }
 
-            if (deadlineError != null) {
-                Text(
-                    text = deadlineError!!,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    modifier = Modifier.testTag("deadline_error_text")
-                )
+                Spacer(modifier = Modifier.height(6.dp))
             }
+        }
 
-            // Quick preset chips + Custom date option
-            Row(
+        // Modal Dim Scrim + In-App CalculatorKeypad Bottom Sheet Overlay (no system keyboard)
+        val isCalcOpen = activeCalculatorTarget != null
+        val scrimTargetColor = when {
+            !isCalcOpen -> Color.Transparent
+            isDark -> Color.Black.copy(alpha = 0.56f)
+            else -> Color.Black.copy(alpha = 0.34f)
+        }
+        val animatedScrimColor by animateColorAsState(
+            targetValue = scrimTargetColor,
+            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+            label = "goal_amount_calc_scrim"
+        )
+        if (isCalcOpen || animatedScrimColor.alpha > 0.005f) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val quickOptions = listOf(
-                    "3 Months" to 90,
-                    "6 Months" to 180,
-                    "1 Year" to 365
+                    .fillMaxSize()
+                    .background(animatedScrimColor)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        commitAndCloseCalculator()
+                    }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = isCalcOpen,
+            enter = slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+            exit = slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+            ) + fadeOut(animationSpec = tween(durationMillis = 140)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+        ) {
+            val activeExpr = when (activeCalculatorTarget) {
+                GoalCalculatorTarget.INITIAL_DEPOSIT -> initialDepositExpr
+                GoalCalculatorTarget.MONTHLY_TARGET -> customMonthlyExpr
+                GoalCalculatorTarget.TARGET, null -> targetAmountExpr
+            }
+            CalculatorKeypad(
+                expression = activeExpr,
+                onExpressionChange = { nextExpr ->
+                    when (activeCalculatorTarget) {
+                        GoalCalculatorTarget.TARGET -> targetAmountExpr = nextExpr
+                        GoalCalculatorTarget.INITIAL_DEPOSIT -> initialDepositExpr = nextExpr
+                        GoalCalculatorTarget.MONTHLY_TARGET -> customMonthlyExpr = nextExpr
+                        null -> Unit
+                    }
+                },
+                onDone = { evaluated ->
+                    when (activeCalculatorTarget) {
+                        GoalCalculatorTarget.TARGET -> {
+                            targetAmountExpr = if (evaluated > 0.0) formatGoalEditableAmount(evaluated) else ""
+                        }
+                        GoalCalculatorTarget.INITIAL_DEPOSIT -> {
+                            initialDepositExpr = if (evaluated > 0.0) formatGoalEditableAmount(evaluated) else ""
+                        }
+                        GoalCalculatorTarget.MONTHLY_TARGET -> {
+                            customMonthlyExpr = if (evaluated > 0.0) formatGoalEditableAmount(evaluated) else ""
+                        }
+                        null -> Unit
+                    }
+                    activeCalculatorTarget = null
+                },
+                onDismiss = commitAndCloseCalculator,
+                language = language,
+                currencySymbol = currencySymbol
+            )
+        }
+    }
+}
+
+@Composable
+private fun GoalSectionLabel(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = bilingualFontFamily(title, OutfitFontFamily),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+            letterSpacing = 0.9.sp,
+            fontSize = 11.sp
+        ),
+        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+    )
+}
+
+@Composable
+private fun CircularTintedIconBadge(
+    icon: ImageVector,
+    tint: Color,
+    contentDescription: String?,
+    isDark: Boolean
+) {
+    Surface(
+        shape = CircleShape,
+        color = tint.copy(alpha = if (isDark) 0.20f else 0.13f),
+        modifier = Modifier.size(38.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GoalAmountCalculatorCard(
+    label: String,
+    expression: String,
+    currencySymbol: String,
+    language: AppLanguage,
+    accentColor: Color,
+    isActive: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    val isBn = language == AppLanguage.BANGLA
+
+    val formattedExpr = remember(expression, language) {
+        if (expression.isBlank()) "" else formatCalculatorDisplayExpression(expression, language)
+    }
+    val hasExprOp = expression.any { it in "+-×÷%" }
+    val evaluatedValue = remember(expression) {
+        CalculatorEvaluator.evaluate(expression).takeIf { !it.isNaN() && !it.isInfinite() } ?: 0.0
+    }
+    val zeroPlaceholder = if (isBn) CurrencyFormatter.convertToBanglaDigits("0") else "0"
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = if (isActive) {
+            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.06f)
+        } else if (isDark) {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+        } else {
+            Color.White.copy(alpha = 0.90f)
+        },
+        border = BorderStroke(
+            width = if (isActive) 1.5.dp else 1.dp,
+            color = if (isActive) {
+                MaterialTheme.colorScheme.primary
+            } else if (isDark) {
+                Color.White.copy(alpha = 0.09f)
+            } else {
+                Color(0x166366F1)
+            }
+        ),
+        modifier = modifier.testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = bilingualFontFamily(label, OutfitFontFamily),
+                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                quickOptions.forEach { (label, days) ->
-                    val isSelected = selectedPresetLabel == label && selectedDeadlineMillis != null
-                    val tagSuffix = label.lowercase(Locale.US).replace(" ", "_")
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            val cal = Calendar.getInstance()
-                            cal.add(Calendar.DAY_OF_YEAR, days)
-                            selectedDeadlineMillis = cal.timeInMillis
-                            selectedPresetLabel = label
-                            deadlineError = null
-                        },
-                        label = { Text(label, fontSize = 12.sp) },
-                        modifier = Modifier
-                            .height(32.dp)
-                            .testTag("deadline_preset_$tagSuffix"),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = activeColor.copy(alpha = 0.18f),
-                            selectedLabelColor = MaterialTheme.colorScheme.onSurface
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = currencySymbol,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = if (formattedExpr.isEmpty()) {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
                         )
+                    )
+                    val displayStr = formattedExpr.ifEmpty { zeroPlaceholder }
+                    Text(
+                        text = displayStr,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = bilingualFontFamily(displayStr, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = if (formattedExpr.isEmpty()) {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.36f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (hasExprOp && evaluatedValue > 0.0) {
+                        val eqText = "= ${CurrencyFormatter.format(evaluatedValue, currencySymbol, language = language)}"
+                        Text(
+                            text = eqText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = bilingualFontFamily(eqText, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = CircleShape,
+                color = accentColor.copy(alpha = if (isDark) 0.20f else 0.13f),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Calculate,
+                        contentDescription = if (isBn) "ক্যালকুলেটর খুলুন" else "Open calculator",
+                        tint = accentColor,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
-
-                val isCustomSelected = selectedPresetLabel == "Custom date" && selectedDeadlineMillis != null
-                FilterChip(
-                    selected = isCustomSelected,
-                    onClick = { showDatePickerDialog = true },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.EditCalendar,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    },
-                    label = { Text("Custom date", fontSize = 12.sp) },
-                    modifier = Modifier
-                        .height(32.dp)
-                        .testTag("deadline_preset_custom_date"),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = activeColor.copy(alpha = 0.18f),
-                        selectedLabelColor = MaterialTheme.colorScheme.onSurface
-                    )
-                )
             }
         }
     }
@@ -1338,6 +1721,7 @@ fun NewSavingsGoalContent(
 fun ScaffoldWithBottomAction(
     onBack: () -> Unit,
     title: String,
+    language: AppLanguage = AppLanguage.ENGLISH,
     bottomAction: @Composable () -> Unit,
     content: @Composable (PaddingValues) -> Unit
 ) {
@@ -1349,7 +1733,7 @@ fun ScaffoldWithBottomAction(
         content(
             PaddingValues(
                 top = 64.dp + topInset,
-                bottom = 76.dp + bottomInset
+                bottom = 78.dp + bottomInset
             )
         )
 
@@ -1364,37 +1748,46 @@ fun ScaffoldWithBottomAction(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 2.dp,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(40.dp)
-                        .testTag("close_goal_screen_button"),
-                    onClick = onBack
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBack)
+                        .testTag("close_goal_screen_button")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = AppStrings.t("close", language),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = bilingualFontFamily(title, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
                         color = MaterialTheme.colorScheme.onBackground
-                    )
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

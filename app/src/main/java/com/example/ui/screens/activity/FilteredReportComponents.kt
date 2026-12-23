@@ -1,12 +1,20 @@
 package com.example.ui.screens.activity
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -31,14 +39,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.example.ui.components.AnimatedAmountText
 import com.example.ui.components.BalancedTwoSlotMetaRow
 import com.example.ui.components.HishabPatiCustomDateRangePickerDialog
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -143,6 +154,17 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private fun LazyItemScope.filteredReportItemAnimModifier(motionEnabled: Boolean): Modifier =
+    if (motionEnabled) {
+        Modifier.animateItem(
+            fadeInSpec = tween(200),
+            placementSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f),
+            fadeOutSpec = tween(150)
+        )
+    } else {
+        Modifier
+    }
 
 data class BalancePoint(
     val timestamp: Long,
@@ -1408,7 +1430,20 @@ fun ApplyFiltersBottomSheet(
                 }
 
                 // If All Categories toggle is OFF, show category selection chips
-                AnimatedVisibility(visible = !tempAllCategories) {
+                val sheetMotionEnabled = rememberMotionEnabled()
+                AnimatedVisibility(
+                    visible = !tempAllCategories,
+                    enter = if (sheetMotionEnabled) {
+                        expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                    } else {
+                        EnterTransition.None
+                    },
+                    exit = if (sheetMotionEnabled) {
+                        shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                    } else {
+                        ExitTransition.None
+                    }
+                ) {
                     val effectiveSortTypes = categorySortTypes ?: mapOf(
                         com.example.ui.util.CategoryOrderingUtil.TAB_EXPENSE to com.example.data.local.UserSettingsPreferences.loadCategorySortType(context, com.example.ui.util.CategoryOrderingUtil.TAB_EXPENSE),
                         com.example.ui.util.CategoryOrderingUtil.TAB_INCOME to com.example.data.local.UserSettingsPreferences.loadCategorySortType(context, com.example.ui.util.CategoryOrderingUtil.TAB_INCOME),
@@ -1527,10 +1562,10 @@ fun ApplyFiltersBottomSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val isDarkBadge = MaterialTheme.colorScheme.background.luminance() < 0.5f
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isAllWallets) allWalletsColor else allWalletsColor.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, if (isAllWallets) allWalletsColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                    color = if (isAllWallets) allWalletsColor else allWalletsColor.copy(alpha = if (isDarkBadge) 0.18f else 0.14f),
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -1576,10 +1611,10 @@ fun ApplyFiltersBottomSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val isDarkItemBadge = MaterialTheme.colorScheme.background.luminance() < 0.5f
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isSelected) walletColor else walletColor.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, if (isSelected) walletColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                    color = if (isSelected) walletColor else walletColor.copy(alpha = if (isDarkItemBadge) 0.18f else 0.14f),
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -2028,6 +2063,8 @@ fun FilteredReportContent(
         bottomNavClearance = 104.dp
     )
 
+    val motionEnabled = rememberMotionEnabled()
+
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -2184,20 +2221,27 @@ fun FilteredReportContent(
                 }
 
                 // Far right: Show the currently filtered total amount
-                Text(
+                AnimatedAmountText(
                     text = CurrencyFormatter.format(
                         effectiveReportTotal,
                         currencySymbol,
                         false,
                         language
                     ),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 16.sp
-                    ),
+                    motionEnabled = motionEnabled,
+                    durationMillis = 160,
+                    contentAlignment = Alignment.CenterEnd,
                     modifier = Modifier.testTag("report_filtered_transactions_total")
-                )
+                ) { animatedEffectiveTotal ->
+                    Text(
+                        text = animatedEffectiveTotal,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 16.sp
+                        )
+                    )
+                }
             }
         }
 
@@ -2208,6 +2252,7 @@ fun FilteredReportContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .then(filteredReportItemAnimModifier(motionEnabled))
                         .testTag("report_empty_state")
                 ) {
                     Column(
@@ -2261,7 +2306,8 @@ fun FilteredReportContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 6.dp),
+                            .padding(horizontal = 24.dp, vertical = 6.dp)
+                            .then(filteredReportItemAnimModifier(motionEnabled)),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2316,8 +2362,19 @@ fun FilteredReportContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .then(filteredReportItemAnimModifier(motionEnabled))
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .animateContentSize(
+                                    animationSpec = if (motionEnabled) {
+                                        tween(180, easing = FastOutSlowInEasing)
+                                    } else {
+                                        snap()
+                                    }
+                                )
+                        ) {
                             txsInDate.forEachIndexed { index, tx ->
                                 if (index > 0) {
                                     HorizontalDivider(
@@ -2648,8 +2705,16 @@ fun FilteredReportContent(
             // Quick Period Tabs (expandable presets below the filter controls, if expanded)
             AnimatedVisibility(
                 visible = isDatePresetsExpanded,
-                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
-                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                enter = if (motionEnabled) {
+                    expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (motionEnabled) {
+                    shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                } else {
+                    ExitTransition.None
+                }
             ) {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),

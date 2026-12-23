@@ -67,6 +67,7 @@ import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.SubcategoryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AppLanguage
+import com.example.ui.components.budgetWarningPulse
 import com.example.ui.theme.LocalThemeColorOption
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
@@ -578,6 +579,7 @@ internal fun AssignedBudgetPreviewCard(
                         )
                     }
                 }
+                val isBudgetWarning = (pctInt != null && pctInt >= 80) && !excludeFromBudgets
                 Text(
                     text = statusLabel,
                     style = MaterialTheme.typography.bodySmall.copy(
@@ -592,7 +594,11 @@ internal fun AssignedBudgetPreviewCard(
                         fontFeatureSettings = "tnum"
                     ),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.budgetWarningPulse(
+                        isWarning = isBudgetWarning,
+                        triggerKey = statusLabel
+                    )
                 )
             }
 
@@ -612,6 +618,10 @@ internal fun AssignedBudgetPreviewCard(
                             fontWeight = FontWeight.ExtraBold,
                             color = animatedAccent,
                             fontFeatureSettings = "tnum"
+                        ),
+                        modifier = Modifier.budgetWarningPulse(
+                            isWarning = pctInt >= 80,
+                            triggerKey = pctInt
                         )
                     )
                     Spacer(modifier = Modifier.height(3.dp))

@@ -1,6 +1,10 @@
 package com.example.ui.screens.plan
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -68,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.SubcategoryEntity
+import com.example.ui.components.rememberMotionEnabled
 import com.example.data.model.AppLanguage
 import com.example.ui.components.deduplicateIconKeys
 import com.example.ui.components.getIconForName
@@ -761,10 +766,19 @@ fun BudgetMultiCategoryPickerCard(
                             }
                         }
 
+                        val drawerMotionEnabled = rememberMotionEnabled()
                         AnimatedVisibility(
                             visible = isExpanded,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
+                            enter = if (drawerMotionEnabled) {
+                                expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                            } else {
+                                EnterTransition.None
+                            },
+                            exit = if (drawerMotionEnabled) {
+                                shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                            } else {
+                                ExitTransition.None
+                            }
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),

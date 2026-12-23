@@ -67,6 +67,7 @@ import com.example.ui.SubScreen
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.emptyStateIllustrationDrift
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.navigation.rememberScreenLazyListState
@@ -371,6 +372,7 @@ fun SpendingStreakScreen(
                         accentColor = currentAccent,
                         icon = Icons.Default.LocalFireDepartment,
                         isDarkTheme = isDarkTheme,
+                        floatIcon = !summary.hasExpenses,
                         modifier = Modifier.weight(1f)
                     )
                     StreakSummaryTile(
@@ -633,15 +635,39 @@ fun SpendingStreakScreen(
                             } else {
                                 "Your day-by-day streak breakdown will appear here once you log expenses."
                             }
-                            Text(
-                                text = emptyDaysText,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = bilingualFontFamily(emptyDaysText, OutfitFontFamily),
-                                    fontSize = 12.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.padding(vertical = 6.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = primaryColor.copy(alpha = if (isDarkTheme) 0.16f else 0.10f),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.LocalFireDepartment,
+                                            contentDescription = null,
+                                            tint = primaryTint,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .emptyStateIllustrationDrift(amplitudeDp = 4.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = emptyDaysText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(emptyDaysText, OutfitFontFamily),
+                                        fontSize = 12.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         } else {
                             // Visual Pill Strip (Oldest -> Newest)
                             Row(
@@ -976,6 +1002,7 @@ private fun StreakSummaryTile(
     accentColor: Color,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     isDarkTheme: Boolean,
+    floatIcon: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val tileShape = RoundedCornerShape(18.dp)
@@ -1008,7 +1035,9 @@ private fun StreakSummaryTile(
                     imageVector = icon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier
+                        .size(14.dp)
+                        .emptyStateIllustrationDrift(enabled = floatIcon, amplitudeDp = 4.dp)
                 )
                 Text(
                     text = label,

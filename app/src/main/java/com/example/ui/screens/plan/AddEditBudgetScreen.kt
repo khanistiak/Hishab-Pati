@@ -2,7 +2,10 @@ package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -38,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -88,6 +92,7 @@ import com.example.ui.components.HishabPatiDatePickerDialog
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.getIconForName
 import com.example.ui.components.pill3DActive
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.components.segmentedTrackBackground
@@ -752,27 +757,14 @@ fun AddEditBudgetScreen(
                                     }
                                 }
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(
-                                                    activeBrandPrimary.copy(alpha = 0.16f),
-                                                    activeBrandSecondary.copy(alpha = 0.16f)
-                                                )
-                                            )
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Calculate,
-                                        contentDescription = AppStrings.t("target_limit_label", language),
-                                        tint = if (isDark) activeBrandDarkText else activeBrandPrimary,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
+                                FlatEditorialIconBadge(
+                                    icon = Icons.Default.Calculate,
+                                    tint = if (isDark) activeBrandDarkText else activeBrandPrimary,
+                                    size = 42.dp,
+                                    iconSize = 21.dp,
+                                    contentDescription = AppStrings.t("target_limit_label", language),
+                                    isDark = isDark
+                                )
                             }
                         }
                     }
@@ -983,7 +975,20 @@ fun AddEditBudgetScreen(
                             }
 
                             // Inline validation error when endDate < startDate
-                            AnimatedVisibility(visible = !isDateRangeValid) {
+                            val motionEnabled = rememberMotionEnabled()
+                            AnimatedVisibility(
+                                visible = !isDateRangeValid,
+                                enter = if (motionEnabled) {
+                                    expandVertically(tween(180, easing = FastOutSlowInEasing)) + fadeIn(tween(160))
+                                } else {
+                                    EnterTransition.None
+                                },
+                                exit = if (motionEnabled) {
+                                    shrinkVertically(tween(160, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
+                                } else {
+                                    ExitTransition.None
+                                }
+                            ) {
                                 val errMsg = AppStrings.t("end_date_before_start_error", language)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1309,10 +1314,19 @@ fun AddEditBudgetScreen(
 
                     // 5. Enable Subcategories Toggle & Multi-Category Picker (Automatic Mode)
                     item {
+                        val pickerMotionEnabled = rememberMotionEnabled()
                         AnimatedVisibility(
                             visible = !isManualMode,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
+                            enter = if (pickerMotionEnabled) {
+                                expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                            } else {
+                                EnterTransition.None
+                            },
+                            exit = if (pickerMotionEnabled) {
+                                shrinkVertically(tween(190, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+                            } else {
+                                ExitTransition.None
+                            }
                         ) {
                             BudgetMultiCategoryPickerCard(
                                 categories = expenseCategories,

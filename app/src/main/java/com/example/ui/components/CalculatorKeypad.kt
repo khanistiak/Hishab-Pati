@@ -1,8 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -58,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import java.util.Stack
+import kotlin.math.abs
 import com.example.ui.util.AppHaptics
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
@@ -488,21 +495,47 @@ fun CalculatorKeypad(
     val buttonShape = RoundedCornerShape(if (isCompactHeight) 14.dp else 16.dp)
     val buttonHeight = when {
         compactMode && configuration.screenHeightDp >= 680 -> 48.dp
-        isCompactHeight -> 45.dp
+        isCompactHeight -> 48.dp
         else -> 52.dp
     }
     val buttonSpacing = if (isCompactHeight) 7.dp else 9.dp
 
     val liveValue = remember(expression) { CalculatorEvaluator.evaluate(expression) }
     val hasCalcOp = expression.contains("+") || expression.contains("-") ||
-        expression.contains("×") || expression.contains("÷") || expression.contains("%")
+        expression.contains("×") || expression.contains("÷") ||
+        expression.contains("%") || expression.contains("(") || expression.contains(")")
     val formattedLiveDisplay = remember(expression, language) {
         formatCalculatorDisplayExpression(expression, language)
+    }
+
+    val topRimBrush = remember(isDark, sheetBorderColor) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (isDark) 0.24f else 0.90f),
+                0.16f to sheetBorderColor.copy(alpha = if (isDark) 0.55f else 0.65f),
+                0.55f to sheetBorderColor.copy(alpha = if (isDark) 0.20f else 0.24f),
+                1.0f to Color.Transparent
+            )
+        )
+    }
+    val topInnerHighlightBrush = remember(isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDark) 0.06f else 0.40f),
+                Color.Transparent
+            )
+        )
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .crystalOuterShadow(
+                shape = shape,
+                color = Color.Black.copy(alpha = if (isDark) 0.44f else 0.16f),
+                blurSpread = 22.dp,
+                offsetY = (-4).dp
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -512,141 +545,205 @@ fun CalculatorKeypad(
         color = sheetBg,
         border = BorderStroke(
             width = 1.dp,
-            color = sheetBorderColor
+            brush = topRimBrush
         ),
-        shadowElevation = 10.dp,
+        shadowElevation = if (isDark) 12.dp else 8.dp,
         tonalElevation = 0.dp
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
-                .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = if (compactMode) 12.dp else 14.dp
-                )
-        ) {
-            // Drag handle (36.dp × 4.dp) & Dismiss Chevron
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle top-edge inner specular sheen along the sheet lip
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isRoyalIndigo) {
-                                if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1)
-                            } else {
-                                if (isDark) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                            }
-                        )
-                        .align(Alignment.Center)
-                )
+                    .height(14.dp)
+                    .background(topInnerHighlightBrush)
+            )
 
-                Surface(
-                    onClick = { currentOnDismiss() },
-                    modifier = Modifier
-                        .size(34.dp)
-                        .align(Alignment.CenterEnd)
-                        .testTag("calculator_dismiss_button"),
-                    shape = CircleShape,
-                    color = numberBtnBg,
-                    border = numberBtnBorder,
-                    shadowElevation = if (isDark) 0.dp else 1.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isBn) "কী-প্যাড লুকান" else "Collapse Keypad",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            // Dedicated Live Amount Display Card inside the top of the calculator sheet
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = liveDisplayBg,
-                border = BorderStroke(
-                    width = 1.25.dp,
-                    color = if (isDark) themePrimary.copy(alpha = 0.42f) else themePrimary.copy(alpha = 0.24f)
-                ),
-                shadowElevation = if (isDark) 0.dp else 1.5.dp,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = if (isCompactHeight) 8.dp else 10.dp)
-                    .testTag("calculator_live_amount_display")
+                    .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = if (compactMode) 12.dp else 14.dp
+                    )
             ) {
-                Row(
+                // Drag handle (36.dp × 4.dp) & Dismiss Chevron
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 9.dp else 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(top = 2.dp, bottom = 6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = currencySymbol,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = operatorTextColor,
-                                fontSize = 22.sp
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = formattedLiveDisplay,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontFamily = bilingualFontFamily(formattedLiveDisplay, OutfitFontFamily),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = if (formattedLiveDisplay.length > 12) 20.sp else 26.sp,
-                                color = if (expression.isBlank()) {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                    Box(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isRoyalIndigo) {
+                                    if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1)
                                 } else {
-                                    numberTextColor
-                                },
-                                fontFeatureSettings = "tnum"
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                                    if (isDark) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                                }
+                            )
+                            .align(Alignment.Center)
+                    )
 
-                    if (hasCalcOp && liveValue > 0.0) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        val evaluatedLabel = "= ${CurrencyFormatter.format(liveValue, currencySymbol, language = language)}"
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = liveResultBadgeBg,
-                            border = BorderStroke(0.75.dp, themePrimary.copy(alpha = if (isDark) 0.34f else 0.20f))
-                        ) {
-                            Text(
-                                text = evaluatedLabel,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = bilingualFontFamily(evaluatedLabel, OutfitFontFamily),
-                                    fontWeight = FontWeight.Bold,
-                                    color = operatorTextColor,
-                                    fontSize = 13.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    Surface(
+                        onClick = { currentOnDismiss() },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .align(Alignment.CenterEnd)
+                            .testTag("calculator_dismiss_button"),
+                        shape = CircleShape,
+                        color = numberBtnBg,
+                        border = numberBtnBorder,
+                        shadowElevation = if (isDark) 0.dp else 1.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = if (isBn) "কী-প্যাড লুকান" else "Collapse Keypad",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
-            }
+
+                // Dedicated Live Amount Display Card showing active math expression + evaluated result
+                val motionEnabled = rememberMotionEnabled()
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = liveDisplayBg,
+                    border = BorderStroke(
+                        width = 1.25.dp,
+                        color = if (isDark) themePrimary.copy(alpha = 0.42f) else themePrimary.copy(alpha = 0.24f)
+                    ),
+                    shadowElevation = if (isDark) 0.dp else 1.5.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (isCompactHeight) 8.dp else 10.dp)
+                        .testTag("calculator_live_amount_display")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(
+                                animationSpec = if (motionEnabled) {
+                                    tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                                } else {
+                                    snap()
+                                }
+                            )
+                            .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 9.dp else 11.dp)
+                    ) {
+                        AnimatedVisibility(
+                            visible = hasCalcOp,
+                            enter = if (motionEnabled) {
+                                expandVertically(tween(160, easing = FastOutSlowInEasing)) + fadeIn(tween(150))
+                            } else {
+                                androidx.compose.animation.EnterTransition.None
+                            },
+                            exit = if (motionEnabled) {
+                                shrinkVertically(tween(140, easing = FastOutSlowInEasing)) + fadeOut(tween(120))
+                            } else {
+                                androidx.compose.animation.ExitTransition.None
+                            }
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AnimatedAmountText(
+                                        text = formattedLiveDisplay,
+                                        motionEnabled = motionEnabled,
+                                        durationMillis = 140,
+                                        modifier = Modifier.weight(1f)
+                                    ) { animatedExpr ->
+                                        Text(
+                                            text = animatedExpr,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontFamily = bilingualFontFamily(animatedExpr, OutfitFontFamily),
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.5.sp,
+                                                color = operatorTextColor.copy(alpha = 0.92f),
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = liveResultBadgeBg
+                                    ) {
+                                        Text(
+                                            text = "=",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = OutfitFontFamily,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = operatorTextColor,
+                                                fontSize = 11.sp
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(3.dp))
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = currencySymbol,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = bilingualFontFamily(currencySymbol, OutfitFontFamily),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = operatorTextColor,
+                                    fontSize = 22.sp
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            val mainDisplayText = if (hasCalcOp) {
+                                val absFormatted = CurrencyFormatter.format(abs(liveValue), "", language = language).trim()
+                                if (liveValue < 0.0) "-$absFormatted" else absFormatted
+                            } else {
+                                formattedLiveDisplay
+                            }
+                            AnimatedAmountText(
+                                text = mainDisplayText,
+                                motionEnabled = motionEnabled,
+                                durationMillis = 150,
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) { animatedMain ->
+                                Text(
+                                    text = animatedMain,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = bilingualFontFamily(animatedMain, OutfitFontFamily),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = if (animatedMain.length > 13) 20.sp else 26.sp,
+                                        color = if (expression.isBlank()) {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                                        } else {
+                                            numberTextColor
+                                        },
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
 
             // Row 1: C, ( ), %, ÷
             Row(
@@ -922,10 +1019,13 @@ fun CalculatorKeypad(
 
             Spacer(modifier = Modifier.height(buttonSpacing))
 
-            // Row 5: ., 0, ⌫, ✓ Done
+            // Row 5: ., 0, ⌫, ✓ Done (strictly matched height & corner radius parity with upper rows)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(buttonSpacing)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(buttonHeight),
+                horizontalArrangement = Arrangement.spacedBy(buttonSpacing),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 // .
                 CalcButton(
@@ -996,61 +1096,62 @@ fun CalculatorKeypad(
                     }
                 )
 
-                // ✓ Done (Theme-reactive CTA gradient preserving Royal Indigo-to-Violet)
+                // ✓ Done (Locked height, corner radius, and elevation parity with adjacent keys)
                 val doneLabel = AppStrings.t("done", language)
-                Box(
+                Surface(
+                    onClick = {
+                        AppHaptics.performTap(view, hapticsEnabled)
+                        val latestExpr = exprHolder.current
+                        val result = CalculatorEvaluator.evaluate(latestExpr)
+                        val committedStr = formatEvaluatedNumber(result)
+                        emitExpression(committedStr)
+                        currentOnDone(result)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .height(buttonHeight)
-                        .shadow(
-                            elevation = if (isDark) 2.dp else 4.dp,
-                            shape = buttonShape,
-                            spotColor = themePrimary.copy(alpha = 0.34f),
-                            ambientColor = themePrimary.copy(alpha = 0.14f)
-                        )
-                        .clip(buttonShape)
-                        .background(doneGradient)
-                        .border(
-                            width = 0.75.dp,
-                            color = Color.White.copy(alpha = if (isDark) 0.22f else 0.30f),
-                            shape = buttonShape
-                        )
-                        .clickable {
-                            AppHaptics.performTap(view, hapticsEnabled)
-                            val latestExpr = exprHolder.current
-                            val result = CalculatorEvaluator.evaluate(latestExpr)
-                            val committedStr = formatEvaluatedNumber(result)
-                            emitExpression(committedStr)
-                            currentOnDone(result)
-                        }
                         .testTag("calc_btn_done"),
-                    contentAlignment = Alignment.Center
+                    shape = buttonShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(
+                        width = 0.9.dp,
+                        color = Color.White.copy(alpha = if (isDark) 0.20f else 0.28f)
+                    ),
+                    shadowElevation = buttonElevation
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(doneGradient)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = doneLabel,
-                            tint = Color.White,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = doneLabel,
-                            color = Color.White,
-                            fontFamily = bilingualFontFamily(doneLabel, OutfitFontFamily),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = if (isBn) 12.5.sp else 14.5.sp,
-                            letterSpacing = 0.2.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = doneLabel,
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = doneLabel,
+                                color = Color.White,
+                                fontFamily = bilingualFontFamily(doneLabel, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = if (isBn) 12.5.sp else 14.5.sp,
+                                letterSpacing = 0.2.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
+            }
             }
         }
     }

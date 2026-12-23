@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -782,35 +783,23 @@ fun CalendarScreen(
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = when (tx.type) {
-                                TransactionType.INCOME -> Color(0xFFDCFCE7)
-                                TransactionType.EXPENSE -> Color(0xFFFEE2E2)
-                                TransactionType.TRANSFER -> Color(0xFFE0E7FF)
-                                else -> Color(0xFFEDE9FE)
-                            },
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = when (tx.type) {
-                                        TransactionType.INCOME -> Icons.Default.TrendingUp
-                                        TransactionType.EXPENSE -> Icons.Default.TrendingDown
-                                        TransactionType.TRANSFER -> Icons.Default.SwapHoriz
-                                        else -> Icons.AutoMirrored.Filled.ReceiptLong
-                                    },
-                                    contentDescription = null,
-                                    tint = when (tx.type) {
-                                        TransactionType.INCOME -> IncomeGreen
-                                        TransactionType.EXPENSE -> ExpenseRed
-                                        TransactionType.TRANSFER -> Color(0xFF4F46E5)
-                                        else -> Color(0xFF7C3AED)
-                                    },
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                        val txTint = when (tx.type) {
+                            TransactionType.INCOME -> IncomeGreen
+                            TransactionType.EXPENSE -> ExpenseRed
+                            TransactionType.TRANSFER -> Color(0xFF4F46E5)
+                            else -> Color(0xFF7C3AED)
                         }
+                        FlatEditorialIconBadge(
+                            icon = when (tx.type) {
+                                TransactionType.INCOME -> Icons.Default.TrendingUp
+                                TransactionType.EXPENSE -> Icons.Default.TrendingDown
+                                TransactionType.TRANSFER -> Icons.Default.SwapHoriz
+                                else -> Icons.AutoMirrored.Filled.ReceiptLong
+                            },
+                            tint = txTint,
+                            size = 44.dp,
+                            iconSize = 22.dp
+                        )
 
                         Spacer(modifier = Modifier.width(14.dp))
 

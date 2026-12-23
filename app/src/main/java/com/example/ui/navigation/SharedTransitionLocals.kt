@@ -10,6 +10,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.components.rememberReducedMotionEnabled
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -45,5 +46,47 @@ fun Modifier.walletCardSharedBounds(
             clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(cornerRadius)),
             resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds()
         )
+    }
+}
+
+/**
+ * Scoped shared-element continuity for Savings Goals and Loans & Debt card sub-elements
+ * (title, status/percentage badge, or progress bar only—never full containers or blurred headers).
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.heroElementSharedBounds(
+    key: String,
+    cornerRadius: Dp = 0.dp
+): Modifier {
+    val sharedScope = LocalSharedTransitionScope.current
+    val animatedScope = LocalNavAnimatedVisibilityScope.current
+    val motionEnabled = rememberMotionEnabled()
+
+    if (sharedScope == null || animatedScope == null || !motionEnabled) {
+        return this
+    }
+
+    return with(sharedScope) {
+        if (cornerRadius > 0.dp) {
+            this@heroElementSharedBounds.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = key),
+                animatedVisibilityScope = animatedScope,
+                boundsTransform = { _, _ ->
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+                clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(cornerRadius)),
+                resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds()
+            )
+        } else {
+            this@heroElementSharedBounds.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = key),
+                animatedVisibilityScope = animatedScope,
+                boundsTransform = { _, _ ->
+                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                },
+                resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds()
+            )
+        }
     }
 }

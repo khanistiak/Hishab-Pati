@@ -74,7 +74,10 @@ import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.bentoCardDepth
+import com.example.ui.components.budgetWarningPulse
+import com.example.ui.components.emptyStateIllustrationDrift
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberOneTimeAnimatedProgress
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalIsDarkTheme
@@ -88,6 +91,7 @@ import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
 
+import com.example.ui.navigation.heroElementSharedBounds
 import com.example.ui.navigation.rememberScreenLazyListState
 
 data class ToolItemData(
@@ -327,6 +331,7 @@ fun PlanScreen(
         Pair(budget, spent)
     }
 
+    val progressPlayedMap = remember { HashMap<String, Boolean>() }
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
         defaultHeaderHeight = 68.dp,
@@ -380,7 +385,9 @@ fun PlanScreen(
                                     imageVector = Icons.Default.Savings,
                                     contentDescription = AppStrings.t("savings_goals", language),
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier
+                                        .size(21.dp)
+                                        .emptyStateIllustrationDrift(amplitudeDp = 4.dp)
                                 )
                             }
                         }
@@ -417,6 +424,7 @@ fun PlanScreen(
                     goal = goal,
                     currencySymbol = currencySymbol,
                     language = language,
+                    progressPlayedMap = progressPlayedMap,
                     onClick = { viewModel.openGoalDetails(goal.id) }
                 )
             }
@@ -472,7 +480,9 @@ fun PlanScreen(
                                         if (language == AppLanguage.BANGLA) "ঋণ ও দেনা" else "Loans and debts"
                                     },
                                     tint = if (hasSettledDebts) IncomeGreen else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .emptyStateIllustrationDrift(amplitudeDp = 4.dp)
                                 )
                             }
                         }
@@ -563,17 +573,22 @@ fun PlanScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
+                        val badgeText = if (!hasBudget) {
+                            if (language == AppLanguage.BANGLA) "বাজেট সেট করুন" else "Set Budget"
+                        } else if (isOver) {
+                            if (language == AppLanguage.BANGLA) "অতিক্রম" else "Exceeded"
+                        } else {
+                            if (language == AppLanguage.BANGLA) "${CurrencyFormatter.convertToBanglaDigits(overallPct.toString())}% ব্যয়িত" else "$overallPct% Spent"
+                        }
+                        val isBudgetWarning = hasBudget && (isOver || overallPct >= 80)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = expenseColor.copy(alpha = 0.12f)
+                            color = expenseColor.copy(alpha = 0.12f),
+                            modifier = Modifier.budgetWarningPulse(
+                                isWarning = isBudgetWarning,
+                                triggerKey = badgeText
+                            )
                         ) {
-                            val badgeText = if (!hasBudget) {
-                                if (language == AppLanguage.BANGLA) "বাজেট সেট করুন" else "Set Budget"
-                            } else if (isOver) {
-                                if (language == AppLanguage.BANGLA) "অতিক্রম" else "Exceeded"
-                            } else {
-                                if (language == AppLanguage.BANGLA) "${CurrencyFormatter.convertToBanglaDigits(overallPct.toString())}% ব্যয়িত" else "$overallPct% Spent"
-                            }
                             Text(
                                 text = badgeText,
                                 fontSize = 11.sp,
@@ -619,8 +634,14 @@ fun PlanScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        val animatedOverallProgress = rememberOneTimeAnimatedProgress(
+                            targetProgress = overallProgress,
+                            key = "plan_monthly_budget",
+                            playedRegistry = progressPlayedMap,
+                            durationMillis = 550
+                        )
                         LinearProgressIndicator(
-                            progress = { overallProgress },
+                            progress = { animatedOverallProgress },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(7.dp)
@@ -926,6 +947,7 @@ fun SavingsGoalCard(
     goal: SavingsGoalEntity,
     currencySymbol: String,
     language: AppLanguage = CurrencyFormatter.currentLanguage,
+    progressPlayedMap: MutableMap<String, Boolean>? = null,
     onClick: () -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -1009,18 +1031,32 @@ fun SavingsGoalCard(
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
                         fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier.heroElementSharedBounds(
+                        key = "goal_pct_${goal.id}",
+                        cornerRadius = 8.dp
                     )
                 )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val animatedGoalProgress = rememberOneTimeAnimatedProgress(
+                targetProgress = progress,
+                key = "plan_goal_${goal.id}",
+                playedRegistry = progressPlayedMap,
+                durationMillis = 550
+            )
             LinearProgressIndicator(
-                progress = { progress },
+                progress = { animatedGoalProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
+                    .clip(RoundedCornerShape(3.dp))
+                    .heroElementSharedBounds(
+                        key = "goal_progress_${goal.id}",
+                        cornerRadius = 3.dp
+                    ),
                 color = accentColor,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(
                     alpha = if (isDark) 0.5f else 0.8f
@@ -1128,7 +1164,10 @@ fun PlanDebtSummaryCard(
                         fontSize = 14.sp
                     ),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heroElementSharedBounds(
+                        key = "debt_title_${debt.id}"
+                    )
                 )
                 val subtitle = when {
                     safeReason.isNotBlank() -> safeReason
@@ -1169,6 +1208,10 @@ fun PlanDebtSummaryCard(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = incomeColor
+                        ),
+                        modifier = Modifier.heroElementSharedBounds(
+                            key = "debt_status_${debt.id}",
+                            cornerRadius = 6.dp
                         )
                     )
                 } else if (resolvedDueStr.isNotBlank()) {
@@ -1182,6 +1225,10 @@ fun PlanDebtSummaryCard(
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.heroElementSharedBounds(
+                            key = "debt_status_${debt.id}",
+                            cornerRadius = 6.dp
                         )
                     )
                 }

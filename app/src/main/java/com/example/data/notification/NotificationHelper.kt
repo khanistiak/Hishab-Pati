@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.update.ChangelogExtractor
 import com.example.data.update.GitHubReleaseInfo
 import com.example.ui.screens.notifications.AppNotification
 
@@ -32,14 +33,28 @@ object NotificationHelper {
 
     const val ACTION_NOTIFICATION_CLICK = "com.example.ACTION_NOTIFICATION_CLICK"
     const val ACTION_NOTIFICATION_DISMISSED = "com.example.ACTION_NOTIFICATION_DISMISSED"
+    const val ACTION_RECORD_PAYMENT = "com.example.ACTION_RECORD_PAYMENT"
 
     const val EXTRA_NOTIFICATION_ID = "EXTRA_NOTIFICATION_ID"
     const val EXTRA_DESTINATION_TYPE = "EXTRA_DESTINATION_TYPE"
     const val EXTRA_TARGET_ENTITY_ID = "EXTRA_TARGET_ENTITY_ID"
     const val EXTRA_TARGET_SEARCH_QUERY = "EXTRA_TARGET_SEARCH_QUERY"
     const val EXTRA_TARGET_AMOUNT = "EXTRA_TARGET_AMOUNT"
+    const val EXTRA_OPEN_RECORD_PAYMENT = "EXTRA_OPEN_RECORD_PAYMENT"
     const val EXTRA_IS_UPDATE_NOTIFICATION = "EXTRA_IS_UPDATE_NOTIFICATION"
     const val UPDATE_NOTIFICATION_ID = 2027001
+
+    fun hasNotificationPermission(context: Context): Boolean {
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ActivityCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+        return true
+    }
 
     fun createNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -73,18 +88,8 @@ object NotificationHelper {
         notif: AppNotification,
         isBn: Boolean
     ) {
+        if (!hasNotificationPermission(context)) return
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ActivityCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                return
-            }
-        }
 
         // Tap Intent -> Open app and navigate to the target screen
         val contentIntent = Intent(context, MainActivity::class.java).apply {
@@ -129,6 +134,36 @@ object NotificationHelper {
             .setContentIntent(contentPendingIntent)
             .setDeleteIntent(deletePendingIntent)
             .setAutoCancel(true)
+
+        // Safe one-tap action for debt & bill reminders: opens the confirmation flow (no silent mutation)
+        val supportsRecordPayment = (
+            notif.destinationType == com.example.ui.screens.notifications.NotificationDestinationType.DEBT ||
+                notif.destinationType == com.example.ui.screens.notifications.NotificationDestinationType.BILL
+            ) && !notif.targetEntityId.isNullOrBlank()
+        if (supportsRecordPayment) {
+            val payIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_RECORD_PAYMENT
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_NOTIFICATION_ID, notif.id)
+                putExtra(EXTRA_DESTINATION_TYPE, notif.destinationType.name)
+                putExtra(EXTRA_TARGET_ENTITY_ID, notif.targetEntityId)
+                putExtra(EXTRA_TARGET_SEARCH_QUERY, notif.targetSearchQuery)
+                putExtra(EXTRA_TARGET_AMOUNT, notif.targetAmount ?: 0.0)
+                putExtra(EXTRA_OPEN_RECORD_PAYMENT, true)
+            }
+            val payPendingIntent = PendingIntent.getActivity(
+                context,
+                notif.id.hashCode() + 200000,
+                payIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val actionLabel = if (isBn) "পেমেন্ট রেকর্ড করুন" else "Record Payment"
+            builder.addAction(
+                R.drawable.ic_launcher_foreground,
+                actionLabel,
+                payPendingIntent
+            )
+        }
 
         try {
             manager.notify(notif.id.hashCode(), builder.build())
@@ -205,10 +240,7 @@ object NotificationHelper {
             "New Update Available • v$cleanVersion"
         }
 
-        val cleanNotes = releaseInfo.releaseNotes
-            .lines()
-            .map { it.trim().removePrefix("-").removePrefix("*").trim() }
-            .filter { it.isNotBlank() && !it.startsWith("#") }
+        val cleanNotes = ChangelogExtractor.extractChanges(releaseInfo.releaseNotes)
             .take(3)
             .joinToString("\n")
 

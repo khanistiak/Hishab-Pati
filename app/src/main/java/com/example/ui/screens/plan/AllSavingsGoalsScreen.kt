@@ -1,6 +1,9 @@
 package com.example.ui.screens.plan
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,8 +68,12 @@ import com.example.ui.SubScreen
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
+import com.example.ui.components.emptyStateIllustrationDrift
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
+import com.example.ui.components.rememberOneTimeAnimatedProgress
 import com.example.ui.components.rememberScrollAwareGlassLayout
+import com.example.ui.navigation.heroElementSharedBounds
 import com.example.ui.navigation.rememberNavigationScopeKey
 import com.example.ui.theme.CardBackgroundDark
 import com.example.ui.theme.LocalPrimaryCtaGradient
@@ -150,6 +157,8 @@ fun AllSavingsGoalsScreen(
         }
     }
 
+    val motionEnabled = rememberMotionEnabled()
+    val progressPlayedMap = remember { HashMap<String, Boolean>() }
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
         defaultHeaderHeight = 68.dp,
@@ -259,8 +268,15 @@ fun AllSavingsGoalsScreen(
 
                             Spacer(modifier = Modifier.height(12.dp))
 
+                            val animatedOverallGoalProgress = rememberOneTimeAnimatedProgress(
+                                targetProgress = overallProgress,
+                                key = "all_goals_overall",
+                                playedRegistry = progressPlayedMap,
+                                motionEnabled = motionEnabled,
+                                durationMillis = 550
+                            )
                             LinearProgressIndicator(
-                                progress = { overallProgress },
+                                progress = { animatedOverallGoalProgress },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(7.dp)
@@ -388,7 +404,9 @@ fun AllSavingsGoalsScreen(
                                             imageVector = Icons.Default.Savings,
                                             contentDescription = null,
                                             tint = primary,
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .emptyStateIllustrationDrift(amplitudeDp = 5.dp)
                                         )
                                     }
                                 }
@@ -420,15 +438,27 @@ fun AllSavingsGoalsScreen(
                         items = filteredGoals,
                         key = { it.id }
                     ) { goal ->
+                        val itemAnimMod = if (motionEnabled) {
+                            Modifier.animateItem(
+                                fadeInSpec = tween(200),
+                                placementSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f),
+                                fadeOutSpec = tween(150)
+                            )
+                        } else {
+                            Modifier
+                        }
                         AllSavingsGoalCardItem(
                             goal = goal,
                             currencySymbol = currencySymbol,
                             language = language,
                             cardColor = cardColor,
                             borderColor = cardBorderColor,
+                            progressPlayedMap = progressPlayedMap,
                             onClick = { viewModel.openGoalDetails(goal.id) },
                             onSaveClick = { viewModel.openGoalDetails(goal.id) },
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .then(itemAnimMod)
                         )
                     }
                 }
@@ -546,6 +576,7 @@ fun AllSavingsGoalCardItem(
     language: AppLanguage,
     cardColor: Color,
     borderColor: Color,
+    progressPlayedMap: MutableMap<String, Boolean>? = null,
     onClick: () -> Unit,
     onSaveClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -633,18 +664,32 @@ fun AllSavingsGoalCardItem(
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
                         fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier.heroElementSharedBounds(
+                        key = "goal_pct_${goal.id}",
+                        cornerRadius = 8.dp
                     )
                 )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            val animatedGoalProgress = rememberOneTimeAnimatedProgress(
+                targetProgress = progress,
+                key = "all_goals_${goal.id}",
+                playedRegistry = progressPlayedMap,
+                durationMillis = 550
+            )
             LinearProgressIndicator(
-                progress = { progress },
+                progress = { animatedGoalProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
+                    .clip(RoundedCornerShape(3.dp))
+                    .heroElementSharedBounds(
+                        key = "goal_progress_${goal.id}",
+                        cornerRadius = 3.dp
+                    ),
                 color = accentColor,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(
                     alpha = if (isDark) 0.5f else 0.8f

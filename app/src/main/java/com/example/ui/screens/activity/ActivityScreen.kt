@@ -1,10 +1,20 @@
 package com.example.ui.screens.activity
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -76,6 +87,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,8 +106,11 @@ import com.example.ui.components.CategoryIcon
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
+import com.example.ui.components.rememberMotionEnabled
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.theme.ExpenseRed
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.semanticExpenseColor
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.theme.semanticTransferColor
@@ -110,11 +125,39 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+private fun LazyItemScope.activityItemAnimModifier(motionEnabled: Boolean): Modifier =
+    if (motionEnabled) {
+        Modifier.animateItem(
+            fadeInSpec = tween(200),
+            placementSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f),
+            fadeOutSpec = tween(150)
+        )
+    } else {
+        Modifier
+    }
+
+data class ActivityTxRowUi(
+    val tx: TransactionEntity,
+    val isExpense: Boolean,
+    val isIncome: Boolean,
+    val accountLabel: String,
+    val categorySubcategory: String,
+    val formattedAmountText: String,
+    val iconName: String,
+    val colorHex: String,
+    val titleFontFamily: FontFamily?,
+    val amountFontFamily: FontFamily?,
+    val categoryFontFamily: FontFamily?,
+    val accountFontFamily: FontFamily?
+)
+
 data class ActivityDateGroup(
     val dateKey: String,
     val dateLabel: String,
     val dayTotalText: String,
-    val transactions: List<TransactionEntity>
+    val dateLabelFontFamily: FontFamily?,
+    val dayTotalFontFamily: FontFamily?,
+    val rows: List<ActivityTxRowUi>
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -551,7 +594,17 @@ fun ActivityScreen(
             }
         )
     } else {
-        val dateGroups = remember(filteredList, selectedSort, language, currencySymbol) {
+        val enableSubcategories = extendedSettings.enableSubcategories
+        val dateGroups = remember(
+            filteredList,
+            selectedSort,
+            language,
+            currencySymbol,
+            accountsById,
+            categories,
+            enableSubcategories,
+            isBn
+        ) {
             val dayKeyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             val dayLabelFormat = SimpleDateFormat("MMMM d, yyyy", Locale.US)
 
@@ -571,7 +624,7 @@ fun ActivityScreen(
 
                 var dayExpenses = 0.0
                 var dayIncome = 0.0
-                txs.forEach { tx ->
+                val rowModels = txs.map { tx ->
                     if (!tx.category.equals("Transfer", ignoreCase = true)) {
                         when (tx.type) {
                             TransactionType.EXPENSE -> dayExpenses += tx.amount
@@ -579,6 +632,53 @@ fun ActivityScreen(
                             else -> {}
                         }
                     }
+
+                    val isExpense = tx.type == TransactionType.EXPENSE || tx.type == TransactionType.LEND
+                    val isIncome = tx.type == TransactionType.INCOME || tx.type == TransactionType.BORROW
+                    val isTransfer = tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT
+
+                    val acc = accountsById[tx.accountId]
+                    val toAcc = tx.toAccountId?.let { accountsById[it] }
+                    val destinationLabel = toAcc?.name
+                        ?: tx.payeeOrPayer.takeIf { isTransfer && it.isNotBlank() }
+                    val accountLabel = if (isTransfer && destinationLabel != null) {
+                        "${acc?.name ?: "Wallet"} → $destinationLabel"
+                    } else {
+                        acc?.name ?: "Wallet"
+                    }
+
+                    val amountPrefix = when {
+                        isIncome -> "+ "
+                        isExpense -> "- "
+                        else -> ""
+                    }
+                    val formattedAmountText = amountPrefix + CurrencyFormatter.format(
+                        tx.amount,
+                        currencySymbol,
+                        language = language
+                    )
+                    val categorySubcategory = when {
+                        enableSubcategories && tx.subcategory.isNotBlank() -> "${tx.category} • ${tx.subcategory}"
+                        tx.category.isNotBlank() -> tx.category
+                        isTransfer -> if (isBn) "স্থানান্তর" else "Transfer"
+                        else -> ""
+                    }
+                    val (rowIconName, rowColorHex) = resolveTransactionCategoryVisuals(tx, categories)
+
+                    ActivityTxRowUi(
+                        tx = tx,
+                        isExpense = isExpense,
+                        isIncome = isIncome,
+                        accountLabel = accountLabel,
+                        categorySubcategory = categorySubcategory,
+                        formattedAmountText = formattedAmountText,
+                        iconName = rowIconName,
+                        colorHex = rowColorHex,
+                        titleFontFamily = bilingualFontFamily(tx.title, fallback = OutfitFontFamily),
+                        amountFontFamily = bilingualFontFamily(formattedAmountText, fallback = OutfitFontFamily),
+                        categoryFontFamily = bilingualFontFamily(categorySubcategory, fallback = OutfitFontFamily),
+                        accountFontFamily = bilingualFontFamily(accountLabel, fallback = OutfitFontFamily)
+                    )
                 }
 
                 val totalText = when {
@@ -596,7 +696,9 @@ fun ActivityScreen(
                     dateKey = dateKey,
                     dateLabel = formattedLabel,
                     dayTotalText = totalText,
-                    transactions = txs
+                    dateLabelFontFamily = bilingualFontFamily(formattedLabel, fallback = OutfitFontFamily),
+                    dayTotalFontFamily = if (totalText.isNotBlank()) bilingualFontFamily(totalText, fallback = OutfitFontFamily) else OutfitFontFamily,
+                    rows = rowModels
                 )
             }
         }
@@ -610,8 +712,11 @@ fun ActivityScreen(
         val scrollLayout = rememberScrollAwareGlassLayout(
             listState = listState,
             defaultHeaderHeight = 108.dp,
-            extraTopGap = 1.dp
+            extraTopGap = 1.dp,
+            bottomNavClearance = 80.dp
         )
+
+        val motionEnabled = rememberMotionEnabled()
 
         Box(modifier = modifier.fillMaxSize()) {
             LazyColumn(
@@ -627,16 +732,28 @@ fun ActivityScreen(
                 contentPadding = scrollLayout.contentPadding
             ) {
 
-            // 3. Active Filters Chips (Only displayed if filters are active)
-            if (hasActiveFilters) {
-                item(key = "activity_active_filter_chips") {
+            // 3. Active Filters Chips (Smooth height + alpha entrance/exit when filters are toggled)
+            item(key = "activity_active_filter_chips", contentType = "filter_chips_bar") {
+                AnimatedVisibility(
+                    visible = hasActiveFilters,
+                    enter = if (motionEnabled) {
+                        expandVertically(tween(180, easing = FastOutSlowInEasing)) + fadeIn(tween(180))
+                    } else {
+                        EnterTransition.None
+                    },
+                    exit = if (motionEnabled) {
+                        shrinkVertically(tween(150, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
+                    } else {
+                        ExitTransition.None
+                    }
+                ) {
                     LazyRow(
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (selectedFilter != ActivityFilterType.ALL) {
-                            item(key = "filter_chip_type") {
+                            item(key = "filter_chip_type", contentType = "filter_chip") {
                                 val isDarkChip = MaterialTheme.colorScheme.background.luminance() < 0.5f
                                 val (typeLabel, typeTint) = when (selectedFilter) {
                                     ActivityFilterType.EXPENSES -> AppStrings.t("expenses", language) to semanticExpenseColor(isDarkChip)
@@ -650,25 +767,27 @@ fun ActivityScreen(
                                     shape = RoundedCornerShape(20.dp),
                                     colors = AssistChipDefaults.assistChipColors(
                                         containerColor = typeTint.copy(alpha = if (isDarkChip) 0.22f else 0.14f)
-                                    )
+                                    ),
+                                    modifier = activityItemAnimModifier(motionEnabled)
                                 )
                             }
                         }
 
                         if (selectedAccountIdFilter != null) {
                             val acc = accounts.find { it.id == selectedAccountIdFilter }
-                            item(key = "filter_chip_account") {
+                            item(key = "filter_chip_account", contentType = "filter_chip") {
                                 AssistChip(
                                     onClick = { selectedAccountIdFilter = null },
                                     label = { Text("${acc?.name ?: "Account"} ✕") },
                                     shape = RoundedCornerShape(20.dp),
-                                    colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                                    colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                    modifier = activityItemAnimModifier(motionEnabled)
                                 )
                             }
                         }
 
                         if (selectedCategoryFilter != null) {
-                            item(key = "filter_chip_category") {
+                            item(key = "filter_chip_category", contentType = "filter_chip") {
                                 AssistChip(
                                     onClick = {
                                         selectedCategoryFilter = null
@@ -676,7 +795,8 @@ fun ActivityScreen(
                                     },
                                     label = { Text("$selectedCategoryFilter ✕") },
                                     shape = RoundedCornerShape(20.dp),
-                                    colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                                    colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                    modifier = activityItemAnimModifier(motionEnabled)
                                 )
                             }
                         }
@@ -690,7 +810,7 @@ fun ActivityScreen(
                                 "THIS_YEAR" -> AppStrings.t("this_year", language)
                                 else -> "Date Filter"
                             }
-                            item(key = "filter_chip_date") {
+                            item(key = "filter_chip_date", contentType = "filter_chip") {
                                 AssistChip(
                                     onClick = {
                                         selectedTimeRange = "ALL"
@@ -701,12 +821,13 @@ fun ActivityScreen(
                                     },
                                     label = { Text("$dateLabel ✕") },
                                     shape = RoundedCornerShape(20.dp),
-                                    colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                                    colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                                    modifier = activityItemAnimModifier(motionEnabled)
                                 )
                             }
                         }
 
-                        item(key = "filter_chip_report_view") {
+                        item(key = "filter_chip_report_view", contentType = "filter_chip") {
                             AssistChip(
                                 onClick = {
                                     if (selectedFilter == ActivityFilterType.ALL) {
@@ -723,7 +844,7 @@ fun ActivityScreen(
                             )
                         }
 
-                        item(key = "filter_chip_reset_all") {
+                        item(key = "filter_chip_reset_all", contentType = "filter_reset") {
                             TextButton(
                                 onClick = {
                                     viewModel.activityFilter.value = ActivityFilterType.ALL
@@ -750,11 +871,12 @@ fun ActivityScreen(
 
             // 4. Grouped Transactions by Date
             if (dateGroups.isEmpty()) {
-                item(key = "activity_empty") {
+                item(key = "activity_empty", contentType = "empty_state") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(40.dp),
+                            .padding(40.dp)
+                            .then(activityItemAnimModifier(motionEnabled)),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -790,12 +912,18 @@ fun ActivityScreen(
                     }
                 }
             } else {
-                dateGroups.forEach { group ->
-                    item(key = "date_header_${group.dateKey}") {
+                dateGroups.forEachIndexed { groupIndex, group ->
+                    item(key = "date_header_${group.dateKey}", contentType = "date_header") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 2.dp),
+                                .padding(
+                                    start = 20.dp,
+                                    end = 20.dp,
+                                    top = if (groupIndex == 0) 0.dp else 6.dp,
+                                    bottom = 3.dp
+                                )
+                                .then(activityItemAnimModifier(motionEnabled)),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -806,11 +934,13 @@ fun ActivityScreen(
                                 Text(
                                     text = group.dateLabel,
                                     style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = group.dateLabelFontFamily,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp
                                     ),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
 
@@ -818,55 +948,51 @@ fun ActivityScreen(
                                 Text(
                                     text = group.dayTotalText,
                                     style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = group.dayTotalFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                                        fontSize = 12.sp
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp
                                     )
                                 )
                             }
                         }
                     }
 
-                    item(key = "date_card_${group.dateKey}") {
+                    item(key = "date_card_${group.dateKey}", contentType = "date_card") {
                         TranslucentCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 4.dp)
+                                .padding(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 4.dp)
+                                .then(activityItemAnimModifier(motionEnabled))
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                group.transactions.forEachIndexed { index, tx ->
-                                    val isExpense = tx.type == TransactionType.EXPENSE || tx.type == TransactionType.LEND
-                                    val isIncome = tx.type == TransactionType.INCOME || tx.type == TransactionType.BORROW
-                                    val isTransfer = tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT
+                            Column(
+                                modifier = Modifier
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                                    .then(
+                                        if (isSelectionMode) {
+                                            Modifier.animateContentSize(
+                                                animationSpec = if (motionEnabled) {
+                                                    tween(180, easing = FastOutSlowInEasing)
+                                                } else {
+                                                    snap()
+                                                }
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            ) {
+                                val incomeColor = semanticIncomeColor(isDark)
+                                val expenseColor = semanticExpenseColor(isDark)
+                                val transferColor = semanticTransferColor(isDark)
 
-                                    val acc = accountsById[tx.accountId]
-                                    val toAcc = tx.toAccountId?.let { accountsById[it] }
-
-                                    val destinationLabel = toAcc?.name
-                                        ?: tx.payeeOrPayer.takeIf { isTransfer && it.isNotBlank() }
-                                    val accountLabel = if (isTransfer && destinationLabel != null) {
-                                        "${acc?.name ?: "Wallet"} → $destinationLabel"
-                                    } else {
-                                        acc?.name ?: "Wallet"
-                                    }
-
-                                    val amountPrefix = when {
-                                        isIncome -> "+ "
-                                        isExpense -> "- "
-                                        else -> ""
-                                    }
-
+                                group.rows.forEachIndexed { index, row ->
+                                    val tx = row.tx
                                     val amountColor = when {
-                                        isIncome -> semanticIncomeColor(isDark)
-                                        isExpense -> semanticExpenseColor(isDark)
-                                        else -> semanticTransferColor(isDark)
-                                    }
-
-                                    val categorySubcategory = when {
-                                        extendedSettings.enableSubcategories && tx.subcategory.isNotBlank() -> "${tx.category} • ${tx.subcategory}"
-                                        tx.category.isNotBlank() -> tx.category
-                                        isTransfer -> if (isBn) "স্থানান্তর" else "Transfer"
-                                        else -> ""
+                                        row.isIncome -> incomeColor
+                                        row.isExpense -> expenseColor
+                                        else -> transferColor
                                     }
 
                                     val isRowSelected = tx.id in selectedTxIds
@@ -903,7 +1029,7 @@ fun ActivityScreen(
                                                     }
                                                 }
                                             )
-                                            .padding(horizontal = if (isRowSelected) 6.dp else 0.dp, vertical = 10.dp)
+                                            .padding(horizontal = if (isRowSelected) 6.dp else 0.dp, vertical = 6.dp)
                                             .testTag("tx_item_${tx.id}"),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -915,22 +1041,19 @@ fun ActivityScreen(
                                         }
 
                                         // Category Icon
-                                        val (rowIconName, rowColorHex) = remember(tx, categories) {
-                                            resolveTransactionCategoryVisuals(tx, categories)
-                                        }
                                         CategoryIcon(
-                                            iconName = rowIconName,
-                                            colorHex = rowColorHex,
-                                            size = 42.dp
+                                            iconName = row.iconName,
+                                            colorHex = row.colorHex,
+                                            size = 38.dp
                                         )
 
-                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
 
                                         // Right of Icon: Two independent horizontal rows so a long wallet/transfer path
                                         // never squeezes the transaction title away from the right-aligned amount.
                                         Column(
                                             modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            verticalArrangement = Arrangement.spacedBy(1.5.dp)
                                         ) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -940,9 +1063,10 @@ fun ActivityScreen(
                                                 Text(
                                                     text = tx.title,
                                                     style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontFamily = row.titleFontFamily,
                                                         fontWeight = FontWeight.SemiBold,
                                                         fontSize = 14.5.sp,
-                                                        lineHeight = 19.sp,
+                                                        lineHeight = 18.sp,
                                                         color = MaterialTheme.colorScheme.onSurface
                                                     ),
                                                     maxLines = 2,
@@ -953,11 +1077,12 @@ fun ActivityScreen(
                                                 Spacer(modifier = Modifier.width(10.dp))
 
                                                 Text(
-                                                    text = amountPrefix + CurrencyFormatter.format(tx.amount, currencySymbol, language = language),
+                                                    text = row.formattedAmountText,
                                                     style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontFamily = row.amountFontFamily,
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = 14.5.sp,
-                                                        lineHeight = 19.sp,
+                                                        lineHeight = 18.sp,
                                                         color = amountColor
                                                     ),
                                                     maxLines = 1,
@@ -966,26 +1091,30 @@ fun ActivityScreen(
                                             }
 
                                             BalancedTwoSlotMetaRow(
-                                                startText = categorySubcategory,
-                                                endText = accountLabel,
+                                                startText = row.categorySubcategory,
+                                                endText = row.accountLabel,
                                                 startStyle = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = row.categoryFontFamily,
                                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                                    fontSize = 12.sp
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 15.sp
                                                 ),
                                                 endStyle = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = row.accountFontFamily,
                                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                                                    fontSize = 12.sp
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 15.sp
                                                 ),
                                                 horizontalGap = 8.dp
                                             )
                                         }
                                     }
 
-                                    if (index < group.transactions.lastIndex) {
+                                    if (index < group.rows.lastIndex) {
                                         HorizontalDivider(
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                                             thickness = 0.8.dp,
-                                            modifier = Modifier.padding(vertical = 2.dp)
+                                            modifier = Modifier.padding(vertical = 1.dp)
                                         )
                                     }
                                 }
@@ -1036,9 +1165,11 @@ fun ActivityScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val titleText = if (isBn) "সকল লেনদেন" else "All Transactions"
                                 Text(
-                                    text = if (isBn) "সকল লেনদেন" else "All Transactions",
+                                    text = titleText,
                                     style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = bilingualFontFamily(titleText, fallback = OutfitFontFamily),
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground,
                                         fontSize = 22.sp
