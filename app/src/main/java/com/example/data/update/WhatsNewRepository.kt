@@ -469,9 +469,10 @@ object ChangelogExtractor {
     private val ATX_HEADING_REGEX = Regex("^#{1,6}\\s+(.+)$")
     private val BOLD_HEADING_REGEX = Regex("^(\\*\\*|__)([^*_]+?)\\1:?\\s*$")
     private val COLON_HEADING_REGEX = Regex("^([\\p{L}\\p{N}\\s'’/&+-]{2,42}):\\s*$")
-    // Strict bullet-only match: lines starting with -, *, or + (optional task checkbox)
-    private val BULLET_PREFIX_REGEX = Regex("^\\s*[-*+]\\s+(?:\\[[xX\\s]]\\s+)?(.+)$")
-    private val HORIZONTAL_RULE_REGEX = Regex("^\\s*(?:[-*_]\\s*){3,}$")
+    private val BULLET_PREFIX_REGEX = Regex("^\\s*(?:[-*+•●▪‣]|\\d+[.)])\\s+(?:\\[[xX\\s]]\\s+)?(.+)$")
+    private val BLOCKQUOTE_PREFIX_REGEX = Regex("^(?:>\\s*)+")
+    private val TABLE_SEPARATOR_REGEX = Regex("^\\|?\\s*:?-{2,}:?(?:\\s*\\|\\s*:?-{2,}:?)+\\s*\\|?$")
+    private val HORIZONTAL_RULE_REGEX = Regex("^\\s*(?:[-*_—–]\\s*){3,}$")
     private val MARKDOWN_IMAGE_REGEX = Regex("!\\[[^\\]]*]\\([^)]*\\)")
     private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)]\\(([^)]+)\\)")
     private val BARE_URL_REGEX = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
@@ -493,7 +494,7 @@ object ChangelogExtractor {
         "(?i)\\b(?:in|across|inside|via|from|on|within|touching|updating|files?)\\s+(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_$]+\\.(?:kt|java|xml|kts|json|md|gradle|properties|pro|yml|yaml)(?:\\s*(?:,|/|&|\\band\\b|\\bor\\b)\\s*(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_$]+\\.(?:kt|java|xml|kts|json|md|gradle|properties|pro|yml|yaml))*\\s*[,;:]?\\s*"
     )
     private val SOURCE_FILE_PATH_REGEX = Regex(
-        "(?<![A-Za-z0-9_])(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_$]+\\.(?:kt|java|xml|kts|json|md|gradle|properties|pro|yml|yaml)\\b",
+        "(?<![A-Za-z0-9_])(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_$]+\\.(?:kt|java|xml|kts|json|md|gradle|properties|pro|yml|yaml|png|jpg|jpeg|webp)\\b",
         RegexOption.IGNORE_CASE
     )
     private val CODE_SYMBOL_CALL_REGEX = Regex("\\b[A-Za-z_][A-Za-z0-9_]*\\(\\)")
@@ -630,10 +631,79 @@ object ChangelogExtractor {
         "donate",
         "build info",
         "build details",
+        "release info",
+        "release details",
+        "release metadata",
+        "release summary",
         "app info",
         "metadata",
+        "guardrails",
+        "guards",
+        "constraints",
+        "scope",
+        "strict scope",
+        "preserved",
+        "do not change",
         "full changelog",
         "virustotal"
+    )
+
+    private val TABLE_HEADER_CELLS = setOf(
+        "category", "type", "area", "section", "module", "screen", "component",
+        "change", "changes", "details", "detail", "description", "summary",
+        "item", "status", "notes", "note", "file", "files", "scope", "tag",
+        "বিভাগ", "ধরন", "পরিবর্তন", "বিবরণ", "সারাংশ", "এলাকা"
+    )
+
+    private val METADATA_PREFIXES = listOf(
+        "release type:",
+        "release channel:",
+        "release date:",
+        "release tag:",
+        "app version:",
+        "version:",
+        "version code:",
+        "versioncode:",
+        "version name:",
+        "versionname:",
+        "build:",
+        "build type:",
+        "build number:",
+        "branch:",
+        "commit:",
+        "tag:",
+        "date:",
+        "published:",
+        "platform:",
+        "scope:",
+        "guard:",
+        "guardrail:",
+        "constraint:",
+        "strictly scoped",
+        "do not ",
+        "avoid touching",
+        "package name:",
+        "application id:",
+        "applicationid:",
+        "min sdk:",
+        "target sdk:",
+        "compile sdk:",
+        "apk:",
+        "apk asset:",
+        "apk size:",
+        "release asset:",
+        "file size:",
+        "sha256:",
+        "sha-256:",
+        "sha1:",
+        "md5:",
+        "checksum:",
+        "download:",
+        "compare:",
+        "note:",
+        "important:",
+        "warning:",
+        "disclaimer:"
     )
 
     private val BOILERPLATE_SUBSTRINGS = listOf(
@@ -674,11 +744,24 @@ object ChangelogExtractor {
         "file size:",
         "apk size:",
         "version code:",
+        "versioncode",
+        "versionname",
+        "release type",
         "min sdk:",
         "min android:",
         "target sdk:",
         "package name:",
         "application id:",
+        "applicationid",
+        "androidmanifest",
+        "build.gradle",
+        "google-services.json",
+        "ic_net_unionpay",
+        "run manual gradle",
+        "preview auto-compile",
+        "avoid touching",
+        "do not change",
+        "strictly scoped",
         "build number:",
         "backup your data before",
         "back up your data before"
@@ -781,8 +864,59 @@ object ChangelogExtractor {
     }
 
     /**
+     * Builds a clean 1–2 line summary for push / system update notifications,
+     * e.g. "New: ... · Improved: ... · Fixed: ..." with zero raw Markdown.
+     */
+    fun formatNotificationSummary(
+        rawBody: String,
+        isBangla: Boolean,
+        maxChars: Int = 150
+    ): String {
+        val (en, bn) = extractCategorizedChangesByLanguage(rawBody)
+        val preferred = if (isBangla) bn else en
+        val fallback = if (isBangla) en else bn
+        val chosen = if (!preferred.isEmpty) preferred else fallback
+        if (chosen.isEmpty) return ""
+
+        val newLabel = if (isBangla) "নতুন" else "New"
+        val improvedLabel = if (isBangla) "উন্নত" else "Improved"
+        val fixedLabel = if (isBangla) "সংশোধিত" else "Fixed"
+
+        val parts = ArrayList<String>(3)
+        chosen.newItems.firstOrNull()?.let { item ->
+            val shortItem = condenseText(sanitizeDisplayBullet(item), maxChars = 48)
+            if (shortItem.isNotBlank()) parts.add("$newLabel: $shortItem")
+        }
+        chosen.improvedItems.firstOrNull()?.let { item ->
+            val shortItem = condenseText(sanitizeDisplayBullet(item), maxChars = 48)
+            if (shortItem.isNotBlank()) parts.add("$improvedLabel: $shortItem")
+        }
+        chosen.fixedItems.firstOrNull()?.let { item ->
+            val shortItem = condenseText(sanitizeDisplayBullet(item), maxChars = 48)
+            if (shortItem.isNotBlank()) parts.add("$fixedLabel: $shortItem")
+        }
+
+        if (parts.isEmpty()) {
+            chosen.generalItems.take(2).forEach { item ->
+                val shortItem = condenseText(sanitizeDisplayBullet(item), maxChars = 56)
+                if (shortItem.isNotBlank()) parts.add(shortItem)
+            }
+        }
+
+        if (parts.isEmpty()) return ""
+        val joined = parts.joinToString(" · ")
+        if (joined.length <= maxChars) return joined
+
+        val trimmed = joined.take(maxChars)
+        val lastBreak = trimmed.lastIndexOfAny(charArrayOf('·', ',', ' '))
+        val cleanEnd = if (lastBreak > maxChars / 2) trimmed.substring(0, lastBreak) else trimmed
+        return cleanTrailingPunctuation(cleanEnd.trimEnd('·', ' '))
+    }
+
+    /**
      * Parses raw GitHub release markdown into separate, script-clean English and Bengali
-     * [CategorizedChangelog] buckets so bilingual releases never mix languages.
+     * [CategorizedChangelog] buckets so bilingual releases never mix languages and raw
+     * Markdown (headings, rules, blockquotes, tables, backticks, bold markers) never leaks.
      */
     fun extractCategorizedChangesByLanguage(rawBody: String): Pair<CategorizedChangelog, CategorizedChangelog> {
         if (rawBody.isBlank()) return CategorizedChangelog() to CategorizedChangelog()
@@ -796,16 +930,63 @@ object ChangelogExtractor {
 
         val enBullets = ArrayList<Pair<ChangelogCategory, String>>()
         val bnBullets = ArrayList<Pair<ChangelogCategory, String>>()
+        val enFallbackLines = ArrayList<Pair<ChangelogCategory, String>>()
+        val bnFallbackLines = ArrayList<Pair<ChangelogCategory, String>>()
 
         var sectionMode = SectionMode.NONE
         var sectionHint = SectionHint.GENERAL
         val lines = normalized.lines()
 
+        fun addEntry(rawItem: String, effectiveHint: SectionHint, isFallbackPlain: Boolean) {
+            val extracted = formatConciseBulletEntry(rawItem, effectiveHint) ?: return
+            val (classifiedCategory, body) = extracted
+            val resolvedCategory = if (classifiedCategory == ChangelogCategory.GENERAL) {
+                ChangelogCategory.IMPROVED
+            } else {
+                classifiedCategory
+            }
+            val (enPart, bnPart) = splitBilingualBullet(body)
+            if (!enPart.isNullOrBlank() && enPart.length >= 4) {
+                val cleanEn = cleanTrailingPunctuation(enPart)
+                if (cleanEn.length >= 4 && !containsBengaliScript(cleanEn)) {
+                    val target = if (isFallbackPlain) enFallbackLines else enBullets
+                    target.add(resolvedCategory to cleanEn)
+                }
+            }
+            if (!bnPart.isNullOrBlank() && bnPart.length >= 4) {
+                val cleanBn = cleanTrailingPunctuation(bnPart)
+                if (cleanBn.length >= 4 && containsBengaliScript(cleanBn)) {
+                    val target = if (isFallbackPlain) bnFallbackLines else bnBullets
+                    target.add(resolvedCategory to cleanBn)
+                }
+            }
+        }
+
         for (rawLine in lines) {
-            val trimmed = rawLine.trim()
+            val initialTrimmed = rawLine.trim()
+            if (initialTrimmed.isEmpty()) continue
+            val isBlockquoteLine = initialTrimmed.startsWith(">")
+            val trimmed = if (isBlockquoteLine) {
+                BLOCKQUOTE_PREFIX_REGEX.replace(initialTrimmed, "").trim()
+            } else {
+                initialTrimmed
+            }
             if (trimmed.isEmpty()) continue
             if (HORIZONTAL_RULE_REGEX.matches(trimmed)) continue
-            if (trimmed.startsWith("|") && trimmed.endsWith("|")) continue
+            if (TABLE_SEPARATOR_REGEX.matches(trimmed)) continue
+
+            // Skip metadata/guardrail blockquotes (e.g., "> **Release Type:** ...")
+            if (isBlockquoteLine && isMetadataOrGuardLine(trimmed)) continue
+
+            // Handle Markdown table rows cleanly without leaking pipes or header rows
+            if (trimmed.contains('|')) {
+                if (sectionMode == SectionMode.IGNORED) continue
+                val tableEntry = extractTableRowChange(trimmed, sectionHint)
+                if (tableEntry != null) {
+                    addEntry(tableEntry.second, tableEntry.first, isFallbackPlain = false)
+                }
+                continue
+            }
 
             val headingText = extractHeadingText(trimmed)
             if (headingText != null) {
@@ -823,28 +1004,88 @@ object ChangelogExtractor {
             }
 
             if (sectionMode == SectionMode.IGNORED) continue
+            if (isMetadataOrGuardLine(trimmed)) continue
 
-            // Strict bullet-only rule: keep ONLY lines starting with '-', '*', or '+'
-            val bulletMatch = BULLET_PREFIX_REGEX.matchEntire(trimmed) ?: continue
-            val rawItem = bulletMatch.groupValues[1]
-            val extracted = formatConciseBulletEntry(rawItem, sectionHint) ?: continue
-            val (_, body) = extracted
-            val (enPart, bnPart) = splitBilingualBullet(body)
-            if (!enPart.isNullOrBlank() && enPart.length >= 4) {
-                val cleanEn = cleanTrailingPunctuation(enPart)
-                if (cleanEn.length >= 4 && !containsBengaliScript(cleanEn)) {
-                    enBullets.add(classifyBulletCategory(cleanEn, sectionHint) to cleanEn)
-                }
-            }
-            if (!bnPart.isNullOrBlank() && bnPart.length >= 4) {
-                val cleanBn = cleanTrailingPunctuation(bnPart)
-                if (cleanBn.length >= 4 && containsBengaliScript(cleanBn)) {
-                    bnBullets.add(classifyBulletCategory(cleanBn, sectionHint) to cleanBn)
-                }
+            val bulletMatch = BULLET_PREFIX_REGEX.matchEntire(trimmed)
+            if (bulletMatch != null) {
+                addEntry(bulletMatch.groupValues[1], sectionHint, isFallbackPlain = false)
+            } else if (!isBlockquoteLine && sectionMode == SectionMode.CHANGES) {
+                // Clean prose lines directly under a change heading
+                addEntry(trimmed, sectionHint, isFallbackPlain = false)
+            } else if (!isBlockquoteLine && sectionMode == SectionMode.NONE) {
+                // Keep short plain-text summaries (e.g. FCM push body) as fallback only when no structured bullets exist
+                addEntry(trimmed, sectionHint, isFallbackPlain = true)
             }
         }
 
-        return buildCategorizedChangelog(enBullets) to buildCategorizedChangelog(bnBullets)
+        val finalEn = if (enBullets.isNotEmpty()) enBullets else enFallbackLines
+        val finalBn = if (bnBullets.isNotEmpty()) bnBullets else bnFallbackLines
+        return buildCategorizedChangelog(finalEn) to buildCategorizedChangelog(finalBn)
+    }
+
+    private fun isMetadataOrGuardLine(rawLine: String): Boolean {
+        val cleaned = stripMarkdownNoise(rawLine).trim().lowercase(Locale.ROOT)
+        if (cleaned.isEmpty()) return true
+        if (METADATA_PREFIXES.any { cleaned.startsWith(it) }) return true
+        if (isBoilerplateLine(cleaned)) return true
+        return false
+    }
+
+    private fun extractTableRowChange(
+        rowLine: String,
+        defaultHint: SectionHint
+    ): Pair<SectionHint, String>? {
+        val trimmed = rowLine.trim().trim('|').trim()
+        if (trimmed.isEmpty()) return null
+        val cells = trimmed.split('|')
+            .map { stripMarkdownNoise(it).trim() }
+            .filter { it.isNotEmpty() }
+        if (cells.isEmpty()) return null
+
+        // Skip Markdown table header rows like "| Category | Change |"
+        if (cells.size >= 2 && cells.all { it.lowercase(Locale.ROOT) in TABLE_HEADER_CELLS }) {
+            return null
+        }
+
+        val firstCellLower = cells[0].lowercase(Locale.ROOT).trimEnd(':')
+        if (METADATA_PREFIXES.any { prefix ->
+                val cleanPrefix = prefix.trimEnd(':')
+                firstCellLower == cleanPrefix || firstCellLower.startsWith("$cleanPrefix ")
+            }
+        ) {
+            return null
+        }
+
+        if (cells.size >= 2) {
+            val hintFromFirstCell = hintFromCategoryCell(firstCellLower)
+            val bodyCell = if (hintFromFirstCell != null) {
+                cells.drop(1).joinToString(" — ")
+            } else {
+                // e.g. "| Manage Debts | Fixed pill sizing jump |"
+                val combined = cells.drop(1).joinToString(" — ")
+                if (combined.length >= 10) "${cells[0]}: $combined" else cells.joinToString(": ")
+            }
+            if (isMetadataOrGuardLine(bodyCell)) return null
+            return (hintFromFirstCell ?: defaultHint) to bodyCell
+        }
+
+        val single = cells[0]
+        if (single.lowercase(Locale.ROOT) in TABLE_HEADER_CELLS || isMetadataOrGuardLine(single)) {
+            return null
+        }
+        return defaultHint to single
+    }
+
+    private fun hintFromCategoryCell(lowerCell: String): SectionHint? {
+        return when {
+            lowerCell in setOf("fix", "fixed", "fixes", "bug fix", "bug fixes", "bugfix", "resolved", "regression", "সংশোধন", "সংশোধিত", "ফিক্স", "বাগ ফিক্স") -> SectionHint.FIXED
+            lowerCell in setOf("improve", "improved", "improvement", "improvements", "polish", "ui", "ux", "ui/ux", "layout", "design polish", "refinement", "refinements", "animation", "motion", "perf", "performance", "enhanced", "updated", "উন্নত", "উন্নতি", "হালনাগাদ") -> SectionHint.IMPROVED
+            lowerCell in setOf("new", "add", "added", "feature", "features", "new feature", "new features", "addition", "additions", "নতুন", "যোগ") -> SectionHint.ADDED
+            lowerCell.contains("fix") || lowerCell.contains("bug") || lowerCell.contains("regress") || lowerCell.contains("revert") -> SectionHint.FIXED
+            lowerCell.contains("improv") || lowerCell.contains("polish") || lowerCell.contains("refin") || lowerCell.contains("perf") -> SectionHint.IMPROVED
+            lowerCell.contains("new") || lowerCell.contains("feat") || lowerCell.contains("add") -> SectionHint.ADDED
+            else -> null
+        }
     }
 
     fun categorizeBullets(bullets: List<String>): CategorizedChangelog {
@@ -994,7 +1235,8 @@ object ChangelogExtractor {
     private fun stripMarkdownNoise(rawText: String): String {
         var text = rawText
             .trim()
-            .trimStart('>', '#')
+            .let { BLOCKQUOTE_PREFIX_REGEX.replace(it, "") }
+            .replace(Regex("^#{1,6}\\s*"), "")
             .trim()
             .replace(HTML_TAG_REGEX, " ")
             .replace("&amp;", "&")
@@ -1021,12 +1263,16 @@ object ChangelogExtractor {
         text = TRAILING_PR_COMMIT_REGEX.replace(text, "")
 
         return text
+            .replace(Regex("(?m)^\\s*(?:[-*_]\\s*){3,}$"), "")
             .replace("**", "")
             .replace("__", "")
             .replace("~~", "")
             .replace("`", "")
             .replace("*", "")
             .replace("#", "")
+            .replace("|", " ")
+            .replace(">", " ")
+            .replace(Regex("---+"), " ")
             .replace(Regex("(?<=^|\\s)_|_(?=$|\\s|[.,!?;:])"), "")
             .replace(Regex("\\[\\s*]"), "")
             .replace(Regex("\\(\\s*\\)"), "")
@@ -1226,9 +1472,23 @@ object ChangelogExtractor {
                 lower.contains("resolv") ||
                 lower.contains("patch") ||
                 lower.contains("repair") ||
+                lower.contains("regress") ||
+                lower.contains("revert") ||
+                lower.contains("restore") ||
+                lower.contains("rollback") ||
+                lower.contains("wiring") ||
+                lower.contains("wired ") ||
+                lower.contains("re-wire") ||
+                lower.contains("slider") ||
                 lower.contains("prevented ") ||
                 lower.contains("clipping") ||
+                lower.contains("overlap") ||
+                lower.contains("overflow") ||
+                lower.contains("flicker") ||
+                lower.contains("mismatch") ||
+                lower.contains("broken") ||
                 lower.contains("সংশোধন") ||
+                lower.contains("সংশোধিত") ||
                 lower.contains("সমাধান") ||
                 lower.contains("ফিক্স") -> ChangelogCategory.FIXED
 
@@ -1246,10 +1506,28 @@ object ChangelogExtractor {
                 lower.startsWith("polish") ||
                 lower.contains("polish") ||
                 lower.startsWith("refin") ||
+                lower.contains("refinement") ||
+                lower.startsWith("tighten") ||
+                lower.contains("spacing") ||
+                lower.contains("padding") ||
+                lower.contains("layout") ||
+                lower.contains("align") ||
+                lower.contains("compact") ||
+                lower.contains("animat") ||
+                lower.contains("transition") ||
+                lower.contains("motion") ||
+                lower.contains("spring") ||
+                lower.contains("haptic") ||
+                lower.contains("coloriz") ||
+                lower.contains("typography") ||
+                lower.contains("contrast") ||
                 lower.startsWith("optimiz") ||
                 lower.startsWith("faster") ||
                 lower.startsWith("smoother") ||
                 lower.startsWith("clean") ||
+                lower.startsWith("streamlin") ||
+                lower.startsWith("reorgan") ||
+                lower.startsWith("simplif") ||
                 lower.contains("উন্নত") ||
                 lower.contains("উন্নতি") ||
                 lower.contains("মসৃণ") ||
@@ -1264,6 +1542,10 @@ object ChangelogExtractor {
                 lower.startsWith("introduc") ||
                 lower.startsWith("launch") ||
                 lower.startsWith("enabl") ||
+                lower.startsWith("redesign") ||
+                lower.contains("new setting") ||
+                lower.contains("new design") ||
+                lower.contains("new toggle") ||
                 lower.contains("নতুন") ||
                 lower.contains("যোগ") -> ChangelogCategory.NEW
 

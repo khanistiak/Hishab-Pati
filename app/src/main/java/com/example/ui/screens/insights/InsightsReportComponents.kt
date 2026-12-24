@@ -106,6 +106,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
 import com.example.ui.ActivityFilterType
 import com.example.ui.InsightsPeriod
+import com.example.ui.components.AppSpacing
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.getIconForName
@@ -224,8 +225,8 @@ fun ReportPeriodControls(
     ) {
         // Horizontally scrollable period filter chips
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(horizontal = AppSpacing.screenHorizontal, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.progressGap)
         ) {
             items(displayedPeriods) { p ->
                 val isSelected = when (p) {
@@ -294,7 +295,7 @@ fun ReportPeriodControls(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp),
+                .padding(horizontal = AppSpacing.screenHorizontal, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -419,14 +420,17 @@ fun FinancialOverviewCard(
     TranslucentCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
             .testTag("financial_overview_card"),
         cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                )
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -754,14 +758,17 @@ fun BudgetStatusCard(
     TranslucentCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
             .testTag("budget_status_card"),
         cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                )
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -938,14 +945,17 @@ fun SpendingTrendCard(
     TranslucentCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
             .testTag("spending_trend_card"),
         cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                )
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1443,14 +1453,17 @@ fun CategorySpendingCard(
     TranslucentCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
             .testTag("category_spending_card"),
         cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                )
                 .animateContentSize(
                     animationSpec = spring(
                         dampingRatio = 0.85f,
@@ -2451,14 +2464,17 @@ fun SpendingHighlightsCard(
     TranslucentCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
             .testTag("spending_highlights_card"),
         cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                )
                 .animateContentSize(
                     animationSpec = spring(
                         dampingRatio = 0.85f,
@@ -2499,9 +2515,9 @@ fun SpendingHighlightsCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.rowGap))
 
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)) {
                 highlights.forEach { h ->
                     val isExpanded = expandedType == h.type
                     val rowShape = RoundedCornerShape(14.dp)
@@ -3382,14 +3398,17 @@ fun CashFlowCard(
     TranslucentCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
             .testTag("cash_flow_card"),
         cornerRadius = BentoCardDefaults.CornerRadius
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                )
         ) {
             val isNetOverviewExpanded = expandedMode == CashFlowDetailMode.NET_OVERVIEW
 

@@ -119,19 +119,19 @@ private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
 }
 
 /**
- * Tight, crisp vertical peek offsets for the top 3 cards + 2 slim text-free depth strips:
+ * Compact vertical peek offsets for the top 3 cards + 2 slim text-free depth strips:
  * - pos 0: 0.dp (full front card)
- * - pos 1: -26.dp (2nd card peeking header)
- * - pos 2: -50.dp (3rd card peeking header)
- * - pos 3: -56.dp (4th slim colored/shadow depth strip)
- * - pos 4: -61.dp (5th slim colored/shadow depth strip)
+ * - pos 1: -22.dp (2nd card peeking header)
+ * - pos 2: -42.dp (3rd card peeking header)
+ * - pos 3: -46.dp (4th slim colored/shadow depth strip)
+ * - pos 4: -50.dp (5th slim colored/shadow depth strip)
  */
 private fun slotYDp(slot: Int): Dp = when (slot) {
     0 -> 0.dp
-    1 -> (-26).dp
-    2 -> (-50).dp
-    3 -> (-56).dp
-    else -> (-61).dp
+    1 -> (-22).dp
+    2 -> (-42).dp
+    3 -> (-46).dp
+    else -> (-50).dp
 }
 
 private fun slotScale(slot: Int): Float = when (slot) {
@@ -207,6 +207,7 @@ internal fun StackedAccountCards(
     isHomeActive: Boolean = true,
     currentCardStyle: HomeCardStyle = HomeCardStyle.STACK,
     showHeader: Boolean = true,
+    availableViewportHeight: Dp = Dp.Unspecified,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     onSwitchViewMode: (() -> Unit)? = null,
     onAccountClick: (AccountEntity) -> Unit,
@@ -652,7 +653,14 @@ internal fun StackedAccountCards(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         ) {
-            val cardHeight = resolveLargePaymentCardHeight(maxWidth)
+            val baseCardHeight = resolveLargePaymentCardHeight(maxWidth)
+            val cardHeight = if (availableViewportHeight != Dp.Unspecified) {
+                // Scale front card responsively between compact (156dp) and tall (198dp) screens
+                val targetByViewport = (availableViewportHeight * 0.222f).coerceIn(156.dp, 198.dp)
+                minOf(baseCardHeight, targetByViewport)
+            } else {
+                baseCardHeight
+            }
             val totalStackHeight = cardHeight + maxTopPeekDp
             val cardWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(300f)
 

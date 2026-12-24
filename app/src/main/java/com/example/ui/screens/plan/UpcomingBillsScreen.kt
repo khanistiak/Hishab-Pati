@@ -78,6 +78,7 @@ import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalThemeColorOption
 import com.example.ui.theme.ambientPalette
 import com.example.ui.theme.isRoyalIndigoSignature
+import com.example.ui.theme.semanticExpenseColor
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.DateFormatter
 import kotlin.math.abs
@@ -1055,10 +1056,10 @@ private fun CreditCardBillItemCard(
     val hasActiveBalance = amount > 0.0
     val cardAccentColor = remember(account.id, account.name, account.colorHex, isDark) {
         val rawColor = resolveAccountCardColor(account)
-        if (isDark && rawColor.luminance() < 0.08f) {
-            lerp(rawColor, Color.White, 0.35f)
-        } else {
-            rawColor
+        when {
+            isDark && rawColor.luminance() < 0.12f -> lerp(rawColor, Color.White, 0.40f)
+            !isDark && rawColor.luminance() > 0.65f -> lerp(rawColor, Color(0xFF334155), 0.50f)
+            else -> rawColor
         }
     }
 
@@ -1123,9 +1124,9 @@ private fun CreditCardBillItemCard(
                         fontWeight = if (hasActiveBalance) FontWeight.Bold else FontWeight.SemiBold
                     ),
                     color = when {
-                        hasActiveBalance -> indigoAccent
-                        isDark -> Color(0xFF64748B)
-                        else -> Color(0xFF94A3B8)
+                        hasActiveBalance -> semanticExpenseColor(isDark)
+                        isDark -> Color(0xFF94A3B8)
+                        else -> Color(0xFF64748B)
                     }
                 )
                 Icon(

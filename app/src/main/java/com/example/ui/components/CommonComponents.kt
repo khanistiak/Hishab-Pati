@@ -113,6 +113,20 @@ import kotlin.math.roundToInt
 import com.example.data.model.ThemeColorOption
 
 /**
+ * Single canonical global spacing scale enforced across Home, Plan, Insights, Activity,
+ * and sub-screens (no ad-hoc per-card padding overrides).
+ */
+object AppSpacing {
+    val screenHorizontal: Dp = 16.dp
+    val sectionGap: Dp = 16.dp
+    val headerToCardGap: Dp = 8.dp
+    val cardPaddingHorizontal: Dp = 16.dp
+    val cardPaddingVertical: Dp = 14.dp
+    val rowGap: Dp = 10.dp
+    val progressGap: Dp = 8.dp
+}
+
+/**
  * Centralized signature Bento box card styling shared across Home, Activity, Plan, Insights,
  * Budget Dashboard, and sub-screens for a cohesive light surface, crisp border, and ultra-soft elevation.
  */
@@ -552,7 +566,11 @@ fun SectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp),
+            .padding(
+                start = AppSpacing.screenHorizontal,
+                end = AppSpacing.screenHorizontal,
+                bottom = AppSpacing.headerToCardGap
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

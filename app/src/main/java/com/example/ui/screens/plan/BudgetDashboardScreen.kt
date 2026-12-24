@@ -301,28 +301,23 @@ fun BudgetDashboardScreen(
                 fallbackAnchorYear = selectedYear,
                 fallbackAnchorMonthZeroBased = selectedMonth,
                 fallbackBillingCycleStartDay = billingCycleStartDay,
-                useFallbackCycleWhenNoCustomEnd = isViewingHistoricalCycle,
+                useFallbackCycleWhenNoCustomEnd = true,
                 fallbackBillingCycleDurationDays = billingCycleDurationDays,
                 fallbackBillingCycleEndDay = billingCycleEndDay
             )
         }
     }
 
-    val eligibleExpensesAll = remember(transactions) {
-        transactions.filter { FinancialIntegrityValidator.isEligibleExpense(it) }
-    }
-
     // Separate Budgeted vs Unbudgeted Math:
-    // Calculate Budgeted Spent strictly from active tracked budgets within their own date windows
-    // so unbudgeted spend never falsely marks an on-track budget as overspent.
-    val budgetedSpent = remember(monthExpenses, eligibleExpensesAll, activeCategoryBudgets, budgetWindowsById) {
+    // Calculate Budgeted Spent strictly within the selected billing cycle (monthExpenses)
+    // intersected with each budget's resolved window so prior-month spend never leaks in.
+    val budgetedSpent = remember(monthExpenses, activeCategoryBudgets, budgetWindowsById) {
         if (activeCategoryBudgets.isNotEmpty()) {
             val matchedIds = HashSet<String>()
             var sum = 0.0
             activeCategoryBudgets.forEach { b ->
                 val window = budgetWindowsById[b.id]
-                val pool = if (window != null) eligibleExpensesAll else monthExpenses
-                pool.forEach { tx ->
+                monthExpenses.forEach { tx ->
                     if ((window == null || FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window)) &&
                         FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b) &&
                         matchedIds.add(tx.id)
@@ -358,7 +353,7 @@ fun BudgetDashboardScreen(
     val activeBudgetModels = remember(
         activeCategoryBudgets,
         categories,
-        eligibleExpensesAll,
+        monthExpenses,
         budgetWindowsById,
         todayDayStartMillis,
         isBn,
@@ -371,7 +366,7 @@ fun BudgetDashboardScreen(
             .map { b ->
                 val window = budgetWindowsById[b.id]
                 val cat = catMap[b.categoryName.trim().lowercase(Locale.ENGLISH)]
-                val matchingTxs = eligibleExpensesAll.filter { tx ->
+                val matchingTxs = monthExpenses.filter { tx ->
                     (window == null || FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window)) &&
                         FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b)
                 }
@@ -859,8 +854,8 @@ fun BudgetDashboardScreen(
                                             budgetId = model.budget?.id,
                                             categoryName = model.categoryName,
                                             subcategoryName = model.subcategoryName,
-                                            year = todayYear,
-                                            month = todayMonth,
+                                            year = selectedYear,
+                                            month = selectedMonth,
                                             iconName = model.categoryIcon,
                                             colorHex = model.categoryColorHex
                                         )
@@ -939,8 +934,8 @@ fun BudgetDashboardScreen(
                                         budgetId = null,
                                         categoryName = model.categoryName,
                                         subcategoryName = model.subcategoryName,
-                                        year = todayYear,
-                                        month = todayMonth,
+                                        year = selectedYear,
+                                        month = selectedMonth,
                                         iconName = model.categoryIcon,
                                         colorHex = model.categoryColorHex
                                     )

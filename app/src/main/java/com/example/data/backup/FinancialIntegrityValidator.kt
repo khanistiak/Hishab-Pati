@@ -605,51 +605,44 @@ object FinancialIntegrityValidator {
         )
 
         val hasCustomEnd = budget.endDateMillis != null && budget.endDateMillis > 0L
-        if (hasCustomEnd) {
+        val isRecurring = !budget.recurrence.trim().equals("ONE_TIME", ignoreCase = true)
+        val fallbackMonthKey = formatYearMonthKey(fallbackCycle.anchorYear, fallbackCycle.anchorMonth)
+        val budgetMonthKey = normalizeYearMonthKey(budget.monthYear)
+        val isCarriedForwardFromOtherMonth = isRecurring &&
+            YEAR_MONTH_REGEX.matches(budgetMonthKey) &&
+            budgetMonthKey != fallbackMonthKey
+
+        if (hasCustomEnd && !isCarriedForwardFromOtherMonth) {
             val rawStart = if (budget.startDateMillis > 0L) budget.startDateMillis else fallbackCycle.startMillis
             val startDayMillis = normalizeDayStartMillis(rawStart, tz)
             val endDayMillis = normalizeDayStartMillis(budget.endDateMillis!!, tz).coerceAtLeast(startDayMillis)
-            val endExclusiveMillis = addDaysStartMillis(endDayMillis, 1, tz)
-            val startCal = Calendar.getInstance(tz).apply { timeInMillis = startDayMillis }
-            val endCal = Calendar.getInstance(tz).apply { timeInMillis = endDayMillis }
-            val totalDays = (kotlin.math.round((endExclusiveMillis - startDayMillis) / 86_400_000.0).toInt())
-                .coerceAtLeast(1)
-            return BudgetDateWindow(
-                startMillis = startDayMillis,
-                endInclusiveMillis = endExclusiveMillis - 1L,
-                endExclusiveMillis = endExclusiveMillis,
-                totalDays = totalDays,
-                hasCustomEndDate = true,
-                startYear = startCal.get(Calendar.YEAR),
-                startMonth = startCal.get(Calendar.MONTH),
-                startDay = startCal.get(Calendar.DAY_OF_MONTH),
-                endYear = endCal.get(Calendar.YEAR),
-                endMonth = endCal.get(Calendar.MONTH),
-                endDay = endCal.get(Calendar.DAY_OF_MONTH)
-            )
+            val overlapsFallbackCycle = endDayMillis >= fallbackCycle.startMillis &&
+                startDayMillis < fallbackCycle.endExclusiveMillis
+
+            if (!isRecurring || overlapsFallbackCycle) {
+                val endExclusiveMillis = addDaysStartMillis(endDayMillis, 1, tz)
+                val startCal = Calendar.getInstance(tz).apply { timeInMillis = startDayMillis }
+                val endCal = Calendar.getInstance(tz).apply { timeInMillis = endDayMillis }
+                val totalDays = (kotlin.math.round((endExclusiveMillis - startDayMillis) / 86_400_000.0).toInt())
+                    .coerceAtLeast(1)
+                return BudgetDateWindow(
+                    startMillis = startDayMillis,
+                    endInclusiveMillis = endExclusiveMillis - 1L,
+                    endExclusiveMillis = endExclusiveMillis,
+                    totalDays = totalDays,
+                    hasCustomEndDate = true,
+                    startYear = startCal.get(Calendar.YEAR),
+                    startMonth = startCal.get(Calendar.MONTH),
+                    startDay = startCal.get(Calendar.DAY_OF_MONTH),
+                    endYear = endCal.get(Calendar.YEAR),
+                    endMonth = endCal.get(Calendar.MONTH),
+                    endDay = endCal.get(Calendar.DAY_OF_MONTH)
+                )
+            }
         }
 
-        if (!useFallbackCycleWhenNoCustomEnd && budget.startDateMillis > 0L) {
-            val startDayMillis = normalizeDayStartMillis(budget.startDateMillis, tz)
-            val endDayMillis = addDaysStartMillis(startDayMillis, 29, tz)
-            val endExclusiveMillis = addDaysStartMillis(endDayMillis, 1, tz)
-            val startCal = Calendar.getInstance(tz).apply { timeInMillis = startDayMillis }
-            val endCal = Calendar.getInstance(tz).apply { timeInMillis = endDayMillis }
-            return BudgetDateWindow(
-                startMillis = startDayMillis,
-                endInclusiveMillis = endExclusiveMillis - 1L,
-                endExclusiveMillis = endExclusiveMillis,
-                totalDays = 30,
-                hasCustomEndDate = false,
-                startYear = startCal.get(Calendar.YEAR),
-                startMonth = startCal.get(Calendar.MONTH),
-                startDay = startCal.get(Calendar.DAY_OF_MONTH),
-                endYear = endCal.get(Calendar.YEAR),
-                endMonth = endCal.get(Calendar.MONTH),
-                endDay = endCal.get(Calendar.DAY_OF_MONTH)
-            )
-        }
-
+        // Strict selected-period anchor: recurring budgets without an active custom end date
+        // (or carried forward from a prior month) ALWAYS align to the selected billing cycle.
         return BudgetDateWindow(
             startMillis = fallbackCycle.startMillis,
             endInclusiveMillis = fallbackCycle.endExclusiveMillis - 1L,

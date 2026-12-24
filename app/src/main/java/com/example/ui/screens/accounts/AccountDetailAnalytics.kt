@@ -844,6 +844,76 @@ fun computeUnbilledCreditCardSpend(
     }.sumOf { it.amount }
 }
 
+/**
+ * Returns the net remaining unbilled balance for the current open credit card cycle
+ * after subtracting surplus payments (advance/partial payments, transfers in, or refunds)
+ * that remain once closed billing cycles are covered via FIFO reconciliation.
+ */
+fun computeNetUnbilledCreditCardSpend(
+    account: AccountEntity,
+    accountTxs: List<TransactionEntity>,
+    billDay: Int,
+    closedCycles: List<BillingCycleOption>,
+    nowMillis: Long = System.currentTimeMillis(),
+    cycleCount: Int = 4
+): Double {
+    val grossUnbilled = computeUnbilledCreditCardSpend(
+        accountId = account.id,
+        accountTxs = accountTxs,
+        billDay = billDay,
+        nowMillis = nowMillis
+    )
+    if (grossUnbilled <= 0.0) return 0.0
+
+    val safeBalance = if (account.balance.isFinite()) account.balance else 0.0
+    val totalCardDebt = if (safeBalance < 0.0) abs(safeBalance) else 0.0
+    if (totalCardDebt <= 0.0) return 0.0
+
+    val latestClosedEndMillis = computeLatestClosedCycleEndMillis(billDay = billDay, nowMillis = nowMillis)
+    val latestClosedEndCal = Calendar.getInstance().apply { timeInMillis = latestClosedEndMillis }
+    val oldestStartCal = buildClampedMonthDayCalendar(
+        latestClosedEndCal,
+        monthOffset = -cycleCount.coerceAtLeast(1),
+        targetDay = billDay,
+        endOfDay = true
+    ).apply {
+        add(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val oldestStartMillis = oldestStartCal.timeInMillis
+
+    val priorCharges = accountTxs.filter { tx ->
+        tx.amount.isFinite() &&
+            tx.amount > 0.0 &&
+            (tx.type == TransactionType.EXPENSE || (tx.type == TransactionType.TRANSFER && tx.accountId == account.id)) &&
+            tx.timestamp < oldestStartMillis
+    }.sumOf { it.amount }
+
+    val allPayments = accountTxs.filter { tx ->
+        tx.amount.isFinite() &&
+            tx.amount > 0.0 &&
+            ((tx.type == TransactionType.CC_PAYMENT && tx.toAccountId == account.id) ||
+                (tx.type == TransactionType.TRANSFER && tx.toAccountId == account.id) ||
+                (tx.type == TransactionType.INCOME && tx.accountId == account.id))
+    }
+
+    val priorPayments = allPayments.filter { it.timestamp < oldestStartMillis }.sumOf { it.amount }
+    val priorSurplus = (priorPayments - priorCharges).coerceAtLeast(0.0)
+    val windowPayments = allPayments.filter { it.timestamp >= oldestStartMillis }.sumOf { it.amount }
+    val closedBillTotal = closedCycles.sumOf { it.billAmount.coerceAtLeast(0.0) }
+    val unbilledPayments = (priorSurplus + windowPayments - closedBillTotal).coerceAtLeast(0.0)
+
+    val netByPool = (grossUnbilled - unbilledPayments).coerceAtLeast(0.0)
+    val closedRemainingDue = closedCycles.sumOf { it.remainingDue.coerceAtLeast(0.0) }
+    val debtAvailableForUnbilled = (totalCardDebt - closedRemainingDue).coerceAtLeast(0.0)
+
+    val result = minOf(netByPool, debtAvailableForUnbilled).coerceAtLeast(0.0)
+    return if (result <= 0.0001) 0.0 else result
+}
+
 private data class RawCycleWindow(
     val index: Int,
     val id: String,

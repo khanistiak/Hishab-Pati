@@ -69,6 +69,7 @@ import com.example.data.model.DebtType
 import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.AppSpacing
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.SectionHeader
@@ -312,11 +313,12 @@ fun PlanScreen(
                     fallbackAnchorYear = refYear,
                     fallbackAnchorMonthZeroBased = refMonth,
                     fallbackBillingCycleStartDay = billingCycleStartDay,
-                    useFallbackCycleWhenNoCustomEnd = false
+                    useFallbackCycleWhenNoCustomEnd = true,
+                    fallbackBillingCycleDurationDays = billingCycleDurationDays,
+                    fallbackBillingCycleEndDay = billingCycleEndDay
                 )
-                transactions.forEach { tx ->
-                    if (com.example.data.backup.FinancialIntegrityValidator.isEligibleExpense(tx) &&
-                        com.example.data.backup.FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window) &&
+                monthExpenses.forEach { tx ->
+                    if (com.example.data.backup.FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window) &&
                         com.example.data.backup.FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b) &&
                         matchedIds.add(tx.id)
                     ) {
@@ -365,14 +367,17 @@ fun PlanScreen(
                 TranslucentCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .padding(horizontal = AppSpacing.screenHorizontal)
                         .testTag("plan_savings_goals_empty_card"),
                     onClick = { viewModel.openNewSavingsGoal() }
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(
+                                horizontal = AppSpacing.cardPaddingHorizontal,
+                                vertical = AppSpacing.cardPaddingVertical
+                            ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
@@ -419,20 +424,24 @@ fun PlanScreen(
                 }
             }
         } else {
-            items(savingsGoals.take(3), key = { it.id }) { goal ->
-                SavingsGoalCard(
-                    goal = goal,
-                    currencySymbol = currencySymbol,
-                    language = language,
-                    progressPlayedMap = progressPlayedMap,
-                    onClick = { viewModel.openGoalDetails(goal.id) }
-                )
+            item(key = "savings_goals_list") {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)) {
+                    savingsGoals.take(3).forEach { goal ->
+                        SavingsGoalCard(
+                            goal = goal,
+                            currencySymbol = currencySymbol,
+                            language = language,
+                            progressPlayedMap = progressPlayedMap,
+                            onClick = { viewModel.openGoalDetails(goal.id) }
+                        )
+                    }
+                }
             }
         }
 
         // 2. LOANS & DEBT (2nd option per user request, replace "Payoff plan" with "Explore all")
         item(key = "loans_debt_header") {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sectionGap))
             SectionHeader(
                 title = AppStrings.t("loans_debt", language),
                 actionText = AppStrings.t("explore_all", language),
@@ -451,7 +460,7 @@ fun PlanScreen(
                 TranslucentCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .padding(horizontal = AppSpacing.screenHorizontal)
                         .testTag("plan_debts_empty_card"),
                     onClick = {
                         runCatching {
@@ -463,7 +472,10 @@ fun PlanScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(
+                                horizontal = AppSpacing.cardPaddingHorizontal,
+                                vertical = AppSpacing.cardPaddingVertical
+                            ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
@@ -526,21 +538,25 @@ fun PlanScreen(
                 }
             }
         } else {
-            items(previewUnsettledDebts, key = { it.id }) { debt ->
-                PlanDebtSummaryCard(
-                    debt = debt,
-                    currencySymbol = currencySymbol,
-                    language = language,
-                    onClick = {
-                        runCatching { viewModel.openDebtDetails(debt) }
+            item(key = "debts_list") {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)) {
+                    previewUnsettledDebts.forEach { debt ->
+                        PlanDebtSummaryCard(
+                            debt = debt,
+                            currencySymbol = currencySymbol,
+                            language = language,
+                            onClick = {
+                                runCatching { viewModel.openDebtDetails(debt) }
+                            }
+                        )
                     }
-                )
+                }
             }
         }
 
         // 3. MONTHLY BUDGETS
         item(key = "monthly_budgets_header") {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sectionGap))
             SectionHeader(
                 title = AppStrings.t("monthly_budget", language),
                 actionText = if (language == AppLanguage.BANGLA) "সম্পূর্ণ ড্যাশবোর্ড" else "Full Dashboard",
@@ -559,10 +575,15 @@ fun PlanScreen(
             TranslucentCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                    .padding(horizontal = AppSpacing.screenHorizontal),
                 onClick = { viewModel.openBudgetDashboard() }
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = AppSpacing.cardPaddingHorizontal,
+                        vertical = AppSpacing.cardPaddingVertical
+                    )
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -656,7 +677,7 @@ fun PlanScreen(
 
         // 4. RECURRING / SUBSCRIPTION AUTO-LOGGER & RADAR
         item(key = "recurring_radar_header") {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sectionGap))
             SectionHeader(
                 title = AppStrings.t("recurring_radar_title", language),
                 actionText = if (language == AppLanguage.BANGLA) "+ যোগ করুন" else "+ Add",
@@ -686,7 +707,7 @@ fun PlanScreen(
 
         // 5. TOOLS GRID (Includes dedicated Savings tab for privacy)
         item(key = "tools_header") {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sectionGap))
             SectionHeader(title = AppStrings.t("tools", language), actionText = null, onActionClick = {})
         }
 
@@ -720,14 +741,14 @@ fun PlanScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+                    .padding(horizontal = AppSpacing.screenHorizontal),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
             ) {
                 val chunkedTools = planTools.chunked(3)
                 chunkedTools.forEach { rowTools ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
                     ) {
                         rowTools.forEach { tool ->
                             val cardBorderStroke = remember(isDarkPlan, tool.iconTint) {
@@ -833,7 +854,10 @@ fun PlanScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(
+                        horizontal = AppSpacing.screenHorizontal,
+                        vertical = AppSpacing.rowGap
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -965,11 +989,16 @@ fun SavingsGoalCard(
     TranslucentCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
             .testTag("savings_goal_card_${goal.id}"),
         onClick = onClick
     ) {
-        Column(modifier = Modifier.padding(15.dp)) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = AppSpacing.cardPaddingHorizontal,
+                vertical = AppSpacing.cardPaddingVertical
+            )
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1039,7 +1068,7 @@ fun SavingsGoalCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.progressGap))
 
             val animatedGoalProgress = rememberOneTimeAnimatedProgress(
                 targetProgress = progress,
@@ -1122,14 +1151,17 @@ fun PlanDebtSummaryCard(
     TranslucentCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
             .testTag("plan_debt_card_${debt.id}"),
         onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(

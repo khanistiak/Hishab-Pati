@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -73,6 +74,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.AppSpacing
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
@@ -85,6 +87,8 @@ import com.example.ui.screens.transaction.SheetHeaderCircleActionButton
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import java.util.Calendar
@@ -145,7 +149,6 @@ fun FinancialHealthScreen(
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
 
-    var showScoreReportSheet by remember { mutableStateOf(false) }
     var showSpendingReportSheet by remember { mutableStateOf(false) }
 
     val dateRange = remember(transactions, budgets) { resolveActiveHealthDateRange() }
@@ -192,22 +195,21 @@ fun FinancialHealthScreen(
                     scrollLayout.contentGraphicsLayer
                 ),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
+                start = AppSpacing.screenHorizontal,
+                end = AppSpacing.screenHorizontal,
                 top = scrollLayout.contentPadding.calculateTopPadding(),
                 bottom = scrollLayout.contentPadding.calculateBottomPadding() + 22.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)
         ) {
-            // 1. Hero Score Ring Card (tap opens Score & Grade Report)
+            // 1. Hero Score Ring Card
             item(key = "fh_hero_card") {
                 TranslucentCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("fh_hero_score_card"),
                     cornerRadius = BentoCardDefaults.CornerRadius,
-                    isDarkTheme = isDark,
-                    onClick = { showScoreReportSheet = true }
+                    isDarkTheme = isDark
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -307,24 +309,6 @@ fun FinancialHealthScreen(
                                         lineHeight = 17.sp
                                     )
                                 )
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = if (isBn) "স্কোর ও গ্রেড রিপোর্ট দেখুন" else "View Score & Grade Report",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
                             }
                         }
                     }
@@ -482,7 +466,74 @@ fun FinancialHealthScreen(
                 }
             }
 
-            // 3. Data Completeness Notice (shown whenever key pillars are missing/empty)
+            // 3. Next Step Card (full untruncated recommendation, no ellipsis)
+            item(key = "fh_next_step_card") {
+                val greenTint = if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+                val steps = if (isBn) health.nextGradeStepsBn else health.nextGradeSteps
+                val nextStepText = steps.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: if (isBn) "ধারাবাহিক সঞ্চয় ও বাজেট বজায় রাখুন" else "Maintain your savings & budget pace"
+                val nextStepTitle = if (isBn) "পরবর্তী ধাপ" else "Next Step"
+
+                TranslucentCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("fh_next_step_card"),
+                    cornerRadius = BentoCardDefaults.CompactCornerRadius,
+                    isDarkTheme = isDark
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = AppSpacing.cardPaddingHorizontal,
+                                vertical = AppSpacing.cardPaddingVertical
+                            ),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(IncomeGreen.copy(alpha = if (isDark) 0.18f else 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = greenTint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = nextStepTitle,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(nextStepTitle, OutfitFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                    color = greenTint
+                                )
+                            )
+                            Text(
+                                text = nextStepText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(nextStepText, OutfitFontFamily),
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Data Completeness Notice (shown whenever key pillars are missing/empty)
             if (health.missingDataNotes.isNotEmpty()) {
                 item(key = "fh_data_completeness") {
                     Surface(
@@ -663,13 +714,6 @@ fun FinancialHealthScreen(
         }
     }
 
-    if (showScoreReportSheet) {
-        ScoreAndGradeReportSheet(
-            health = health,
-            language = language,
-            onDismiss = { showScoreReportSheet = false }
-        )
-    }
     if (showSpendingReportSheet) {
         SpendingIntelligenceReportSheet(
             transactions = transactions,
@@ -679,251 +723,6 @@ fun FinancialHealthScreen(
             isBalanceVisible = true,
             onDismiss = { showSpendingReportSheet = false }
         )
-    }
-}
-
-/**
- * Dedicated Score & Grade Report bottom sheet (weights, grade thresholds, cap explanation,
- * and concrete steps to reach 95–100).
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ScoreAndGradeReportSheet(
-    health: FinancialHealthData,
-    language: AppLanguage,
-    onDismiss: () -> Unit
-) {
-    val isBn = language == AppLanguage.BANGLA
-    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
-    val sheetBg = if (isDark) Color(0xFF141824) else Color(0xFFF8FAFC)
-    val cardBg = if (isDark) Color(0xFF1E2433).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.92f)
-    val border = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0x186366F1)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = sheetBg,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 10.dp, bottom = 4.dp)
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(if (isDark) Color.White.copy(alpha = 0.22f) else Color(0xFFCBD5E1))
-            )
-        }
-    ) {
-        DisableSheetForceDark()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
-                .padding(top = 2.dp, bottom = 20.dp)
-                .testTag("score_and_grade_report_sheet"),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.HealthAndSafety,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isBn) "স্কোর ও গ্রেড রিপোর্ট" else "Score & Grade Report",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = if (health.hasActivity) {
-                            "${if (isBn) CurrencyFormatter.convertToBanglaDigits(health.score.toString()) else health.score}/100 • ${if (isBn) health.ratingBn else health.rating} · ${health.letterGrade}"
-                        } else {
-                            if (isBn) "চলতি মাসে এখনো তথ্য নেই" else "No activity yet this period"
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                SheetHeaderCircleActionButton(
-                    icon = CategorySelectionSheetStyle.HighContrastCloseIcon,
-                    contentDescription = AppStrings.t("close", language),
-                    isDark = isDark,
-                    onClick = onDismiss,
-                    testTag = "score_report_close_button"
-                )
-            }
-
-            // Formula Weights Table
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (isBn) "সূত্রের ওজন (মোট ১০০%)" else "Scoring Weights (100% Total)",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                    health.subScores.forEach { sub ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isBn) sub.labelBn else sub.label,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
-                                )
-                                Text(
-                                    text = if (isBn) sub.detailBn else sub.detail,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
-                                        fontSize = 11.sp
-                                    )
-                                )
-                            }
-                            Text(
-                                text = if (health.hasActivity) {
-                                    "${sub.pointsEarned}/${sub.maxPoints} (${sub.weightPct}%)"
-                                } else {
-                                    if (isBn) "${CurrencyFormatter.convertToBanglaDigits(sub.weightPct.toString())}% ওজন" else "${sub.weightPct}% weight"
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = if (health.hasActivity) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (health.hasActivity) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                                    fontFeatureSettings = "tnum"
-                                )
-                            )
-                        }
-                    }
-                    if (health.isCappedByCompleteness) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                        Text(
-                            text = if (isBn) {
-                                "অসম্পূর্ণ প্রোফাইলের কারণে সর্বোচ্চ স্কোর ${CurrencyFormatter.convertToBanglaDigits(health.scoreCap.toString())}-এ সীমাবদ্ধ (মূল স্কোর ${CurrencyFormatter.convertToBanglaDigits(health.rawScoreUncapped.toString())})।"
-                            } else {
-                                "Completeness cap applied: raw ${health.rawScoreUncapped}/100 clamped to max ${health.scoreCap}/100 until missing data is tracked."
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        )
-                    }
-                }
-            }
-
-            // Grade Thresholds
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text(
-                        text = if (isBn) "গ্রেড সীমা" else "Grade Thresholds",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                    val rows = listOf(
-                        Triple("A", if (isBn) "চমৎকার" else "Excellent", if (isBn) "৮৫ – ১০০" else "85 – 100") to IncomeGreen,
-                        Triple("B", if (isBn) "ভালো" else "Good", if (isBn) "৭০ – ৮৪" else "70 – 84") to MaterialTheme.colorScheme.primary,
-                        Triple("C", if (isBn) "মোটামুটি" else "Fair", if (isBn) "৫০ – ৬৯" else "50 – 69") to Color(0xFFF59E0B),
-                        Triple("D", if (isBn) "মনোযোগ প্রয়োজন" else "Needs Attention", if (isBn) "১ – ৪৯" else "1 – 49") to ExpenseRed
-                    )
-                    rows.forEach { (triple, col) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${triple.first} • ${triple.second}",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = col
-                                )
-                            )
-                            Text(
-                                text = triple.third,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                                    fontFeatureSettings = "tnum"
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Steps to reach 95–100
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = if (isBn) "৯৫–১০০ স্কোরে পৌঁছানোর করণীয়" else "Steps to Reach 95–100",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                    val steps = if (isBn) health.nextGradeStepsBn else health.nextGradeSteps
-                    steps.forEach { step ->
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = IncomeGreen,
-                                modifier = Modifier
-                                    .padding(top = 2.dp)
-                                    .size(15.dp)
-                            )
-                            Text(
-                                text = step,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                                    lineHeight = 18.sp
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

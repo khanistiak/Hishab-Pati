@@ -48,6 +48,7 @@ import com.example.data.model.ThemeMode
 import com.example.ui.ActivityFilterType
 import com.example.ui.InsightsPeriod
 import com.example.ui.MainViewModel
+import com.example.ui.components.AppSpacing
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
@@ -129,7 +130,8 @@ fun InsightsScreen(
                     scrollLayout.contentGraphicsLayer
                 )
                 .testTag("insights_lazy_column"),
-            contentPadding = scrollLayout.contentPadding
+            contentPadding = scrollLayout.contentPadding,
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)
         ) {
             // 1. Financial Overview (Total Income, Total Expenses, Net Cash Flow with prev period comparison)
             item(key = "financial_overview_card") {
@@ -251,7 +253,10 @@ fun InsightsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(
+                            horizontal = AppSpacing.screenHorizontal,
+                            vertical = AppSpacing.headerToCardGap
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {

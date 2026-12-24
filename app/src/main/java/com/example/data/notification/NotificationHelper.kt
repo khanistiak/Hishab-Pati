@@ -240,12 +240,14 @@ object NotificationHelper {
             "New Update Available • v$cleanVersion"
         }
 
-        val cleanNotes = ChangelogExtractor.extractChanges(releaseInfo.releaseNotes)
-            .take(3)
-            .joinToString("\n")
+        val summaryNotes = ChangelogExtractor.formatNotificationSummary(
+            rawBody = releaseInfo.releaseNotes,
+            isBangla = isBn,
+            maxChars = 150
+        )
 
-        val message = if (cleanNotes.isNotBlank()) {
-            cleanNotes
+        val message = if (summaryNotes.isNotBlank()) {
+            summaryNotes
         } else if (isBn) {
             "হিসাব পাতি-এর নতুন সংস্করণ ডাউনলোড করতে ট্যাপ করুন।"
         } else {
@@ -255,7 +257,7 @@ object NotificationHelper {
         val builder = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
-            .setContentText(if (cleanNotes.isNotBlank()) cleanNotes.replace("\n", " • ") else message)
+            .setContentText(message)
             .setStyle(
                 NotificationCompat.BigTextStyle()
                     .setBigContentTitle(title)

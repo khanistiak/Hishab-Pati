@@ -59,6 +59,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.update.CategorizedChangelog
 import com.example.data.update.ChangelogExtractor
 import com.example.data.update.GitHubReleaseInfo
+import com.example.data.update.LocalBundledChangelog
 import com.example.data.update.UpdateState
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.dualScriptAnnotatedString
@@ -277,10 +278,13 @@ private fun AvailableContent(
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (releaseInfo.releaseName.isNotBlank() && releaseInfo.releaseName != releaseInfo.tagName) {
+                val cleanSubtitle = remember(releaseInfo.releaseName, releaseInfo.versionName) {
+                    ChangelogExtractor.cleanReleaseTitle(releaseInfo.releaseName, releaseInfo.versionName)
+                }
+                if (cleanSubtitle.isNotBlank() && releaseInfo.releaseName != releaseInfo.tagName) {
                     Text(
-                        text = releaseInfo.releaseName,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = dualScriptAnnotatedString(cleanSubtitle),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = OutfitFontFamily),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -312,14 +316,21 @@ private fun AvailableContent(
         )
         Spacer(modifier = Modifier.height(6.dp))
 
-        val parsedCategorized = remember(releaseInfo.releaseNotes, isBangla) {
-            val extracted = ChangelogExtractor.extractCategorizedChanges(releaseInfo.releaseNotes)
-            if (extracted.isEmpty) {
-                CategorizedChangelog(
+        val parsedCategorized = remember(releaseInfo.releaseNotes, releaseInfo.versionName, isBangla) {
+            val (enParsed, bnParsed) = ChangelogExtractor.extractCategorizedChangesByLanguage(releaseInfo.releaseNotes)
+            val preferred = if (isBangla) bnParsed else enParsed
+            val bundled = LocalBundledChangelog.findByVersion(releaseInfo.versionName)
+                ?.categorizedFor(isBangla = isBangla)
+                ?: CategorizedChangelog()
+            val otherLanguage = if (isBangla) enParsed else bnParsed
+
+            when {
+                !preferred.isEmpty -> preferred
+                !bundled.isEmpty -> bundled
+                !otherLanguage.isEmpty -> otherLanguage
+                else -> CategorizedChangelog(
                     generalItems = ChangelogExtractor.fallbackHighlights(isBangla = isBangla)
                 )
-            } else {
-                extracted
             }
         }
         val dialogLanguage = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH

@@ -100,6 +100,7 @@ import com.example.ui.ActivitySort
 import com.example.ui.MainTab
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.AppSpacing
 import com.example.ui.components.BalancedTwoSlotMetaRow
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
@@ -748,7 +749,12 @@ fun ActivityScreen(
                     }
                 ) {
                     LazyRow(
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 2.dp),
+                        contentPadding = PaddingValues(
+                            start = AppSpacing.screenHorizontal,
+                            end = AppSpacing.screenHorizontal,
+                            top = 2.dp,
+                            bottom = 2.dp
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -918,10 +924,10 @@ fun ActivityScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
-                                    start = 20.dp,
-                                    end = 20.dp,
-                                    top = if (groupIndex == 0) 0.dp else 6.dp,
-                                    bottom = 3.dp
+                                    start = AppSpacing.screenHorizontal,
+                                    end = AppSpacing.screenHorizontal,
+                                    top = if (groupIndex == 0) AppSpacing.headerToCardGap else AppSpacing.sectionGap,
+                                    bottom = AppSpacing.headerToCardGap
                                 )
                                 .then(activityItemAnimModifier(motionEnabled)),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -963,12 +969,16 @@ fun ActivityScreen(
                         TranslucentCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 4.dp)
+                                .padding(horizontal = AppSpacing.screenHorizontal)
                                 .then(activityItemAnimModifier(motionEnabled))
                         ) {
                             Column(
+                                verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap),
                                 modifier = Modifier
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                                    .padding(
+                                        horizontal = AppSpacing.cardPaddingHorizontal,
+                                        vertical = AppSpacing.cardPaddingVertical
+                                    )
                                     .then(
                                         if (isSelectionMode) {
                                             Modifier.animateContentSize(
@@ -1029,7 +1039,9 @@ fun ActivityScreen(
                                                     }
                                                 }
                                             )
-                                            .padding(horizontal = if (isRowSelected) 6.dp else 0.dp, vertical = 6.dp)
+                                            .padding(
+                                                horizontal = if (isRowSelected) 6.dp else 0.dp
+                                            )
                                             .testTag("tx_item_${tx.id}"),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -1161,7 +1173,10 @@ fun ActivityScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                                    .padding(
+                                        horizontal = AppSpacing.screenHorizontal
+                                    )
+                                    .padding(top = 8.dp, bottom = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1203,7 +1218,10 @@ fun ActivityScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 4.dp),
+                                    .padding(
+                                        horizontal = AppSpacing.screenHorizontal
+                                    )
+                                    .padding(top = 2.dp, bottom = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OutlinedTextField(

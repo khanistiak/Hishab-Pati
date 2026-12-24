@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -79,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.SavingsAccountKind
 import com.example.data.local.entity.TransactionEntity
@@ -94,6 +99,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.TransactionType
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import com.example.ui.components.AppSpacing
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.ScrollAwareFixedHeader
@@ -163,6 +169,8 @@ fun AccountDetailScreen(
     val currentSubScreen by viewModel.currentSubScreen.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val extendedSettings by viewModel.extendedSettings.collectAsState()
+    val widgetSettings by viewModel.widgetSettings.collectAsState()
+    val isBalanceVisible = !widgetSettings.hideBalance
 
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
@@ -303,12 +311,13 @@ fun AccountDetailScreen(
         )
     }
 
-    // Transactions after latest closed bill date count towards upcoming bill (unbilled)
-    val upcomingBillAmount = remember(account, accountTxs, billDay) {
-        computeUnbilledCreditCardSpend(
-            accountId = account.id,
+    // Net unbilled spend for the current open cycle after deducting advance/partial payments
+    val upcomingBillAmount = remember(account, accountTxs, billDay, billingCycles) {
+        computeNetUnbilledCreditCardSpend(
+            account = account,
             accountTxs = accountTxs,
-            billDay = billDay
+            billDay = billDay,
+            closedCycles = billingCycles
         )
     }
 
@@ -858,23 +867,29 @@ fun AccountDetailScreen(
 
             // C. Billing Cycles Horizontal Chips
             item(key = "cc_billing_cycles_chips") {
+                val sectionTitle = if (isBn) "বিলিং সাইকেল" else "Billing cycles"
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 2.dp)
+                        .padding(top = AppSpacing.sectionGap)
                 ) {
                     Text(
-                        text = "Billing cycles",
+                        text = sectionTitle,
                         style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = bilingualFontFamily(sectionTitle, OutfitFontFamily),
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onBackground
                         ),
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(
+                            start = AppSpacing.screenHorizontal,
+                            end = AppSpacing.screenHorizontal,
+                            bottom = AppSpacing.headerToCardGap
+                        )
                     )
 
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        contentPadding = PaddingValues(horizontal = AppSpacing.screenHorizontal),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(billingCycles.indices.toList()) { index ->
@@ -895,6 +910,7 @@ fun AccountDetailScreen(
                                     Text(
                                         text = cycle.label,
                                         style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = bilingualFontFamily(cycle.label, OutfitFontFamily),
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 12.5.sp,
                                             color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
@@ -909,7 +925,7 @@ fun AccountDetailScreen(
                 }
             }
 
-            // D. Selected Billing Cycle Card
+            // D. Selected Billing Cycle Card (single unified Bento card, zero nested boxes)
             item(key = "cc_selected_billing_cycle") {
                 val safeBillAmount = safeAmount(selectedCycle.billAmount)
                 val safeRemainingDue = safeAmount(selectedCycle.remainingDue)
@@ -922,24 +938,52 @@ fun AccountDetailScreen(
                     safeBillAmount
                 }
                 val cycleStatusColor = when {
-                    selectedCycle.isPaid -> IncomeGreen
+                    selectedCycle.isPaid -> incomeColor
                     selectedCycle.isOverdue -> ExpenseRed
                     else -> Color(0xFFF97316)
+                }
+
+                val showPaidSplit = !selectedCycle.isPaid && safePaidAmount > CREDIT_CARD_DUE_THRESHOLD &&
+                    kotlin.math.abs(safeBillAmount - safeCycleSpend) <= CREDIT_CARD_DUE_THRESHOLD
+                val shortDateRange = remember(selectedCycle.dateRange) {
+                    selectedCycle.dateRange.replace(" - ", " – ")
+                }
+                val shortDueDate = remember(selectedCycle.dueDate) {
+                    selectedCycle.dueDate.replace(Regex("\\s+\\d{4}$"), "").trim()
+                }
+                val cycleTitle = selectedCycle.label
+                val statusLabel = when {
+                    selectedCycle.isPaid -> if (isBn) "পরিশোধিত" else "PAID"
+                    selectedCycle.isOverdue -> if (isBn) "বকেয়া" else "OVERDUE"
+                    else -> if (isBn) "প্রদেয়" else "DUE"
+                }
+                val formattedHeadline = if (isBalanceVisible) {
+                    CurrencyFormatter.format(headlineAmount, currencySymbol, language = language)
+                } else {
+                    "$currencySymbol••••"
                 }
 
                 TranslucentCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                        .padding(horizontal = AppSpacing.screenHorizontal)
+                        .padding(
+                            top = AppSpacing.headerToCardGap,
+                            bottom = AppSpacing.sectionGap
+                        ),
                     cornerRadius = BentoCardDefaults.CornerRadius,
                     isDarkTheme = isDark
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(
+                                horizontal = AppSpacing.cardPaddingHorizontal,
+                                vertical = AppSpacing.cardPaddingVertical
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
                     ) {
+                        // Top row: Cycle label + date range left, status badge flush right
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -948,56 +992,32 @@ fun AccountDetailScreen(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(end = 10.dp)
+                                    .padding(end = AppSpacing.rowGap),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = "${selectedCycle.label} Bill",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp
+                                    text = cycleTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = bilingualFontFamily(cycleTitle, OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (selectedCycle.dateRange.isNotBlank()) {
+                                if (shortDateRange.isNotBlank()) {
                                     Text(
-                                        text = "Cycle: ${selectedCycle.dateRange}",
+                                        text = shortDateRange,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                            fontSize = 11.sp
+                                            fontFamily = bilingualFontFamily(shortDateRange, OutfitFontFamily),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.5.sp
                                         ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = CurrencyFormatter.format(headlineAmount, currencySymbol, language = language),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 22.sp,
-                                        fontFeatureSettings = "tnum",
-                                        color = MaterialTheme.colorScheme.onBackground
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val dueSubtitle = when {
-                                    selectedCycle.isPaid && safeBillAmount > CREDIT_CARD_DUE_THRESHOLD -> "Paid in full · Due was ${selectedCycle.dueDate}"
-                                    selectedCycle.isPaid -> "No bill due · Due date ${selectedCycle.dueDate}"
-                                    selectedCycle.isOverdue -> "Was due: ${selectedCycle.dueDate}"
-                                    else -> "Due: ${selectedCycle.dueDate}"
-                                }
-                                Text(
-                                    text = dueSubtitle,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = if (selectedCycle.isOverdue) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 11.5.sp
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
 
                             Surface(
@@ -1007,7 +1027,7 @@ fun AccountDetailScreen(
                                 modifier = Modifier.testTag("cc_cycle_status_badge")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -1022,180 +1042,234 @@ fun AccountDetailScreen(
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        text = if (selectedCycle.isPaid) "PAID" else if (selectedCycle.isOverdue) "OVERDUE" else "DUE",
+                                        text = statusLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = bilingualFontFamily(statusLabel, OutfitFontFamily),
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 10.5.sp,
                                             color = cycleStatusColor
-                                        )
-                                    )
-                                }
-                            }
-                        }
-
-                        // Unified Bento split row: Statement bill | Cycle spend
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.26f else 0.42f),
-                            border = BentoCardDefaults.borderStroke(isDark, width = 0.8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Statement bill",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 11.sp
                                         ),
                                         maxLines = 1
                                     )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = CurrencyFormatter.format(safeBillAmount, currencySymbol, language = language),
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontSize = 14.sp,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 10.dp)
-                                        .width(1.dp)
-                                        .height(28.dp)
-                                        .background(BentoCardDefaults.borderColor(isDark))
-                                )
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalAlignment = Alignment.End
-                                ) {
-                                    Text(
-                                        text = "Cycle spend",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 11.sp
-                                        ),
-                                        maxLines = 1
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = CurrencyFormatter.format(safeCycleSpend, currencySymbol, language = language),
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontSize = 14.sp,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
                             }
                         }
 
-                        // Upcoming bill (Unbilled) row with crisp right-aligned value
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.22f else 0.34f),
-                            border = BentoCardDefaults.borderStroke(isDark, width = 0.8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
+                        // Primary total in crisp tabular numerals
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = formattedHeadline,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = bilingualFontFamily(formattedHeadline, OutfitFontFamily),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 24.sp,
+                                    fontFeatureSettings = "tnum",
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!selectedCycle.isPaid && shortDueDate.isNotBlank()) {
+                                val dueSubtitle = when {
+                                    isBn && selectedCycle.isOverdue -> "বকেয়া $shortDueDate"
+                                    isBn -> "শেষ তারিখ $shortDueDate"
+                                    selectedCycle.isOverdue -> "Was due $shortDueDate"
+                                    else -> "Due $shortDueDate"
+                                }
                                 Text(
-                                    text = "Upcoming bill (Unbilled)",
+                                    text = dueSubtitle,
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = CurrencyFormatter.format(safeUpcomingBill, currencySymbol, language = language),
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum",
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        // Last payment confirmation row with balanced date & amount
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = IncomeGreen.copy(alpha = if (isDark) 0.15f else 0.09f),
-                            border = BorderStroke(0.8.dp, IncomeGreen.copy(alpha = 0.24f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            val lastPayDateText = if (lastPaymentTx != null) {
-                                DateFormatter.formatDateGroup(lastPaymentTx.timestamp, language)
-                            } else {
-                                "05 Oct"
-                            }
-                            val lastPayAmtText = if (lastPaymentTx != null) {
-                                CurrencyFormatter.format(safeAmount(lastPaymentTx.amount), currencySymbol, language = language)
-                            } else {
-                                "${currencySymbol}6,500.00"
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = IncomeGreen,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "Last payment · $lastPayDateText",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = IncomeGreen,
+                                        fontFamily = bilingualFontFamily(dueSubtitle, OutfitFontFamily),
+                                        color = if (selectedCycle.isOverdue) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.5.sp
                                     ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = BentoCardDefaults.borderColor(isDark),
+                            thickness = 1.dp
+                        )
+
+                        // Equal 2-column summary row: Statement | Cycle spend (no nested Surface box)
+                        val leftLabel = if (isBn) "স্টেটমেন্ট" else "Statement"
+                        val rightLabel = when {
+                            showPaidSplit && isBn -> "পরিশোধিত"
+                            showPaidSplit -> "Paid"
+                            isBn -> "সাইকেল খরচ"
+                            else -> "Cycle spend"
+                        }
+                        val rightAmount = if (showPaidSplit) safePaidAmount else safeCycleSpend
+                        val rightColor = if (showPaidSplit) incomeColor else MaterialTheme.colorScheme.onSurface
+                        val formattedLeftAmount = if (isBalanceVisible) {
+                            CurrencyFormatter.format(safeBillAmount, currencySymbol, language = language)
+                        } else {
+                            "$currencySymbol••••"
+                        }
+                        val formattedRightAmount = if (isBalanceVisible) {
+                            CurrencyFormatter.format(rightAmount, currencySymbol, language = language)
+                        } else {
+                            "$currencySymbol••••"
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.Start,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = leftLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(leftLabel, OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.5.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = formattedLeftAmount,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = bilingualFontFamily(formattedLeftAmount, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 14.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp)
+                                    .width(1.dp)
+                                    .height(28.dp)
+                                    .background(BentoCardDefaults.borderColor(isDark))
+                            )
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = rightLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(rightLabel, OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.5.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = formattedRightAmount,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = bilingualFontFamily(formattedRightAmount, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = rightColor,
+                                        fontSize = 14.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = BentoCardDefaults.borderColor(isDark),
+                            thickness = 1.dp
+                        )
+
+                        // Compact metadata row: Unbilled (no pill border)
+                        val unbilledLabel = if (isBn) "আনবিল্ড" else "Unbilled"
+                        val formattedUnbilled = if (isBalanceVisible) {
+                            CurrencyFormatter.format(safeUpcomingBill, currencySymbol, language = language)
+                        } else {
+                            "$currencySymbol••••"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = unbilledLabel,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(unbilledLabel, OutfitFontFamily),
+                                    fontSize = 12.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.rowGap))
+                            Text(
+                                text = formattedUnbilled,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(formattedUnbilled, OutfitFontFamily),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                maxLines = 1
+                            )
+                        }
+
+                        // Compact metadata row: Last paid (only shown when a real payment exists, no pill border)
+                        if (lastPaymentTx != null) {
+                            HorizontalDivider(
+                                color = BentoCardDefaults.borderColor(isDark),
+                                thickness = 1.dp
+                            )
+                            val lastPayDateText = remember(lastPaymentTx.timestamp, language) {
+                                val raw = DateFormatter.formatDayMonth(lastPaymentTx.timestamp, language)
+                                if (language == AppLanguage.BANGLA) raw else raw.trimStart('0')
+                            }
+                            val lastPayLabel = if (isBn) "সর্বশেষ পরিশোধ · $lastPayDateText" else "Last paid · $lastPayDateText"
+                            val lastPayAmtText = if (isBalanceVisible) {
+                                CurrencyFormatter.format(safeAmount(lastPaymentTx.amount), currencySymbol, language = language)
+                            } else {
+                                "$currencySymbol••••"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = lastPayLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(lastPayLabel, OutfitFontFamily),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = incomeColor,
+                                        fontSize = 12.5.sp
+                                    ),
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(modifier = Modifier.width(AppSpacing.rowGap))
                                 Text(
                                     text = lastPayAmtText,
                                     style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(lastPayAmtText, OutfitFontFamily),
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum",
-                                        color = IncomeGreen,
-                                        fontSize = 12.sp
+                                        color = incomeColor,
+                                        fontSize = 13.sp
                                     ),
                                     maxLines = 1
                                 )
@@ -1533,93 +1607,120 @@ fun AccountDetailScreen(
         }
     }
 
+        val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val headerBackdropScrimAlpha by animateFloatAsState(
+            targetValue = if (scrollLayout.targetGlassProgress > 0.01f) 0.94f else 0f,
+            animationSpec = tween(durationMillis = 160),
+            label = "account_detail_header_scrim_alpha"
+        )
+        val headerBackdropColor = MaterialTheme.colorScheme.background
+
         // Fixed Pinned Frosted Top Action Bar (< Back, Title, +, ✎)
         ScrollAwareFixedHeader(
             layoutState = scrollLayout,
+            modifier = Modifier.zIndex(10f),
             testTag = "account_detail_pinned_header"
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .background(headerBackdropColor.copy(alpha = headerBackdropScrimAlpha))
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 2.dp,
+                Row(
                     modifier = Modifier
-                        .size(44.dp)
-                        .testTag("account_detail_back_button"),
-                    onClick = onBack
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = account.name,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 18.sp
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Quick add transaction for this account (+)
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 2.dp,
                         modifier = Modifier
                             .size(44.dp)
-                            .testTag("account_detail_add_tx_button"),
-                        onClick = { viewModel.openAddTransactionForAccount(account.id) }
+                            .testTag("account_detail_back_button"),
+                        onClick = onBack
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "Add Transaction to Account",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
 
-                    // Edit Account Button (✎)
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 2.dp,
+                    Text(
+                        text = account.name,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = bilingualFontFamily(account.name, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 18.sp
+                        ),
                         modifier = Modifier
-                            .size(44.dp)
-                            .testTag("account_detail_edit_account_button"),
-                        onClick = { onEditAccount(account) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit Account",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(19.dp)
-                            )
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Quick add transaction for this account (+)
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("account_detail_add_tx_button"),
+                            onClick = { viewModel.openAddTransactionForAccount(account.id) }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add Transaction to Account",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        // Edit Account Button (✎)
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("account_detail_edit_account_button"),
+                            onClick = { onEditAccount(account) }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit Account",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+
+        if (statusBarTopPadding > 0.dp && headerBackdropScrimAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(statusBarTopPadding)
+                    .zIndex(10f)
+                    .background(headerBackdropColor.copy(alpha = headerBackdropScrimAlpha))
+            )
         }
     }
 

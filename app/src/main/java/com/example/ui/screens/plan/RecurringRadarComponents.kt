@@ -35,6 +35,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,12 +53,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import com.example.ui.components.AppSpacing
 import com.example.ui.components.FlatEditorialIconBadge
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -93,6 +96,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -116,6 +120,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -141,20 +146,23 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.SavingsInstrument
 import com.example.data.model.SavingsInstrumentType
 import com.example.data.model.TransactionType
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CalculatorEvaluator
 import com.example.ui.components.CalculatorKeypad
 import com.example.ui.components.CategoryIcon
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.formatCalculatorDisplayExpression
 import com.example.ui.components.formatEvaluatedNumber
-import com.example.ui.components.getIconForName
 import com.example.ui.components.pill3DActive
 import com.example.ui.components.rememberReducedMotionEnabled
 import com.example.ui.components.segmentedTrackBackground
 import com.example.ui.components.segmentedTrackBorder
+import com.example.ui.screens.accounts.HishabPatiMiniAccountCard
+import com.example.ui.screens.home.resolveAccountCardColor
 import com.example.ui.screens.transaction.CategorySelectionSheetStyle
 import com.example.ui.theme.ExpenseRed
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.bilingualFontFamily
 import com.example.ui.theme.semanticExpenseButtonColor
@@ -164,6 +172,7 @@ import com.example.ui.theme.semanticIncomeButtonColor
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
+import com.example.widget.WidgetSettingsStore
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -468,23 +477,29 @@ fun RecurringRadarCard(
     modifier: Modifier = Modifier,
     pendingLogs: Map<String, PendingRecurringLogState> = emptyMap(),
     onUndoPendingLog: (String) -> Unit = {},
-    onItemClick: (RecurringRadarItem) -> Unit = {}
+    onItemClick: (RecurringRadarItem) -> Unit = {},
+    isBalanceVisible: Boolean = true
 ) {
     val isBn = language == AppLanguage.BANGLA
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    val incomeTint = semanticIncomeColor(isDark)
     var expanded by remember { mutableStateOf(false) }
 
     TranslucentCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp)
-            .testTag("plan_recurring_radar_card")
+            .padding(horizontal = AppSpacing.screenHorizontal)
+            .testTag("plan_recurring_radar_card"),
+        isDarkTheme = isDark
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize()
-                .padding(16.dp)
+                .padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                )
         ) {
             if (summary.items.isEmpty()) {
                 Row(
@@ -564,27 +579,42 @@ fun RecurringRadarCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = AppSpacing.rowGap)
+                    ) {
+                        val commitmentsTitle = AppStrings.t("monthly_commitments", language)
                         Text(
-                            text = AppStrings.t("monthly_commitments", language),
+                            text = commitmentsTitle,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+                                fontFamily = bilingualFontFamily(commitmentsTitle, OutfitFontFamily),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f),
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 12.sp
-                            )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val formattedCommitments = if (isBalanceVisible) {
+                            CurrencyFormatter.format(
+                                summary.totalMonthlyExpenseCommitments,
+                                currencySymbol,
+                                language = language
+                            )
+                        } else {
+                            "$currencySymbol••••"
+                        }
+                        val perMonthLabel = AppStrings.t("per_month_short", language)
                         Row(
                             verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = CurrencyFormatter.format(
-                                    summary.totalMonthlyExpenseCommitments,
-                                    currencySymbol,
-                                    language = language
-                                ),
+                                text = formattedCommitments,
                                 style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = bilingualFontFamily(formattedCommitments, OutfitFontFamily),
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 22.sp,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -594,9 +624,10 @@ fun RecurringRadarCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = AppStrings.t("per_month_short", language),
+                                text = perMonthLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                    fontFamily = bilingualFontFamily(perMonthLabel, OutfitFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.sp
                                 ),
@@ -617,17 +648,19 @@ fun RecurringRadarCard(
                                 "${summary.pendingCount} due"
                             }
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFF59E0B).copy(alpha = if (isDark) 0.22f else 0.13f)
+                                shape = CircleShape,
+                                color = Color(0xFFF59E0B).copy(alpha = if (isDark) 0.20f else 0.12f)
                             ) {
                                 Text(
                                     text = pendingText,
                                     style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(pendingText, OutfitFontFamily),
                                         fontWeight = FontWeight.Bold,
                                         color = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
-                                        fontSize = 11.sp
+                                        fontSize = 11.sp,
+                                        fontFeatureSettings = "tnum"
                                     ),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -638,49 +671,69 @@ fun RecurringRadarCard(
                             "${summary.loggedCount} logged"
                         }
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = IncomeGreen.copy(alpha = if (isDark) 0.20f else 0.12f)
+                            shape = CircleShape,
+                            color = IncomeGreen.copy(alpha = if (isDark) 0.18f else 0.12f)
                         ) {
                             Text(
                                 text = loggedText,
                                 style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(loggedText, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color(0xFF34D399) else Color(0xFF047857),
-                                    fontSize = 11.sp
+                                    color = incomeTint,
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum"
                                 ),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
 
                 if (summary.totalMonthlyIncomeCommitments > 0.0) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    val incFormatted = CurrencyFormatter.format(
-                        summary.totalMonthlyIncomeCommitments,
-                        currencySymbol,
-                        language = language
-                    )
-                    Text(
-                        text = if (isBn) {
-                            "নিয়মিত আয়: +$incFormatted/মাস"
-                        } else {
-                            "Recurring income: +$incFormatted/mo"
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = IncomeGreen,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val incFormatted = if (isBalanceVisible) {
+                        "+" + CurrencyFormatter.format(
+                            summary.totalMonthlyIncomeCommitments,
+                            currencySymbol,
+                            language = language
                         )
-                    )
+                    } else {
+                        "$currencySymbol••••"
+                    }
+                    val incomeChipText = if (isBn) {
+                        "নিয়মিত আয়: $incFormatted/মাস"
+                    } else {
+                        "Recurring income: $incFormatted/mo"
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = IncomeGreen.copy(alpha = if (isDark) 0.14f else 0.09f),
+                        border = BorderStroke(
+                            0.75.dp,
+                            IncomeGreen.copy(alpha = if (isDark) 0.26f else 0.18f)
+                        )
+                    ) {
+                        Text(
+                            text = incomeChipText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = bilingualFontFamily(incomeChipText, OutfitFontFamily),
+                                color = incomeTint,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.rowGap))
                 HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                    thickness = 0.8.dp
+                    color = BentoCardDefaults.borderColor(isDark),
+                    thickness = 1.dp
                 )
-                Spacer(modifier = Modifier.height(6.dp))
 
                 val visibleItems = if (expanded) summary.items else summary.items.take(4)
                 visibleItems.forEachIndexed { index, item ->
@@ -690,22 +743,35 @@ fun RecurringRadarCard(
                         currencySymbol = currencySymbol,
                         language = language,
                         isDark = isDark,
+                        isBalanceVisible = isBalanceVisible,
                         onRowClick = { onItemClick(item) },
                         onQuickLog = { onQuickLog(item) },
                         onUndoPendingLog = { onUndoPendingLog(item.id) }
                     )
                     if (index < visibleItems.lastIndex) {
                         HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                            thickness = 0.6.dp,
-                            modifier = Modifier.padding(vertical = 2.dp)
+                            color = BentoCardDefaults.borderColor(isDark),
+                            thickness = 1.dp
                         )
                     }
                 }
 
                 if (summary.items.size > 4) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(
+                        color = BentoCardDefaults.borderColor(isDark),
+                        thickness = 1.dp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     val hiddenCount = summary.items.size - 4
+                    val expandText = if (expanded) {
+                        if (isBn) "কম দেখুন" else "Show less"
+                    } else {
+                        if (isBn) {
+                            "আরও ${CurrencyFormatter.convertToBanglaDigits(hiddenCount.toString())}টি দেখুন"
+                        } else {
+                            "Show $hiddenCount more"
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -717,16 +783,9 @@ fun RecurringRadarCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (expanded) {
-                                if (isBn) "কম দেখুন" else "Show less"
-                            } else {
-                                if (isBn) {
-                                    "আরও ${CurrencyFormatter.convertToBanglaDigits(hiddenCount.toString())}টি দেখুন"
-                                } else {
-                                    "Show $hiddenCount more"
-                                }
-                            },
+                            text = expandText,
                             style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = bilingualFontFamily(expandText, OutfitFontFamily),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -745,6 +804,21 @@ fun RecurringRadarCard(
     }
 }
 
+private fun formatConciseRecurringDay(day: Int, language: AppLanguage): String {
+    val safeDay = day.coerceIn(1, 31)
+    if (language == AppLanguage.BANGLA) {
+        return "${CurrencyFormatter.convertToBanglaDigits(safeDay.toString())} তারিখ"
+    }
+    val suffix = when {
+        safeDay in 11..13 -> "th"
+        safeDay % 10 == 1 -> "st"
+        safeDay % 10 == 2 -> "nd"
+        safeDay % 10 == 3 -> "rd"
+        else -> "th"
+    }
+    return "$safeDay$suffix"
+}
+
 @Composable
 private fun RecurringRadarItemRow(
     item: RecurringRadarItem,
@@ -752,6 +826,7 @@ private fun RecurringRadarItemRow(
     currencySymbol: String,
     language: AppLanguage,
     isDark: Boolean,
+    isBalanceVisible: Boolean = true,
     onRowClick: () -> Unit,
     onQuickLog: () -> Unit,
     onUndoPendingLog: () -> Unit
@@ -760,17 +835,11 @@ private fun RecurringRadarItemRow(
     val isLogged = item.status == RecurringDueStatus.LOGGED_THIS_MONTH
     val isIncome = item.type == TransactionType.INCOME
     val haptic = LocalHapticFeedback.current
+    val incomeTint = semanticIncomeColor(isDark)
 
-    val statusChipLabel = when {
-        pendingLog != null -> {
-            val s = if (isBn) {
-                CurrencyFormatter.convertToBanglaDigits(pendingLog.remainingSeconds.toString())
-            } else {
-                pendingLog.remainingSeconds.toString()
-            }
-            if (isBn) "${s}সে-এ লগ হবে" else "Logging in ${s}s"
-        }
-        item.status == RecurringDueStatus.LOGGED_THIS_MONTH -> if (isBn) "লগড" else "Logged"
+    val dueStatusText = when {
+        pendingLog != null -> null
+        item.status == RecurringDueStatus.LOGGED_THIS_MONTH -> null
         item.status == RecurringDueStatus.DUE_TODAY -> if (isBn) "আজ বাকি" else "Due today"
         item.status == RecurringDueStatus.OVERDUE -> {
             val d = abs(item.daysDelta)
@@ -782,34 +851,42 @@ private fun RecurringRadarItemRow(
         }
     }
 
-    val statusColor = when {
-        pendingLog != null -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-        item.status == RecurringDueStatus.LOGGED_THIS_MONTH -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
-        item.status == RecurringDueStatus.DUE_TODAY -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-        item.status == RecurringDueStatus.OVERDUE -> ExpenseRed
-        else -> MaterialTheme.colorScheme.primary
-    }
+    val conciseDay = formatConciseRecurringDay(item.dayOfMonth, language)
+    val baseSubtitle = if (item.accountName.isNotBlank()) "$conciseDay · ${item.accountName}" else conciseDay
+    val subtitleText = if (dueStatusText != null) "$baseSubtitle · $dueStatusText" else baseSubtitle
 
-    val scheduleText = RecurringRadarCalculator.formatOrdinalDay(item.dayOfMonth, language)
+    val formattedAmount = if (isBalanceVisible) {
+        (if (isIncome) "+" else "") + CurrencyFormatter.format(
+            item.amount,
+            currencySymbol,
+            language = language
+        )
+    } else {
+        "$currencySymbol••••"
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onRowClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp)
+            .padding(vertical = AppSpacing.rowGap)
             .testTag("recurring_item_row_${item.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Left: Circular tinted icon + title + concise subtitle
         CategoryIcon(
             iconName = item.iconName,
             colorHex = item.colorHex,
             size = 38.dp
         )
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(AppSpacing.rowGap))
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -817,8 +894,9 @@ private fun RecurringRadarItemRow(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = bilingualFontFamily(item.title, OutfitFontFamily),
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.5.sp,
+                        fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     maxLines = 1,
@@ -826,17 +904,18 @@ private fun RecurringRadarItemRow(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (item.linkedDpsAccountId.isNotBlank() || item.linkedDpsInstrumentId.isNotBlank()) {
-                    val dpsBadgeColor = semanticIncomeColor(isDark)
+                    val dpsBadgeText = AppStrings.t("dps_recurring_badge", language)
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = dpsBadgeColor.copy(alpha = if (isDark) 0.20f else 0.12f)
+                        color = incomeTint.copy(alpha = if (isDark) 0.20f else 0.12f)
                     ) {
                         Text(
-                            text = AppStrings.t("dps_recurring_badge", language),
+                            text = dpsBadgeText,
                             style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = bilingualFontFamily(dpsBadgeText, OutfitFontFamily),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = dpsBadgeColor
+                                color = incomeTint
                             ),
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
                         )
@@ -844,149 +923,131 @@ private fun RecurringRadarItemRow(
                 }
             }
 
-            Spacer(modifier = Modifier.height(2.dp))
-
             Text(
-                text = if (item.accountName.isNotBlank()) "$scheduleText · ${item.accountName}" else scheduleText,
+                text = subtitleText,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
-                    fontSize = 11.sp
+                    fontFamily = bilingualFontFamily(subtitleText, OutfitFontFamily),
+                    color = if (item.status == RecurringDueStatus.OVERDUE && pendingLog == null) {
+                        ExpenseRed.copy(alpha = 0.88f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    fontSize = 11.5.sp
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-
-            Spacer(modifier = Modifier.height(3.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = (if (isIncome) "+" else "") + CurrencyFormatter.format(
-                        item.amount,
-                        currencySymbol,
-                        language = language
-                    ),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = if (isIncome) IncomeGreen else MaterialTheme.colorScheme.onSurface,
-                        fontSize = 12.5.sp,
-                        fontFeatureSettings = "tnum"
-                    )
-                )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = statusColor.copy(alpha = if (isDark) 0.20f else 0.11f)
-                ) {
-                    Text(
-                        text = statusChipLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = statusColor,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(AppSpacing.rowGap))
 
+        // Right: Right-aligned tabular amount + single compact status/action below
         val actionMode = when {
             pendingLog != null -> 1
             isLogged -> 2
             else -> 0
         }
 
-        AnimatedContent(
-            targetState = actionMode,
-            transitionSpec = {
-                (fadeIn(tween(170)) + scaleIn(initialScale = 0.92f, animationSpec = tween(170))) togetherWith
-                    (fadeOut(tween(130)) + scaleOut(targetScale = 0.94f, animationSpec = tween(130)))
-            },
-            label = "recurring_row_action_transition"
-        ) { mode ->
-            when (mode) {
-                1 -> {
-                    val activePending = pendingLog
-                    if (activePending != null) {
-                        RecurringUndoCountdownPill(
-                            itemId = item.id,
-                            pendingLog = activePending,
-                            language = language,
-                            isDark = isDark,
-                            onUndo = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onUndoPendingLog()
-                            }
-                        )
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = formattedAmount,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = bilingualFontFamily(formattedAmount, OutfitFontFamily),
+                    fontWeight = FontWeight.Bold,
+                    color = if (isIncome) incomeTint else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                maxLines = 1
+            )
+
+            AnimatedContent(
+                targetState = actionMode,
+                transitionSpec = {
+                    (fadeIn(tween(170)) + scaleIn(initialScale = 0.92f, animationSpec = tween(170))) togetherWith
+                        (fadeOut(tween(130)) + scaleOut(targetScale = 0.94f, animationSpec = tween(130)))
+                },
+                label = "recurring_row_action_transition"
+            ) { mode ->
+                when (mode) {
+                    1 -> {
+                        val activePending = pendingLog
+                        if (activePending != null) {
+                            RecurringUndoCountdownPill(
+                                itemId = item.id,
+                                pendingLog = activePending,
+                                language = language,
+                                isDark = isDark,
+                                onUndo = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUndoPendingLog()
+                                }
+                            )
+                        }
                     }
-                }
-                2 -> {
-                    Surface(
-                        onClick = onRowClick,
-                        shape = RoundedCornerShape(14.dp),
-                        color = IncomeGreen.copy(alpha = if (isDark) 0.18f else 0.11f),
-                        modifier = Modifier
-                            .heightIn(min = 36.dp)
-                            .testTag("recurring_logged_badge_${item.id}")
-                    ) {
+                    2 -> {
+                        val loggedLabel = if (isBn) "লগড" else "Logged"
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.testTag("recurring_logged_badge_${item.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = if (isBn) "লগ করা হয়েছে" else "Logged",
-                                tint = if (isDark) Color(0xFF34D399) else IncomeGreen,
-                                modifier = Modifier.size(15.dp)
+                                tint = incomeTint,
+                                modifier = Modifier.size(12.dp)
                             )
                             Text(
-                                text = if (isBn) "লগড" else "Logged",
+                                text = loggedLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) Color(0xFF34D399) else Color(0xFF047857),
-                                    fontSize = 11.5.sp
-                                )
+                                    fontFamily = bilingualFontFamily(loggedLabel, OutfitFontFamily),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = incomeTint,
+                                    fontSize = 11.sp
+                                ),
+                                maxLines = 1
                             )
                         }
                     }
-                }
-                else -> {
-                    Surface(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onQuickLog()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .heightIn(min = 38.dp)
-                            .testTag("recurring_log_now_btn_${item.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    else -> {
+                        val logNowText = AppStrings.t("log_now", language)
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onQuickLog()
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .heightIn(min = 26.dp)
+                                .testTag("recurring_log_now_btn_${item.id}")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = AppStrings.t("confirm_and_log", language),
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = AppStrings.t("log_now", language),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    fontSize = 11.5.sp
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = AppStrings.t("confirm_and_log", language),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp)
                                 )
-                            )
+                                Text(
+                                    text = logNowText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(logNowText, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        fontSize = 11.sp
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -1109,11 +1170,15 @@ fun AddRecurringCommitmentSheet(
     onSave: (RecurringCommitmentRule) -> Unit,
     editingRule: RecurringCommitmentRule? = null,
     subcategories: List<SubcategoryEntity> = emptyList(),
-    savingsInstruments: List<SavingsInstrument> = emptyList()
+    savingsInstruments: List<SavingsInstrument> = emptyList(),
+    isBalanceVisible: Boolean = true
 ) {
     val isBn = language == AppLanguage.BANGLA
     val isEditing = editingRule != null && editingRule.id.isNotBlank()
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val context = LocalContext.current
+    val widgetSettings by WidgetSettingsStore.stateFlow(context).collectAsState()
+    val effectiveBalanceVisible = isBalanceVisible && !widgetSettings.hideBalance
     var isCalculatorVisible by remember { mutableStateOf(false) }
     val latestCalcVisibleForSheet by rememberUpdatedState(isCalculatorVisible)
     val sheetCoroutineScope = rememberCoroutineScope()
@@ -2223,7 +2288,7 @@ fun AddRecurringCommitmentSheet(
                     }
                 }
 
-                // Wallet cards styled like WalletCardItem (soft icon badge, name, balance, selected border/tint & checkmark)
+                // Wallet cards with mini account/card thumbnails, tabular balance, and clear selected checkmark
                 if (selectableWallets.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val walletSectionLabel = if (isDpsLinked) {
@@ -2241,19 +2306,15 @@ fun AddRecurringCommitmentSheet(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         )
-                        val fallbackPrimary = MaterialTheme.colorScheme.primary
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             items(selectableWallets, key = { it.id }) { acc ->
                                 val isPicked = selectedAccountId == acc.id
-                                val rawWalletColor = remember(acc.colorHex, fallbackPrimary) {
-                                    try {
-                                        Color(android.graphics.Color.parseColor(acc.colorHex))
-                                    } catch (_: Exception) {
-                                        fallbackPrimary
-                                    }
+                                val rawWalletColor = remember(acc.colorHex, acc.type, acc.institution, acc.name) {
+                                    resolveAccountCardColor(acc)
                                 }
                                 val walletAccent = remember(rawWalletColor, isDark) {
                                     if (isDark) {
@@ -2270,8 +2331,16 @@ fun AddRecurringCommitmentSheet(
                                         }
                                     }
                                 }
-                                val balanceStr = CurrencyFormatter.format(acc.balance, currencySymbol, language = language)
-                                val balanceColor = if (acc.balance >= 0.0) incomeAccent else expenseAccent
+                                val balanceStr = if (effectiveBalanceVisible) {
+                                    CurrencyFormatter.format(acc.balance, currencySymbol, language = language)
+                                } else {
+                                    "$currencySymbol••••••"
+                                }
+                                val balanceColor = when {
+                                    !effectiveBalanceVisible -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    acc.balance >= 0.0 -> incomeAccent
+                                    else -> expenseAccent
+                                }
 
                                 Surface(
                                     onClick = {
@@ -2282,16 +2351,17 @@ fun AddRecurringCommitmentSheet(
                                     shape = RoundedCornerShape(18.dp),
                                     color = MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(
-                                        width = if (isPicked) 1.8.dp else 1.dp,
+                                        width = if (isPicked) 1.6.dp else 1.dp,
                                         color = if (isPicked) {
                                             walletAccent
                                         } else {
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.72f)
+                                            walletAccent.copy(alpha = if (isDark) 0.28f else 0.22f)
                                         }
                                     ),
-                                    shadowElevation = if (isPicked) 3.dp else 1.dp,
+                                    shadowElevation = if (isPicked) 3.dp else 0.dp,
                                     modifier = Modifier
-                                        .width(148.dp)
+                                        .widthIn(min = 148.dp, max = 240.dp)
+                                        .width(IntrinsicSize.Max)
                                         .testTag("recurring_wallet_pill_${acc.id}")
                                 ) {
                                     Column(
@@ -2299,7 +2369,7 @@ fun AddRecurringCommitmentSheet(
                                             .fillMaxWidth()
                                             .background(
                                                 if (isPicked) {
-                                                    rawWalletColor.copy(alpha = if (isDark) 0.16f else 0.11f)
+                                                    rawWalletColor.copy(alpha = if (isDark) 0.16f else 0.10f)
                                                 } else if (isDark) {
                                                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.20f)
                                                 } else {
@@ -2313,35 +2383,33 @@ fun AddRecurringCommitmentSheet(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
+                                            HishabPatiMiniAccountCard(
+                                                account = acc,
+                                                currencySymbol = currencySymbol,
+                                                width = 46.dp
+                                            )
+
+                                            Spacer(modifier = Modifier.width(10.dp))
+
                                             Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .clip(CircleShape)
-                                                    .background(walletAccent.copy(alpha = if (isDark) 0.22f else 0.14f)),
+                                                modifier = Modifier.size(20.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(
-                                                    imageVector = getIconForName(acc.iconName),
-                                                    contentDescription = acc.name,
-                                                    tint = walletAccent,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-
-                                            if (isPicked) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(20.dp)
-                                                        .clip(CircleShape)
-                                                        .background(walletAccent),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = AppStrings.t("selected", language),
-                                                        tint = if (walletAccent.luminance() > 0.65f) Color(0xFF0F172A) else Color.White,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
+                                                if (isPicked) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .clip(CircleShape)
+                                                            .background(walletAccent),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = AppStrings.t("selected", language),
+                                                            tint = if (walletAccent.luminance() > 0.65f) Color(0xFF0F172A) else Color.White,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -2357,6 +2425,7 @@ fun AddRecurringCommitmentSheet(
                                                 color = MaterialTheme.colorScheme.onSurface
                                             ),
                                             maxLines = 1,
+                                            softWrap = false,
                                             overflow = TextOverflow.Ellipsis
                                         )
 
@@ -2372,6 +2441,7 @@ fun AddRecurringCommitmentSheet(
                                                 fontFeatureSettings = "tnum"
                                             ),
                                             maxLines = 1,
+                                            softWrap = false,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }

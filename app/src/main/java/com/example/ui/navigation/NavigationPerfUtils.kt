@@ -92,8 +92,8 @@ fun <T> rememberDeferredComputation(
 fun DeferredBentoChartPlaceholder(
     height: Dp,
     modifier: Modifier = Modifier,
-    horizontalPadding: Dp = 20.dp,
-    verticalPadding: Dp = 8.dp
+    horizontalPadding: Dp = com.example.ui.components.AppSpacing.screenHorizontal,
+    verticalPadding: Dp = 0.dp
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val containerColor = if (isDark) {

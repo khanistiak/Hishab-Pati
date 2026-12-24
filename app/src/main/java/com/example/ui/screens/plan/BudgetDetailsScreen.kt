@@ -157,17 +157,16 @@ fun BudgetDetailsScreen(
         FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
     }
 
-    var viewingYear by remember(presentYear, presentMonth, currentArgs.uniqueKey) {
-        mutableIntStateOf(presentYear)
+    var viewingYear by remember(currentArgs.uniqueKey, currentArgs.year, currentArgs.month) {
+        mutableIntStateOf(currentArgs.year)
     }
-    var viewingMonth by remember(presentYear, presentMonth, currentArgs.uniqueKey) {
-        mutableIntStateOf(presentMonth)
+    var viewingMonth by remember(currentArgs.uniqueKey, currentArgs.year, currentArgs.month) {
+        mutableIntStateOf(currentArgs.month)
     }
-    LaunchedEffect(currentSubScreen, currentArgs.uniqueKey, currentArgs.budgetId, billingCycleStartDay) {
+    LaunchedEffect(currentSubScreen, currentArgs.uniqueKey, currentArgs.budgetId, currentArgs.year, currentArgs.month) {
         if (currentSubScreen == SubScreen.BUDGET_DETAILS) {
-            val (nowYear, nowMonth) = FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
-            viewingYear = nowYear
-            viewingMonth = nowMonth
+            viewingYear = currentArgs.year
+            viewingMonth = currentArgs.month
         }
     }
     var showMenu by remember { mutableStateOf(false) }
@@ -284,7 +283,7 @@ fun BudgetDetailsScreen(
                 fallbackAnchorYear = viewingYear,
                 fallbackAnchorMonthZeroBased = viewingMonth,
                 fallbackBillingCycleStartDay = billingCycleStartDay,
-                useFallbackCycleWhenNoCustomEnd = isViewingHistorical,
+                useFallbackCycleWhenNoCustomEnd = true,
                 fallbackBillingCycleDurationDays = billingCycleDurationDays,
                 fallbackBillingCycleEndDay = billingCycleEndDay
             )
@@ -391,19 +390,20 @@ fun BudgetDetailsScreen(
         activeBudget
     ) {
         transactions.filter { tx ->
-            val inPeriod = if (activeBudgetWindow != null) {
-                FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, activeBudgetWindow)
-            } else {
-                FinancialIntegrityValidator.isInBillingCycle(
-                    timestamp = tx.timestamp,
-                    anchorYear = viewingYear,
-                    anchorMonthZeroBased = viewingMonth,
-                    billingCycleStartDay = billingCycleStartDay,
-                    cycleDurationDays = billingCycleDurationDays,
-                    cycleEndDay = billingCycleEndDay
-                )
+            val inCycle = FinancialIntegrityValidator.isInBillingCycle(
+                timestamp = tx.timestamp,
+                anchorYear = viewingYear,
+                anchorMonthZeroBased = viewingMonth,
+                billingCycleStartDay = billingCycleStartDay,
+                cycleDurationDays = billingCycleDurationDays,
+                cycleEndDay = billingCycleEndDay
+            )
+            if (!inCycle) return@filter false
+            if (activeBudgetWindow != null &&
+                !FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, activeBudgetWindow)
+            ) {
+                return@filter false
             }
-            if (!inPeriod) return@filter false
             if (activeBudget != null) {
                 FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, activeBudget)
             } else {

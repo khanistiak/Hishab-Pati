@@ -49,8 +49,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,7 +57,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.LaunchedEffect
@@ -195,10 +192,12 @@ import com.example.ui.HomeCustomization
 import com.example.ui.MainTab
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyListState
 import com.example.ui.components.AnimatedAmountText
+import com.example.ui.components.AppSpacing
 import com.example.ui.components.AvatarBadge
 import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.CategoryIcon
@@ -361,7 +360,8 @@ fun HomeScreen(
         listState = listState,
         defaultHeaderHeight = 68.dp,
         extraTopGap = 6.dp,
-        bottomNavClearance = 112.dp
+        bottomNavClearance = 136.dp,
+        isActive = isHomeActive
     )
 
     val currentUser by viewModel.currentUser.collectAsState()
@@ -474,7 +474,8 @@ fun HomeScreen(
             }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val availableViewportHeight = maxHeight
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -482,7 +483,8 @@ fun HomeScreen(
                 .recordFrostedBackdrop(
                     scrollLayout.backdropState,
                     listState,
-                    scrollLayout.contentGraphicsLayer
+                    scrollLayout.contentGraphicsLayer,
+                    isActive = isHomeActive
                 )
                 .testTag("home_lazy_column"),
             contentPadding = scrollLayout.contentPadding
@@ -583,6 +585,7 @@ fun HomeScreen(
                                     isHomeActive = isHomeActive,
                                     currentCardStyle = activeMode,
                                     showHeader = true,
+                                    availableViewportHeight = availableViewportHeight,
                                     isDarkTheme = isDarkTheme,
                                     onSwitchViewMode = cycleHomeCardStyle,
                                     onAccountClick = { acc -> viewModel.openAccountDetail(acc.id) },
@@ -641,6 +644,8 @@ fun HomeScreen(
                                     transactions = transactions,
                                     currencySymbol = currencySymbol,
                                     billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay,
+                                    billingCycleDurationDays = extendedSettings.effectiveBillingCycleDurationDays,
+                                    billingCycleEndDay = extendedSettings.effectiveBillingCycleEndDay,
                                     isBalanceVisible = isBalanceVisible,
                                     isDarkTheme = isDarkTheme,
                                     progressPlayedMap = progressPlayedMap,
@@ -1133,22 +1138,35 @@ private fun HomeSummaryCardsSection(
         AppStrings.t("spent_this_month_caps", language)
     }
 
-    val themePrimary = MaterialTheme.colorScheme.primary
+    val balanceAccent = semanticIncomeColor(isDarkTheme)
+    val balanceSecondaryWave = if (isDarkTheme) Color(0xFF2DD4BF) else Color(0xFF14B8A6)
+    val balanceTertiaryWave = if (isDarkTheme) Color(0xFF6EE7B7) else Color(0xFF34D399)
+
     val expenseAccent = semanticExpenseColor(isDarkTheme)
+    val expenseSecondaryWave = if (isDarkTheme) Color(0xFFFB923C) else Color(0xFFF97316)
+    val expenseTertiaryWave = if (isDarkTheme) Color(0xFFFB7185) else Color(0xFFFDA4AF)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
+            .padding(
+                start = AppSpacing.screenHorizontal,
+                end = AppSpacing.screenHorizontal,
+                top = 4.dp,
+                bottom = AppSpacing.headerToCardGap
+            )
             .testTag("home_unified_kpi_card"),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap),
         verticalAlignment = Alignment.CenterVertically
     ) {
         FrostedKpiGlassPill(
             label = AppStrings.t("total_balance_caps", language),
             amount = if (isBalanceVisible) CurrencyFormatter.format(totalBalance, currencySymbol, language = language) else "••••••••",
             numericAmount = if (isBalanceVisible) totalBalance else null,
-            accentColor = themePrimary,
+            accentColor = balanceAccent,
+            secondaryWaveColor = balanceSecondaryWave,
+            tertiaryWaveColor = balanceTertiaryWave,
+            isLeadingWave = false,
             badgeIcon = Icons.Rounded.AccountBalanceWallet,
             isDarkTheme = isDarkTheme,
             isBangla = isBangla,
@@ -1166,6 +1184,9 @@ private fun HomeSummaryCardsSection(
             amount = if (isBalanceVisible) CurrencyFormatter.format(activeSpentAmount, currencySymbol, language = language) else "••••••••",
             numericAmount = if (isBalanceVisible) activeSpentAmount else null,
             accentColor = expenseAccent,
+            secondaryWaveColor = expenseSecondaryWave,
+            tertiaryWaveColor = expenseTertiaryWave,
+            isLeadingWave = true,
             badgeIcon = Icons.Rounded.TrendingDown,
             isDarkTheme = isDarkTheme,
             isBangla = isBangla,
@@ -1183,6 +1204,9 @@ private fun FrostedKpiGlassPill(
     amount: String,
     numericAmount: Double?,
     accentColor: Color,
+    secondaryWaveColor: Color,
+    tertiaryWaveColor: Color,
+    isLeadingWave: Boolean,
     badgeIcon: ImageVector,
     isDarkTheme: Boolean,
     isBangla: Boolean,
@@ -1192,69 +1216,68 @@ private fun FrostedKpiGlassPill(
     isBalanceVisible: Boolean = true,
     onEyeClick: (() -> Unit)? = null
 ) {
-    val pillShape = RoundedCornerShape(18.dp)
+    val pillShape = RoundedCornerShape(20.dp)
+    val motionEnabled = rememberMotionEnabled()
 
-    val themePrimary = MaterialTheme.colorScheme.primary
     val isRoyalIndigoTheme = LocalThemeColorOption.current.isRoyalIndigoSignature()
-    val borderBrush = remember(isDarkTheme, accentColor, isRoyalIndigoTheme) {
+    val neutralBorderColor = remember(isDarkTheme) {
         if (isDarkTheme) {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.20f),
-                    Color.White.copy(alpha = 0.08f),
-                    accentColor.copy(alpha = 0.22f)
-                )
-            )
+            Color.White.copy(alpha = 0.08f)
         } else {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.94f),
-                    Color.White.copy(alpha = 0.72f),
-                    accentColor.copy(alpha = 0.16f)
-                )
-            )
+            Color(0xFF0F172A).copy(alpha = 0.055f)
         }
     }
 
-    val surfaceColor = remember(isDarkTheme, themePrimary, isRoyalIndigoTheme) {
-        BentoCardDefaults.containerColor(
-            isDarkTheme = isDarkTheme,
-            accentColor = themePrimary,
-            isRoyalIndigo = isRoyalIndigoTheme
-        ).copy(alpha = if (isDarkTheme) 0.92f else 0.94f)
+    val surfaceColor = remember(isDarkTheme) {
+        if (isDarkTheme) Color(0xFF22283B) else Color.White
     }
 
-    val softTintWash = remember(isDarkTheme, accentColor) {
-        Brush.horizontalGradient(
-            0.0f to Color.Transparent,
-            0.46f to Color.Transparent,
-            1.0f to accentColor.copy(alpha = if (isDarkTheme) 0.13f else 0.075f)
-        )
+    val ringBorderColor = remember(isDarkTheme, accentColor) {
+        accentColor.copy(alpha = if (isDarkTheme) 0.44f else 0.34f)
     }
-
-    val badgeShape = CircleShape
-    val badgeBrush = remember(isDarkTheme, accentColor) {
-        Brush.verticalGradient(
-            colors = listOf(
-                accentColor.copy(alpha = if (isDarkTheme) 0.22f else 0.13f),
-                accentColor.copy(alpha = if (isDarkTheme) 0.11f else 0.065f)
-            )
-        )
-    }
-    val badgeBorderColor = remember(isDarkTheme, accentColor) {
-        accentColor.copy(alpha = if (isDarkTheme) 0.24f else 0.14f)
+    val ringFillColor = remember(isDarkTheme, accentColor) {
+        accentColor.copy(alpha = if (isDarkTheme) 0.13f else 0.06f)
     }
     val badgeIconTint = remember(isDarkTheme, accentColor) {
-        if (isDarkTheme) lerp(accentColor, Color.White, 0.26f) else accentColor.copy(alpha = 0.88f)
+        if (isDarkTheme) lerp(accentColor, Color.White, 0.20f) else accentColor
     }
 
     val labelColor = remember(isDarkTheme) {
-        if (isDarkTheme) Color(0xFF94A3B8) else Color(0xFF475569)
+        if (isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)
     }
 
     val amountColor = remember(isDarkTheme) {
         if (isDarkTheme) Color(0xFFF8FAFC) else Color(0xFF0F172A)
     }
+
+    // One-shot wave phase drift & ring settle when numeric value updates (never infinite)
+    val waveDriftPhase = remember { Animatable(0f) }
+    val ringPopScale = remember { Animatable(1f) }
+    var lastNumericSeen by remember { mutableStateOf(numericAmount) }
+    LaunchedEffect(numericAmount, motionEnabled) {
+        if (!motionEnabled) {
+            waveDriftPhase.snapTo(0f)
+            ringPopScale.snapTo(1f)
+            lastNumericSeen = numericAmount
+            return@LaunchedEffect
+        }
+        val didChange = lastNumericSeen != null && numericAmount != null &&
+            kotlin.math.abs(lastNumericSeen!! - numericAmount) > 0.009
+        lastNumericSeen = numericAmount
+        if (didChange) {
+            waveDriftPhase.snapTo(0f)
+            waveDriftPhase.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 760, easing = FastOutSlowInEasing)
+            )
+            ringPopScale.snapTo(1.12f)
+            ringPopScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f)
+            )
+        }
+    }
+    val waveSwing = kotlin.math.sin(waveDriftPhase.value * Math.PI).toFloat()
 
     key(isDarkTheme, LocalThemeColorOption.current) {
         Box(
@@ -1262,31 +1285,112 @@ private fun FrostedKpiGlassPill(
                 .bentoCardDepth(
                     shape = pillShape,
                     isDarkTheme = isDarkTheme,
-                    elevation = 3.2.dp,
+                    elevation = if (isDarkTheme) 3.dp else 4.2.dp,
                     accentColor = accentColor,
                     isRoyalIndigo = isRoyalIndigoTheme
                 )
                 .clip(pillShape)
                 .background(surfaceColor, pillShape)
-                .background(softTintWash, pillShape)
-                .border(width = 1.dp, brush = borderBrush, shape = pillShape)
+                .border(width = 0.85.dp, color = neutralBorderColor, shape = pillShape)
                 .clickable(onClick = onClick)
         ) {
-            Row(
+            // Deeper multi-layered bottom wave curves matching Manage Debts cards
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .height(34.dp)
+                    .align(Alignment.BottomCenter)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.Center
+                val w = size.width
+                val h = size.height
+                val phasePx = waveSwing * h * 0.16f
+
+                val backWave = Path().apply {
+                    if (isLeadingWave) {
+                        moveTo(0f, h * 0.44f + phasePx * 0.4f)
+                        cubicTo(w * 0.24f, h * 0.06f - phasePx * 0.7f, w * 0.56f, h * 0.72f + phasePx * 0.6f, w, h * 0.26f - phasePx * 0.4f)
+                    } else {
+                        moveTo(0f, h * 0.30f - phasePx * 0.4f)
+                        cubicTo(w * 0.30f, h * 0.76f + phasePx * 0.6f, w * 0.66f, h * 0.06f - phasePx * 0.7f, w, h * 0.38f + phasePx * 0.4f)
+                    }
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(
+                    path = backWave,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            tertiaryWaveColor.copy(alpha = if (isDarkTheme) 0.14f else 0.18f),
+                            secondaryWaveColor.copy(alpha = if (isDarkTheme) 0.08f else 0.07f),
+                            Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = h
+                    )
+                )
+
+                val midWave = Path().apply {
+                    if (isLeadingWave) {
+                        moveTo(0f, h * 0.58f - phasePx * 0.35f)
+                        cubicTo(w * 0.34f, h * 0.88f + phasePx * 0.5f, w * 0.68f, h * 0.14f - phasePx * 0.5f, w, h * 0.48f + phasePx * 0.35f)
+                    } else {
+                        moveTo(0f, h * 0.50f + phasePx * 0.35f)
+                        cubicTo(w * 0.28f, h * 0.16f - phasePx * 0.5f, w * 0.62f, h * 0.88f + phasePx * 0.5f, w, h * 0.54f - phasePx * 0.35f)
+                    }
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(
+                    path = midWave,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            secondaryWaveColor.copy(alpha = if (isDarkTheme) 0.20f else 0.20f),
+                            accentColor.copy(alpha = if (isDarkTheme) 0.10f else 0.09f)
+                        ),
+                        startY = h * 0.15f,
+                        endY = h
+                    )
+                )
+
+                val frontWave = Path().apply {
+                    if (isLeadingWave) {
+                        moveTo(0f, h * 0.72f + phasePx * 0.25f)
+                        cubicTo(w * 0.26f, h * 0.40f - phasePx * 0.35f, w * 0.64f, h * 0.96f + phasePx * 0.25f, w, h * 0.60f - phasePx * 0.25f)
+                    } else {
+                        moveTo(0f, h * 0.64f - phasePx * 0.25f)
+                        cubicTo(w * 0.34f, h * 0.94f + phasePx * 0.25f, w * 0.68f, h * 0.38f - phasePx * 0.35f, w, h * 0.68f + phasePx * 0.25f)
+                    }
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(
+                    path = frontWave,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = if (isDarkTheme) 0.26f else 0.22f),
+                            accentColor.copy(alpha = if (isDarkTheme) 0.16f else 0.13f)
+                        ),
+                        startY = h * 0.35f,
+                        endY = h
+                    )
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 17.dp),
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -1320,11 +1424,10 @@ private fun FrostedKpiGlassPill(
                                     .testTag("home_total_balance_eye_icon"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                val eyeMotionEnabled = rememberMotionEnabled()
                                 AnimatedContent(
                                     targetState = isBalanceVisible,
                                     transitionSpec = {
-                                        if (!eyeMotionEnabled) {
+                                        if (!motionEnabled) {
                                             fadeIn(tween(1)) togetherWith fadeOut(tween(1))
                                         } else {
                                             (fadeIn(tween(150)) + scaleIn(initialScale = 0.82f, animationSpec = tween(150))) togetherWith
@@ -1337,49 +1440,59 @@ private fun FrostedKpiGlassPill(
                                         imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                         contentDescription = if (visible) "Hide balance" else "Show balance",
                                         tint = labelColor.copy(alpha = 0.88f),
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(13.5.dp)
                                     )
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
 
-                    OdometerNumberText(
-                        text = amount,
-                        numericValue = numericAmount,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 18.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.3).sp,
-                            color = amountColor,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        minFontSize = 12.5.sp,
-                        fontSizeStep = 0.5.sp,
-                        motionEnabled = rememberMotionEnabled(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    // Top-right circular outline/ring badge matching Manage Debts sub-cards
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .graphicsLayer {
+                                scaleX = ringPopScale.value
+                                scaleY = ringPopScale.value
+                            }
+                            .clip(CircleShape)
+                            .background(ringFillColor)
+                            .border(
+                                width = 1.2.dp,
+                                color = ringBorderColor,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = badgeIcon,
+                            contentDescription = null,
+                            tint = badgeIconTint,
+                            modifier = Modifier.size(13.5.dp)
+                        )
+                    }
                 }
 
-                // Subtle softly tinted circular icon badge balancing the right edge of the Bento card
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(badgeShape)
-                        .background(badgeBrush, badgeShape)
-                        .border(width = 0.75.dp, color = badgeBorderColor, shape = badgeShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = badgeIcon,
-                        contentDescription = null,
-                        tint = badgeIconTint,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
+                Spacer(modifier = Modifier.height(2.dp))
+
+                OdometerNumberText(
+                    text = amount,
+                    numericValue = numericAmount,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 21.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.4).sp,
+                        color = amountColor,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    minFontSize = 13.5.sp,
+                    fontSizeStep = 0.5.sp,
+                    motionEnabled = motionEnabled,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -1580,6 +1693,7 @@ private fun QuickShortcutsRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_shortcuts")
     ) {
         SectionHeader(
@@ -1588,8 +1702,8 @@ private fun QuickShortcutsRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = AppSpacing.screenHorizontal),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap),
             verticalAlignment = Alignment.Top
         ) {
             QuickActionButton(
@@ -2653,6 +2767,8 @@ private fun MonthlyBudgetSection(
     transactions: List<TransactionEntity>,
     currencySymbol: String,
     billingCycleStartDay: Int = 1,
+    billingCycleDurationDays: Int = 0,
+    billingCycleEndDay: Int = 0,
     isBalanceVisible: Boolean = true,
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     progressPlayedMap: MutableMap<String, Boolean>? = null,
@@ -2662,11 +2778,13 @@ private fun MonthlyBudgetSection(
     val (refYear, refMonth) = remember(transactions, budgets, billingCycleStartDay) {
         FinancialIntegrityValidator.resolveActiveBillingCycleAnchor(billingCycleStartDay)
     }
-    val activeCyclePeriod = remember(refYear, refMonth, billingCycleStartDay) {
+    val activeCyclePeriod = remember(refYear, refMonth, billingCycleStartDay, billingCycleDurationDays, billingCycleEndDay) {
         FinancialIntegrityValidator.getBillingCyclePeriod(
             anchorYear = refYear,
             anchorMonthZeroBased = refMonth,
-            billingCycleStartDay = billingCycleStartDay
+            billingCycleStartDay = billingCycleStartDay,
+            cycleDurationDays = billingCycleDurationDays,
+            cycleEndDay = billingCycleEndDay
         )
     }
     val monthKey = remember(refYear, refMonth) {
@@ -2685,14 +2803,23 @@ private fun MonthlyBudgetSection(
         FinancialIntegrityValidator.resolveBudgetsForMonth(budgets, monthKey)
     }
 
-    val monthExpenseTransactions = remember(transactions, refYear, refMonth, billingCycleStartDay) {
+    val monthExpenseTransactions = remember(
+        transactions,
+        refYear,
+        refMonth,
+        billingCycleStartDay,
+        billingCycleDurationDays,
+        billingCycleEndDay
+    ) {
         transactions.filter { tx ->
             FinancialIntegrityValidator.isEligibleExpense(tx) &&
                 FinancialIntegrityValidator.isInBillingCycle(
                     timestamp = tx.timestamp,
                     anchorYear = refYear,
                     anchorMonthZeroBased = refMonth,
-                    billingCycleStartDay = billingCycleStartDay
+                    billingCycleStartDay = billingCycleStartDay,
+                    cycleDurationDays = billingCycleDurationDays,
+                    cycleEndDay = billingCycleEndDay
                 )
         }
     }
@@ -2717,11 +2844,12 @@ private fun MonthlyBudgetSection(
                     fallbackAnchorYear = refYear,
                     fallbackAnchorMonthZeroBased = refMonth,
                     fallbackBillingCycleStartDay = billingCycleStartDay,
-                    useFallbackCycleWhenNoCustomEnd = false
+                    useFallbackCycleWhenNoCustomEnd = true,
+                    fallbackBillingCycleDurationDays = billingCycleDurationDays,
+                    fallbackBillingCycleEndDay = billingCycleEndDay
                 )
-                transactions.forEach { tx ->
-                    if (FinancialIntegrityValidator.isEligibleExpense(tx) &&
-                        FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window) &&
+                monthExpenseTransactions.forEach { tx ->
+                    if (FinancialIntegrityValidator.isInBudgetDateWindow(tx.timestamp, window) &&
                         FinancialIntegrityValidator.isMatchingBudgetTransaction(tx, b) &&
                         matchedIds.add(tx.id)
                     ) {
@@ -2767,12 +2895,18 @@ private fun MonthlyBudgetSection(
     TranslucentCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_budget"),
         isDarkTheme = isDarkTheme,
         onClick = onDetailsClick
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = AppSpacing.cardPaddingHorizontal,
+                vertical = AppSpacing.cardPaddingVertical
+            )
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2796,7 +2930,7 @@ private fun MonthlyBudgetSection(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.rowGap))
 
             if (!hasBudget) {
                 Text(
@@ -2815,7 +2949,7 @@ private fun MonthlyBudgetSection(
                         fontSize = 12.sp
                     )
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.progressGap))
                 SafeToSpendInlinePill(
                     hasBudget = false,
                     remainingBudget = 0.0,
@@ -2856,7 +2990,7 @@ private fun MonthlyBudgetSection(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.progressGap))
 
                 val overallTargetProgress = if (overallBudget > 0) (totalExpense / overallBudget).toFloat().coerceIn(0f, 1f) else 0f
                 val animatedOverallProgress = rememberOneTimeAnimatedProgress(
@@ -2875,7 +3009,7 @@ private fun MonthlyBudgetSection(
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.progressGap))
 
                 val daysStr = if (isBn) {
                     CurrencyFormatter.convertToBanglaDigits(daysRemainingInclusive.toString())
@@ -2934,12 +3068,13 @@ private fun MonthlyBudgetSection(
                             fallbackAnchorYear = refYear,
                             fallbackAnchorMonthZeroBased = refMonth,
                             fallbackBillingCycleStartDay = billingCycleStartDay,
-                            useFallbackCycleWhenNoCustomEnd = false
+                            useFallbackCycleWhenNoCustomEnd = true,
+                            fallbackBillingCycleDurationDays = billingCycleDurationDays,
+                            fallbackBillingCycleEndDay = billingCycleEndDay
                         )
-                        val catSpent = transactions
+                        val catSpent = monthExpenseTransactions
                             .filter {
-                                FinancialIntegrityValidator.isEligibleExpense(it) &&
-                                    FinancialIntegrityValidator.isInBudgetDateWindow(it.timestamp, catWindow) &&
+                                FinancialIntegrityValidator.isInBudgetDateWindow(it.timestamp, catWindow) &&
                                     FinancialIntegrityValidator.isMatchingBudgetTransaction(it, catBgt)
                             }
                             .sumOf { it.amount }
@@ -2950,7 +3085,7 @@ private fun MonthlyBudgetSection(
                     .take(3)
 
                 if (categoryBudgetsWithSpent.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(AppSpacing.rowGap))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2973,7 +3108,7 @@ private fun MonthlyBudgetSection(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 3.dp),
+                                .padding(vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -3012,7 +3147,7 @@ private fun MonthlyBudgetSection(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.rowGap))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -3183,6 +3318,7 @@ private fun TopSpendingSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_top_spending")
     ) {
         SectionHeader(
@@ -3194,7 +3330,7 @@ private fun TopSpendingSection(
         TranslucentCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = AppSpacing.screenHorizontal),
             isDarkTheme = isDarkTheme,
             onClick = if (categoryTotals.isEmpty()) onInsightsClick else null
         ) {
@@ -3202,9 +3338,12 @@ private fun TopSpendingSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
+                        .padding(
+                            horizontal = AppSpacing.cardPaddingHorizontal,
+                            vertical = AppSpacing.cardPaddingVertical
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -3235,7 +3374,13 @@ private fun TopSpendingSection(
                     }
                 }
             } else {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = AppSpacing.cardPaddingHorizontal,
+                        vertical = AppSpacing.cardPaddingVertical
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
+                ) {
                     categoryTotals.forEachIndexed { index, (cat, amt) ->
                         val fallbackColor = when (index) {
                             0 -> "#4F46E5"
@@ -3250,7 +3395,6 @@ private fun TopSpendingSection(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { onCategoryClick(cat) }
-                                .padding(vertical = 8.dp)
                                 .testTag("home_top_spending_row_$cat"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -3284,7 +3428,7 @@ private fun TopSpendingSection(
                                         )
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(AppSpacing.progressGap))
                                 LinearProgressIndicator(
                                     progress = { (amt / maxAmount).toFloat().coerceIn(0f, 1f) },
                                     modifier = Modifier
@@ -3435,6 +3579,7 @@ private fun SpendingByDaySection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_spending_by_day")
     ) {
         SectionHeader(
@@ -3446,7 +3591,7 @@ private fun SpendingByDaySection(
         TranslucentCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = AppSpacing.screenHorizontal),
             isDarkTheme = isDarkTheme,
             onClick = if (!hasData) onInsightsClick else null
         ) {
@@ -3454,9 +3599,12 @@ private fun SpendingByDaySection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
+                        .padding(
+                            horizontal = AppSpacing.cardPaddingHorizontal,
+                            vertical = AppSpacing.cardPaddingVertical
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -3490,7 +3638,10 @@ private fun SpendingByDaySection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                        .padding(
+                            horizontal = AppSpacing.cardPaddingHorizontal,
+                            vertical = AppSpacing.cardPaddingVertical
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Subtle Week Range Label at the top of the card (e.g., "Dec 01 – Dec 07")
@@ -3717,6 +3868,7 @@ private fun RecentActivitySection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_recent_activity")
     ) {
         SectionHeader(
@@ -3728,15 +3880,21 @@ private fun RecentActivitySection(
         TranslucentCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = AppSpacing.screenHorizontal),
             isDarkTheme = isDarkTheme
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                ),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
+            ) {
                 if (transactions.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 18.dp),
+                            .padding(vertical = 0.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -3747,12 +3905,12 @@ private fun RecentActivitySection(
                         )
                     }
                 } else {
-                    transactions.forEach { tx ->
+                    transactions.forEachIndexed { index, tx ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onTransactionClick(tx) }
-                                .padding(vertical = 8.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onTransactionClick(tx) },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val isTransfer = FinancialIntegrityValidator.isInternalTransfer(tx)
@@ -3772,8 +3930,11 @@ private fun RecentActivitySection(
                                 colorHex = resolvedColor,
                                 size = 40.dp
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Spacer(modifier = Modifier.width(AppSpacing.rowGap))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                            ) {
                                 Text(
                                     text = tx.title,
                                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -3832,6 +3993,14 @@ private fun RecentActivitySection(
                                 )
                             )
                         }
+
+                        if (index < transactions.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                thickness = 0.8.dp,
+                                modifier = Modifier.padding(vertical = 1.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -3852,7 +4021,6 @@ private fun FinancialHealthCard(
 ) {
     val isDark = isDarkTheme
     val language = if (isBangla) AppLanguage.BANGLA else AppLanguage.ENGLISH
-    var showScoreReportSheet by remember { mutableStateOf(false) }
 
     val dateRange = remember(transactions, budgets) {
         com.example.ui.screens.insights.resolveActiveHealthDateRange()
@@ -3889,6 +4057,7 @@ private fun FinancialHealthCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_financial_health")
     ) {
         SectionHeader(
@@ -3900,21 +4069,24 @@ private fun FinancialHealthCard(
         TranslucentCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = AppSpacing.screenHorizontal),
             isDarkTheme = isDarkTheme,
             onClick = onDetailsClick
         ) {
             Row(
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier.padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Tapping Score ring opens the dedicated Score & Grade Report
+                // Tapping Score ring opens Financial Health
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(56.dp)
                         .clip(CircleShape)
-                        .clickable { showScoreReportSheet = true }
+                        .clickable { onDetailsClick() }
                         .testTag("home_fh_score_ring_button")
                 ) {
                     CircularProgressIndicator(
@@ -3922,7 +4094,7 @@ private fun FinancialHealthCard(
                         modifier = Modifier.fillMaxSize(),
                         color = scoreColor,
                         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                        strokeWidth = 6.dp
+                        strokeWidth = 5.5.dp
                     )
                     Text(
                         text = if (hasActivity) {
@@ -3930,19 +4102,19 @@ private fun FinancialHealthCard(
                         } else "--",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
+                            fontSize = 18.sp,
                             fontFeatureSettings = "tnum"
                         )
                     )
                 }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(AppSpacing.rowGap))
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { showScoreReportSheet = true }
+                        .clickable { onDetailsClick() }
                         .testTag("home_fh_grade_report_button")
                 ) {
                     Row(
@@ -3988,14 +4160,6 @@ private fun FinancialHealthCard(
                 }
             }
         }
-    }
-
-    if (showScoreReportSheet) {
-        com.example.ui.screens.insights.ScoreAndGradeReportSheet(
-            health = health,
-            language = language,
-            onDismiss = { showScoreReportSheet = false }
-        )
     }
 }
 
@@ -4073,13 +4237,17 @@ private fun SmartInsightBanner(
     TranslucentCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_smart_insights"),
         isDarkTheme = isDarkTheme,
         onClick = { showSpendingReportSheet = true }
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(
+                horizontal = AppSpacing.cardPaddingHorizontal,
+                vertical = AppSpacing.cardPaddingVertical
+            ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -4155,8 +4323,10 @@ private fun UpcomingBillsSection(
                     it.type == AccountType.CREDIT_CARD &&
                     (it.paymentDueDate.isNotBlank() || it.balance < 0.0 || it.minPayment > 0.0)
             }
-            .map { cc ->
-                val outstanding = if (cc.balance < 0.0) kotlin.math.abs(cc.balance) else cc.minPayment
+            .mapNotNull { cc ->
+                val rawOutstanding = if (cc.balance < 0.0) kotlin.math.abs(cc.balance) else cc.minPayment
+                val outstanding = if (rawOutstanding.isFinite()) rawOutstanding else 0.0
+                if (outstanding <= 0.0) return@mapNotNull null
                 val dueLabel = if (cc.paymentDueDate.isNotBlank()) {
                     if (isBangla) "বিল তারিখ: ${cc.paymentDueDate}" else "Card bill · Due ${cc.paymentDueDate}"
                 } else {
@@ -4174,7 +4344,7 @@ private fun UpcomingBillsSection(
             }
 
         val debtBills = debts
-            .filter { it.type == DebtType.BORROWED && !it.isSettled && it.amount > 0.0 }
+            .filter { it.type == DebtType.BORROWED && !it.isSettled && it.amount.isFinite() && it.amount > 0.0 }
             .map { debt ->
                 val dueStr = debt.resolvedDueDateStr(language)
                 val subtitle = if (dueStr.isNotBlank()) {
@@ -4191,56 +4361,42 @@ private fun UpcomingBillsSection(
                 )
             }
 
-        (creditCardBills + debtBills).take(3)
+        (creditCardBills + debtBills).filter { it.amount > 0.0 }.take(3)
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_bills")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (isBangla) "আসন্ন বিলসমূহ" else "Upcoming bills",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-            )
-            Text(
-                text = if (isBangla) "সকল দেখুন" else "See all",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                modifier = Modifier
-                    .clickable { onManageDebtsClick() }
-                    .padding(horizontal = 4.dp, vertical = 8.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
+        SectionHeader(
+            title = if (isBangla) "আসন্ন বিলসমূহ" else "Upcoming bills",
+            actionText = if (isBangla) "সকল দেখুন" else "See all",
+            onActionClick = onManageDebtsClick
+        )
         if (upcomingBills.isEmpty()) {
             TranslucentCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpacing.screenHorizontal),
                 cornerRadius = BentoCardDefaults.CornerRadius,
                 isDarkTheme = isDarkTheme
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(
+                            horizontal = AppSpacing.cardPaddingHorizontal,
+                            vertical = AppSpacing.cardPaddingVertical
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
                     ) {
                         Surface(
                             shape = CircleShape,
@@ -4282,37 +4438,57 @@ private fun UpcomingBillsSection(
                 }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                upcomingBills.forEach { bill ->
-                    val itemIconColor = if (bill.isCreditCard) {
-                        val raw = bill.accentColor ?: Color(0xFFD97706)
-                        if (isDark && raw.luminance() < 0.08f) androidx.compose.ui.graphics.lerp(raw, Color.White, 0.35f) else raw
-                    } else {
-                        ExpenseRed
-                    }
-                    TranslucentCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = BentoCardDefaults.CompactCornerRadius,
-                        isDarkTheme = isDarkTheme,
-                        onClick = {
-                            if (bill.isCreditCard && bill.accountId != null) {
-                                onAccountClick(bill.accountId)
-                            } else {
-                                onManageDebtsClick()
+            TranslucentCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpacing.screenHorizontal),
+                cornerRadius = BentoCardDefaults.CornerRadius,
+                isDarkTheme = isDarkTheme
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = AppSpacing.cardPaddingHorizontal,
+                            vertical = AppSpacing.cardPaddingVertical
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
+                ) {
+                    upcomingBills.forEach { bill ->
+                        val itemIconColor = if (bill.isCreditCard) {
+                            val raw = bill.accentColor ?: Color(0xFFD97706)
+                            when {
+                                isDark && raw.luminance() < 0.12f -> lerp(raw, Color.White, 0.40f)
+                                !isDark && raw.luminance() > 0.65f -> lerp(raw, Color(0xFF334155), 0.50f)
+                                else -> raw
                             }
+                        } else {
+                            semanticExpenseColor(isDark)
                         }
-                    ) {
+                        val amountColor = if (bill.amount > 0.0) {
+                            semanticExpenseColor(isDark)
+                        } else {
+                            if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    if (bill.isCreditCard && bill.accountId != null) {
+                                        onAccountClick(bill.accountId)
+                                    } else {
+                                        onManageDebtsClick()
+                                    }
+                                },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
                             ) {
                                 Surface(
                                     shape = CircleShape,
@@ -4347,16 +4523,21 @@ private fun UpcomingBillsSection(
                                 }
                             }
                             Spacer(modifier = Modifier.width(8.dp))
+                            val amountText = if (isBalanceVisible) {
+                                CurrencyFormatter.format(bill.amount, currencySymbol, language = language)
+                            } else {
+                                "••••••"
+                            }
                             Text(
-                                text = if (isBalanceVisible) {
-                                    CurrencyFormatter.format(bill.amount, currencySymbol, language = language)
-                                } else {
-                                    "••••••"
-                                },
+                                text = amountText,
                                 style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = bilingualFontFamily(amountText, OutfitFontFamily),
                                     fontWeight = FontWeight.Bold,
-                                    color = if (bill.isCreditCard) itemIconColor else ExpenseRed
-                                )
+                                    color = amountColor,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -4382,50 +4563,36 @@ private fun HomeSavingsGoalsSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_savings")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (isBangla) "সঞ্চয় লক্ষ্য" else "Savings goals",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-            )
-            Text(
-                text = if (isBangla) "সকল দেখুন" else "See all",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                modifier = Modifier
-                    .clickable { onSeeAllClick() }
-                    .padding(horizontal = 4.dp, vertical = 8.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
+        SectionHeader(
+            title = if (isBangla) "সঞ্চয় লক্ষ্য" else "Savings goals",
+            actionText = if (isBangla) "সকল দেখুন" else "See all",
+            onActionClick = onSeeAllClick
+        )
         if (goals.isEmpty()) {
             TranslucentCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpacing.screenHorizontal),
                 cornerRadius = BentoCardDefaults.CornerRadius,
                 isDarkTheme = isDarkTheme
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(
+                            horizontal = AppSpacing.cardPaddingHorizontal,
+                            vertical = AppSpacing.cardPaddingVertical
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
                     ) {
                         Surface(
                             shape = CircleShape,
@@ -4469,7 +4636,10 @@ private fun HomeSavingsGoalsSection(
                 }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = AppSpacing.screenHorizontal),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
+            ) {
                 goals.take(2).forEach { goal ->
                     TranslucentCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -4477,7 +4647,14 @@ private fun HomeSavingsGoalsSection(
                         isDarkTheme = isDarkTheme,
                         onClick = { onGoalClick(goal) }
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = AppSpacing.cardPaddingHorizontal,
+                                    vertical = AppSpacing.cardPaddingVertical
+                                )
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -4504,7 +4681,7 @@ private fun HomeSavingsGoalsSection(
                                     )
                                 )
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(AppSpacing.progressGap))
                             val progress = if (goal.targetAmount > 0) (goal.savedAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f) else 0f
                             val animatedGoalProgress = rememberOneTimeAnimatedProgress(
                                 targetProgress = progress,
@@ -4525,7 +4702,7 @@ private fun HomeSavingsGoalsSection(
                                 color = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(AppSpacing.progressGap))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -4596,7 +4773,8 @@ private fun SpendingStreakSection(
     TranslucentCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = AppSpacing.screenHorizontal)
+            .padding(top = AppSpacing.sectionGap)
             .testTag("home_section_spending_streak"),
         cornerRadius = BentoCardDefaults.CornerRadius,
         isDarkTheme = isDarkTheme,
@@ -4605,9 +4783,12 @@ private fun SpendingStreakSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(
+                    horizontal = AppSpacing.cardPaddingHorizontal,
+                    vertical = AppSpacing.cardPaddingVertical
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.rowGap)
         ) {
             Surface(
                 shape = CircleShape,
@@ -4616,12 +4797,12 @@ private fun SpendingStreakSection(
                     0.75.dp,
                     if (isDark) Color(0xFFFB923C).copy(alpha = 0.28f) else Color(0xFFFED7AA)
                 ),
-                modifier = Modifier.size(46.dp)
+                modifier = Modifier.size(42.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = "🔥",
-                        fontSize = 22.sp,
+                        fontSize = 20.sp,
                         modifier = Modifier.emptyStateIllustrationDrift(
                             enabled = !summary.hasExpenses,
                             amplitudeDp = 4.dp
@@ -4664,7 +4845,7 @@ private fun SpendingStreakSection(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = primaryColor.copy(alpha = if (isDark) 0.20f else 0.10f),
-                modifier = Modifier.padding(start = 4.dp)
+                modifier = Modifier.padding(start = 0.dp)
             ) {
                 Text(
                     text = badgeLabel,
