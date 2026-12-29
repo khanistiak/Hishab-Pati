@@ -87,27 +87,37 @@ fun AdjustBalanceScreen(
     val isCreditCard = account.type == AccountType.CREDIT_CARD
     val currentBalance = account.balance
 
-    var amountInput by remember {
+    val initialDisplay = remember(currentBalance, isCreditCard) {
         val displayVal = if (isCreditCard) {
-            val out = if (currentBalance < 0) abs(currentBalance) else currentBalance
-            if (out % 1.0 == 0.0) out.toLong().toString() else out.toString()
+            com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(currentBalance)
         } else {
-            if (currentBalance % 1.0 == 0.0) currentBalance.toLong().toString() else currentBalance.toString()
+            currentBalance
         }
-        mutableStateOf(displayVal)
+        if (displayVal % 1.0 == 0.0) displayVal.toLong().toString() else displayVal.toString()
+    }
+    var amountInput by remember(initialDisplay) {
+        mutableStateOf(initialDisplay)
     }
 
     var recordAsTransaction by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
 
-    // Parse input
+    // Parse input — preserve credit surplus if user didn't change the displayed 0 outstanding
     val parsedAmount = amountInput.trim().toDoubleOrNull()
     val targetBalance = if (parsedAmount != null) {
-        if (isCreditCard) -abs(parsedAmount) else parsedAmount
+        if (isCreditCard && amountInput.trim() == initialDisplay && currentBalance > 0.0) {
+            currentBalance
+        } else if (isCreditCard) {
+            -abs(parsedAmount)
+        } else {
+            parsedAmount
+        }
     } else null
 
-    val diff = if (targetBalance != null) targetBalance - currentBalance else 0.0
+    val diff = if (targetBalance != null) {
+        com.example.data.repository.CardLedgerHelper.normalizeMoney(targetBalance - currentBalance)
+    } else 0.0
 
     val cardColor = remember(account.colorHex) {
         try {

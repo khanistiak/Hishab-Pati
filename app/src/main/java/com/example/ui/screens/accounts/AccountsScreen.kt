@@ -288,7 +288,7 @@ fun AccountsScreen(
                 nonEmptyGroups.forEachIndexed { groupIdx, (type, accsInType) ->
                     val isCreditGroup = type == AccountType.CREDIT_CARD
                     val groupTotal = if (isCreditGroup) {
-                        accsInType.sumOf { abs(it.balance) }
+                        accsInType.sumOf { com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(it.balance) }
                     } else {
                         accsInType.sumOf { it.balance }
                     }
@@ -373,7 +373,9 @@ fun AccountsScreen(
                 }
 
                 if (creditAndOwingAccounts.isNotEmpty()) {
-                    val creditTotal = creditAndOwingAccounts.sumOf { abs(it.balance) }
+                    val creditTotal = creditAndOwingAccounts.sumOf {
+                        com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(it.balance)
+                    }
                     val onlyCreditCards = creditAndOwingAccounts.all { it.type == AccountType.CREDIT_CARD }
                     val headerKey = if (onlyCreditCards) "credit_cards_header" else "owing_header"
                     item(key = "accounts_owing_section") {
@@ -1218,7 +1220,7 @@ private fun AccountRowItem(
     onClick: () -> Unit
 ) {
     val isCC = acc.type == AccountType.CREDIT_CARD
-    val ccOutstanding = if (acc.balance < 0) abs(acc.balance) else acc.balance
+    val ccOutstanding = com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(acc.balance)
 
     val subtitle = remember(acc, language) {
         val masked = if (acc.accountNumberLast4.isNotBlank()) "••${acc.accountNumberLast4}" else null
@@ -1309,7 +1311,7 @@ private fun AccountRowItem(
 
         // Credit Card slim 4.dp utilization progress bar
         if (isCC && acc.creditLimit > 0.0) {
-            val usedAmt = abs(acc.balance)
+            val usedAmt = com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(acc.balance)
             val usedPct = ((usedAmt / acc.creditLimit) * 100.0).toInt().coerceIn(0, 999)
             val isHealthy = usedPct <= 30
             val pctText = if (language == AppLanguage.BANGLA) {

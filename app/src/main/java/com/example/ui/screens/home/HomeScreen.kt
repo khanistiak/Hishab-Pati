@@ -17,9 +17,14 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -61,7 +66,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -129,6 +136,7 @@ import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
@@ -162,6 +170,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -193,6 +202,9 @@ import com.example.ui.MainTab
 import com.example.ui.MainViewModel
 import com.example.ui.SubScreen
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyListState
@@ -214,6 +226,7 @@ import com.example.ui.components.emptyStateIllustrationDrift
 import com.example.ui.components.homeSpotlightTarget
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberMotionEnabled
+import com.example.ui.components.rememberReducedMotionEnabled
 import com.example.ui.components.rememberOneTimeAnimatedProgress
 import com.example.ui.components.rememberScrollAwareGlassLayout
 import com.example.ui.components.sheetSpringSettle
@@ -642,6 +655,7 @@ fun HomeScreen(
                                 MonthlyBudgetSection(
                                     budgets = budgets,
                                     transactions = transactions,
+                                    categories = categories,
                                     currencySymbol = currencySymbol,
                                     billingCycleStartDay = extendedSettings.effectiveBillingCycleStartDay,
                                     billingCycleDurationDays = extendedSettings.effectiveBillingCycleDurationDays,
@@ -1198,6 +1212,89 @@ private fun HomeSummaryCardsSection(
     }
 }
 
+private class HarmonicWaveRenderCache(
+    private val isDarkTheme: Boolean,
+    private val isLeadingWave: Boolean,
+    private val accentColor: Color,
+    private val secondaryWaveColor: Color,
+    private val tertiaryWaveColor: Color
+) {
+    val fillPaths = Array(3) { Path() }
+    val crestPaths = Array(3) { Path() }
+    val brushes = arrayOfNulls<Brush>(3)
+    private var cachedHeightPx = -1f
+
+    private val rimTint: Color = if (isDarkTheme) {
+        lerp(tertiaryWaveColor, Color.White, 0.35f)
+    } else {
+        lerp(Color.White, tertiaryWaveColor, 0.25f)
+    }
+
+    val rimColors: Array<Color?> = arrayOf(
+        null,
+        rimTint.copy(alpha = if (isDarkTheme) 0.22f else if (isLeadingWave) 0.48f else 0.46f),
+        rimTint.copy(alpha = if (isDarkTheme) 0.28f else if (isLeadingWave) 0.60f else 0.58f)
+    )
+
+    fun ensureBrushes(h: Float) {
+        if (cachedHeightPx == h) return
+        cachedHeightPx = h
+        if (isLeadingWave) {
+            brushes[0] = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    tertiaryWaveColor.copy(alpha = if (isDarkTheme) 0.14f else 0.15f),
+                    secondaryWaveColor.copy(alpha = 0.09f)
+                ),
+                startY = h * 0.54f,
+                endY = h
+            )
+            brushes[1] = Brush.verticalGradient(
+                colors = listOf(
+                    secondaryWaveColor.copy(alpha = if (isDarkTheme) 0.20f else 0.19f),
+                    accentColor.copy(alpha = 0.10f)
+                ),
+                startY = h * 0.64f,
+                endY = h
+            )
+            brushes[2] = Brush.verticalGradient(
+                colors = listOf(
+                    accentColor.copy(alpha = if (isDarkTheme) 0.28f else 0.26f),
+                    accentColor.copy(alpha = if (isDarkTheme) 0.16f else 0.14f)
+                ),
+                startY = h * 0.75f,
+                endY = h
+            )
+        } else {
+            brushes[0] = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    tertiaryWaveColor.copy(alpha = if (isDarkTheme) 0.15f else 0.16f),
+                    secondaryWaveColor.copy(alpha = 0.09f)
+                ),
+                startY = h * 0.54f,
+                endY = h
+            )
+            brushes[1] = Brush.verticalGradient(
+                colors = listOf(
+                    secondaryWaveColor.copy(alpha = if (isDarkTheme) 0.20f else 0.19f),
+                    accentColor.copy(alpha = 0.10f)
+                ),
+                startY = h * 0.64f,
+                endY = h
+            )
+            brushes[2] = Brush.verticalGradient(
+                colors = listOf(
+                    accentColor.copy(alpha = if (isDarkTheme) 0.29f else 0.27f),
+                    accentColor.copy(alpha = if (isDarkTheme) 0.16f else 0.15f)
+                ),
+                startY = h * 0.75f,
+                endY = h
+            )
+        }
+    }
+}
+
 @Composable
 private fun FrostedKpiGlassPill(
     label: String,
@@ -1250,7 +1347,7 @@ private fun FrostedKpiGlassPill(
         if (isDarkTheme) Color(0xFFF8FAFC) else Color(0xFF0F172A)
     }
 
-    // One-shot wave phase drift & ring settle when numeric value updates (never infinite)
+    // One-shot wave phase drift & ring settle when numeric value updates
     val waveDriftPhase = remember { Animatable(0f) }
     val ringPopScale = remember { Animatable(1f) }
     var lastNumericSeen by remember { mutableStateOf(numericAmount) }
@@ -1277,7 +1374,75 @@ private fun FrostedKpiGlassPill(
             )
         }
     }
-    val waveSwing = kotlin.math.sin(waveDriftPhase.value * Math.PI).toFloat()
+    // Per-card live harmonic wave phases (only skipped in Preview or explicit system reduced-motion)
+    val density = LocalDensity.current
+    val reducedMotion = rememberReducedMotionEnabled()
+    val isInInspectionMode = LocalInspectionMode.current
+    val shouldAnimateLiveWave = !isInInspectionMode && !reducedMotion
+    val twoPi = (2.0 * Math.PI).toFloat()
+
+    // Distinct timing profiles: Total Balance = calmer ocean swell; Spent Today = livelier ripple
+    val cycleMs0 = if (isLeadingWave) 15800 else 11000
+    val cycleMs1 = if (isLeadingWave) 13000 else 9100
+    val cycleMs2 = if (isLeadingWave) 11200 else 8300
+
+    val phase0State: androidx.compose.runtime.State<Float>?
+    val phase1State: androidx.compose.runtime.State<Float>?
+    val phase2State: androidx.compose.runtime.State<Float>?
+    if (shouldAnimateLiveWave) {
+        val infiniteTransition = rememberInfiniteTransition(
+            label = if (isLeadingWave) "bento_ocean_swell_waves" else "bento_ripple_waves"
+        )
+        phase0State = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = twoPi,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = cycleMs0, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_phase_0"
+        )
+        phase1State = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = twoPi,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = cycleMs1, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_phase_1"
+        )
+        phase2State = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = twoPi,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = cycleMs2, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_phase_2"
+        )
+    } else {
+        phase0State = null
+        phase1State = null
+        phase2State = null
+    }
+
+    // Pre-allocated zero-churn draw resources (reused every frame via Path.rewind())
+    val waveCache = remember(isDarkTheme, isLeadingWave, accentColor, secondaryWaveColor, tertiaryWaveColor) {
+        HarmonicWaveRenderCache(
+            isDarkTheme = isDarkTheme,
+            isLeadingWave = isLeadingWave,
+            accentColor = accentColor,
+            secondaryWaveColor = secondaryWaveColor,
+            tertiaryWaveColor = tertiaryWaveColor
+        )
+    }
+    val rimStroke = remember(density) {
+        Stroke(
+            width = with(density) { 0.95.dp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+    }
 
     key(isDarkTheme, LocalThemeColorOption.current) {
         Box(
@@ -1294,89 +1459,191 @@ private fun FrostedKpiGlassPill(
                 .border(width = 0.85.dp, color = neutralBorderColor, shape = pillShape)
                 .clickable(onClick = onClick)
         ) {
-            // Deeper multi-layered bottom wave curves matching Manage Debts cards
+            // 3-layer seamless harmonic live waves (~34%–44% of card height, isolated on their own RenderNode)
             Canvas(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .align(Alignment.BottomCenter)
+                    .matchParentSize()
+                    .graphicsLayer { clip = false }
             ) {
                 val w = size.width
                 val h = size.height
-                val phasePx = waveSwing * h * 0.16f
+                if (w <= 0f || h <= 0f) return@Canvas
 
-                val backWave = Path().apply {
-                    if (isLeadingWave) {
-                        moveTo(0f, h * 0.44f + phasePx * 0.4f)
-                        cubicTo(w * 0.24f, h * 0.06f - phasePx * 0.7f, w * 0.56f, h * 0.72f + phasePx * 0.6f, w, h * 0.26f - phasePx * 0.4f)
-                    } else {
-                        moveTo(0f, h * 0.30f - phasePx * 0.4f)
-                        cubicTo(w * 0.30f, h * 0.76f + phasePx * 0.6f, w * 0.66f, h * 0.06f - phasePx * 0.7f, w, h * 0.38f + phasePx * 0.4f)
-                    }
-                    lineTo(w, h)
-                    lineTo(0f, h)
-                    close()
-                }
-                drawPath(
-                    path = backWave,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            tertiaryWaveColor.copy(alpha = if (isDarkTheme) 0.14f else 0.18f),
-                            secondaryWaveColor.copy(alpha = if (isDarkTheme) 0.08f else 0.07f),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = h
-                    )
-                )
+                waveCache.ensureBrushes(h)
 
-                val midWave = Path().apply {
-                    if (isLeadingWave) {
-                        moveTo(0f, h * 0.58f - phasePx * 0.35f)
-                        cubicTo(w * 0.34f, h * 0.88f + phasePx * 0.5f, w * 0.68f, h * 0.14f - phasePx * 0.5f, w, h * 0.48f + phasePx * 0.35f)
-                    } else {
-                        moveTo(0f, h * 0.50f + phasePx * 0.35f)
-                        cubicTo(w * 0.28f, h * 0.16f - phasePx * 0.5f, w * 0.62f, h * 0.88f + phasePx * 0.5f, w, h * 0.54f - phasePx * 0.35f)
-                    }
-                    lineTo(w, h)
-                    lineTo(0f, h)
-                    close()
-                }
-                drawPath(
-                    path = midWave,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            secondaryWaveColor.copy(alpha = if (isDarkTheme) 0.20f else 0.20f),
-                            accentColor.copy(alpha = if (isDarkTheme) 0.10f else 0.09f)
-                        ),
-                        startY = h * 0.15f,
-                        endY = h
-                    )
-                )
+                val p0 = phase0State?.value ?: 0f
+                val p1 = phase1State?.value ?: 0f
+                val p2 = phase2State?.value ?: 0f
+                val waveSwing = kotlin.math.sin((waveDriftPhase.value * Math.PI).toFloat())
+                val pulsePx = waveSwing * h * 0.032f
+                val segments = 20
+                val dx = w / segments
+                val handleDx = dx / 3f
+                val tanScale = 1f / (3f * segments)
 
-                val frontWave = Path().apply {
-                    if (isLeadingWave) {
-                        moveTo(0f, h * 0.72f + phasePx * 0.25f)
-                        cubicTo(w * 0.26f, h * 0.40f - phasePx * 0.35f, w * 0.64f, h * 0.96f + phasePx * 0.25f, w, h * 0.60f - phasePx * 0.25f)
-                    } else {
-                        moveTo(0f, h * 0.64f - phasePx * 0.25f)
-                        cubicTo(w * 0.34f, h * 0.94f + phasePx * 0.25f, w * 0.68f, h * 0.38f - phasePx * 0.35f, w, h * 0.68f + phasePx * 0.25f)
+                fun drawHarmonicWave(
+                    layerIndex: Int,
+                    baseYFraction: Float,
+                    primaryAmpFraction: Float,
+                    primaryFreq: Float,
+                    primaryPhaseOffset: Float,
+                    secondaryAmpFraction: Float,
+                    secondaryFreq: Float,
+                    secondaryPhaseOffset: Float,
+                    breathOffset: Float
+                ) {
+                    val fillBrush = waveCache.brushes[layerIndex] ?: return
+                    val rimColor = waveCache.rimColors[layerIndex]
+                    val fillPath = waveCache.fillPaths[layerIndex]
+                    val crestPath = waveCache.crestPaths[layerIndex]
+                    fillPath.rewind()
+                    if (rimColor != null) crestPath.rewind()
+
+                    val baseY = h * (baseYFraction + breathOffset)
+                    val amp1 = h * primaryAmpFraction + pulsePx * 0.35f
+                    val amp2 = h * secondaryAmpFraction + pulsePx * 0.14f
+                    val k1 = twoPi * primaryFreq
+                    val k2 = twoPi * secondaryFreq
+
+                    var prevX = 0f
+                    var prevY = baseY +
+                        kotlin.math.sin(primaryPhaseOffset) * amp1 +
+                        kotlin.math.sin(secondaryPhaseOffset) * amp2
+                    var prevM = (
+                        kotlin.math.cos(primaryPhaseOffset) * amp1 * k1 +
+                            kotlin.math.cos(secondaryPhaseOffset) * amp2 * k2
+                        ) * tanScale
+
+                    fillPath.moveTo(prevX, prevY)
+                    if (rimColor != null) crestPath.moveTo(prevX, prevY)
+
+                    // Analytical Hermite cubic spline: exact slope continuity, zero flat clamping kinks
+                    for (i in 1..segments) {
+                        val t = i.toFloat() / segments
+                        val x = i * dx
+                        val a1 = t * k1 + primaryPhaseOffset
+                        val a2 = t * k2 + secondaryPhaseOffset
+                        val y = baseY +
+                            kotlin.math.sin(a1) * amp1 +
+                            kotlin.math.sin(a2) * amp2
+                        val m = (
+                            kotlin.math.cos(a1) * amp1 * k1 +
+                                kotlin.math.cos(a2) * amp2 * k2
+                            ) * tanScale
+
+                        val c1x = prevX + handleDx
+                        val c1y = prevY + prevM
+                        val c2x = x - handleDx
+                        val c2y = y - m
+
+                        fillPath.cubicTo(c1x, c1y, c2x, c2y, x, y)
+                        if (rimColor != null) crestPath.cubicTo(c1x, c1y, c2x, c2y, x, y)
+
+                        prevX = x
+                        prevY = y
+                        prevM = m
                     }
-                    lineTo(w, h)
-                    lineTo(0f, h)
-                    close()
+                    fillPath.lineTo(w, h)
+                    fillPath.lineTo(0f, h)
+                    fillPath.close()
+
+                    drawPath(path = fillPath, brush = fillBrush)
+                    if (rimColor != null) {
+                        drawPath(path = crestPath, color = rimColor, style = rimStroke)
+                    }
                 }
-                drawPath(
-                    path = frontWave,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = if (isDarkTheme) 0.26f else 0.22f),
-                            accentColor.copy(alpha = if (isDarkTheme) 0.16f else 0.13f)
-                        ),
-                        startY = h * 0.35f,
-                        endY = h
+
+                if (isLeadingWave) {
+                    // TOTAL BALANCE (Emerald/Green): Calm, slow rolling ocean swell
+                    // Strictly integer phase multipliers (+/-1) guarantee exact 2*PI seamless looping
+                    val b0 = if (phase0State != null) kotlin.math.sin(p0) * 0.012f else 0f
+                    val b1 = if (phase1State != null) kotlin.math.cos(p1) * 0.011f else 0f
+                    val b2 = if (phase2State != null) kotlin.math.sin(p2 + 1.0f) * 0.009f else 0f
+
+                    // Layer 1: Far feathered emerald-mint veil (~34–44% from bottom, clear of balance text)
+                    drawHarmonicWave(
+                        layerIndex = 0,
+                        baseYFraction = 0.63f,
+                        primaryAmpFraction = 0.052f,
+                        primaryFreq = 0.86f,
+                        primaryPhaseOffset = -p0 + 0.30f,
+                        secondaryAmpFraction = 0.014f,
+                        secondaryFreq = 1.72f,
+                        secondaryPhaseOffset = p1 + 1.35f,
+                        breathOffset = b0
                     )
-                )
+
+                    // Layer 2: Mid emerald swell
+                    drawHarmonicWave(
+                        layerIndex = 1,
+                        baseYFraction = 0.72f,
+                        primaryAmpFraction = 0.048f,
+                        primaryFreq = 1.06f,
+                        primaryPhaseOffset = p1 + 2.05f,
+                        secondaryAmpFraction = 0.013f,
+                        secondaryFreq = 2.12f,
+                        secondaryPhaseOffset = -p0 + 0.75f,
+                        breathOffset = b1
+                    )
+
+                    // Layer 3: Front glassy emerald foreground wave
+                    drawHarmonicWave(
+                        layerIndex = 2,
+                        baseYFraction = 0.82f,
+                        primaryAmpFraction = 0.038f,
+                        primaryFreq = 0.94f,
+                        primaryPhaseOffset = -p2 + 3.30f,
+                        secondaryAmpFraction = 0.010f,
+                        secondaryFreq = 1.88f,
+                        secondaryPhaseOffset = p0 + 2.15f,
+                        breathOffset = b2
+                    )
+                } else {
+                    // SPENT TODAY (Coral/Red): Tighter, livelier ripple with distinct phase/seed offset
+                    // Strictly integer phase multipliers (+/-1) guarantee exact 2*PI seamless looping
+                    val b0 = if (phase0State != null) kotlin.math.cos(p0 + 0.9f) * 0.013f else 0f
+                    val b1 = if (phase1State != null) kotlin.math.sin(p1 + 2.1f) * 0.012f else 0f
+                    val b2 = if (phase2State != null) kotlin.math.cos(p2 + 0.4f) * 0.010f else 0f
+
+                    // Layer 1: Far feathered coral veil (~34–44% from bottom, clear of spent text)
+                    drawHarmonicWave(
+                        layerIndex = 0,
+                        baseYFraction = 0.63f,
+                        primaryAmpFraction = 0.050f,
+                        primaryFreq = 1.34f,
+                        primaryPhaseOffset = p0 + 1.50f,
+                        secondaryAmpFraction = 0.013f,
+                        secondaryFreq = 2.60f,
+                        secondaryPhaseOffset = -p1 + 3.05f,
+                        breathOffset = b0
+                    )
+
+                    // Layer 2: Cross-moving livelier coral swell
+                    drawHarmonicWave(
+                        layerIndex = 1,
+                        baseYFraction = 0.72f,
+                        primaryAmpFraction = 0.046f,
+                        primaryFreq = 1.56f,
+                        primaryPhaseOffset = -p1 + 2.85f,
+                        secondaryAmpFraction = 0.012f,
+                        secondaryFreq = 3.05f,
+                        secondaryPhaseOffset = p2 + 0.55f,
+                        breathOffset = b1
+                    )
+
+                    // Layer 3: Front glassy coral gleam
+                    drawHarmonicWave(
+                        layerIndex = 2,
+                        baseYFraction = 0.82f,
+                        primaryAmpFraction = 0.037f,
+                        primaryFreq = 1.42f,
+                        primaryPhaseOffset = p2 + 0.80f,
+                        secondaryAmpFraction = 0.010f,
+                        secondaryFreq = 2.80f,
+                        secondaryPhaseOffset = -p0 + 3.90f,
+                        breathOffset = b2
+                    )
+                }
             }
 
             Column(
@@ -2765,6 +3032,7 @@ private fun QuickActionButton(
 private fun MonthlyBudgetSection(
     budgets: List<BudgetEntity>,
     transactions: List<TransactionEntity>,
+    categories: List<CategoryEntity> = emptyList(),
     currencySymbol: String,
     billingCycleStartDay: Int = 1,
     billingCycleDurationDays: Int = 0,
@@ -2892,6 +3160,19 @@ private fun MonthlyBudgetSection(
         }
     }
 
+    val incomeAccent = semanticIncomeColor(isDark)
+    val tealAccent = if (isDark) Color(0xFF2DD4BF) else Color(0xFF14B8A6)
+    val expenseAccent = semanticExpenseColor(isDark)
+    val amberAccent = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+    val primaryLinkColor = if (isDark) lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary
+    val isOverBudget = hasBudget && (remaining < -0.009 || percentage > 100)
+    val isTightBudget = hasBudget && !isOverBudget && percentage >= 85
+    val statusAccentColor = when {
+        isOverBudget -> expenseAccent
+        isTightBudget -> if (isDark) amberAccent else Color(0xFFB45309)
+        else -> incomeAccent
+    }
+
     TranslucentCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -2907,30 +3188,54 @@ private fun MonthlyBudgetSection(
                 vertical = AppSpacing.cardPaddingVertical
             )
         ) {
+            // Compact Header Row: calendar icon + December budget | Dashboard ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = budgetHeaderTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CalendarToday,
+                        contentDescription = null,
+                        tint = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+                        modifier = Modifier.size(15.dp)
                     )
-                )
-                if (!hasBudget) {
                     Text(
-                        text = if (isBn) "বাজেট সেট করুন" else "Set Limit",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (isDark && LocalThemeColorOption.current.isRoyalIndigoSignature()) Color(0xFF818CF8) else MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        text = budgetHeaderTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = bilingualFontFamily(budgetHeaderTitle, OutfitFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.5.sp
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                val actionLabel = if (!hasBudget) {
+                    if (isBn) "বাজেট সেট করুন" else "Set Limit"
+                } else {
+                    if (isBn) "ড্যাশবোর্ড →" else "Dashboard →"
+                }
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = bilingualFontFamily(actionLabel, OutfitFontFamily),
+                        color = primaryLinkColor,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    ),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
 
-            Spacer(modifier = Modifier.height(AppSpacing.rowGap))
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (!hasBudget) {
                 Text(
@@ -2962,6 +3267,7 @@ private fun MonthlyBudgetSection(
                     isDarkTheme = isDark
                 )
             } else {
+                // Hero Row: ৳19,200 / ৳53,000 | 36% spent
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2969,29 +3275,57 @@ private fun MonthlyBudgetSection(
                 ) {
                     val spentStr = if (isBalanceVisible) CurrencyFormatter.format(totalExpense, currencySymbol) else "••••••"
                     val budgetStr = if (isBalanceVisible) CurrencyFormatter.format(overallBudget, currencySymbol) else "••••••"
+                    val mutedBudgetColor = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.50f)
                     Text(
-                        text = if (isBn) "$spentStr / $budgetStr" else "$spentStr of $budgetStr",
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
-                        )
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    fontFamily = bilingualFontFamily(spentStr, OutfitFontFamily),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 22.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            ) {
+                                append(spentStr)
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    fontFamily = bilingualFontFamily(budgetStr, OutfitFontFamily),
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.5.sp,
+                                    color = mutedBudgetColor,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            ) {
+                                append(" / ")
+                                append(budgetStr)
+                            }
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    val expenseColor = semanticExpenseColor(isDark)
-                    val pctStr = if (isBn) CurrencyFormatter.convertToBanglaDigits("$percentage%") else "$percentage%"
-                    OdometerNumberText(
-                        text = pctStr,
-                        numericValue = percentage.toDouble(),
-                        style = MaterialTheme.typography.titleMedium.copy(
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val pctDigits = if (isBn) CurrencyFormatter.convertToBanglaDigits("$percentage%") else "$percentage%"
+                    val pctSpentText = if (isBn) "$pctDigits খরচ" else "$pctDigits spent"
+                    Text(
+                        text = pctSpentText,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = bilingualFontFamily(pctSpentText, OutfitFontFamily),
                             fontWeight = FontWeight.Bold,
-                            color = expenseColor,
+                            fontSize = 13.sp,
+                            color = statusAccentColor,
                             fontFeatureSettings = "tnum"
                         ),
-                        motionEnabled = rememberMotionEnabled()
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 
-                Spacer(modifier = Modifier.height(AppSpacing.progressGap))
+                Spacer(modifier = Modifier.height(10.dp))
 
+                // Match Savings goals LinearProgressIndicator geometry (capsule fill + gap + trailing stop dot)
                 val overallTargetProgress = if (overallBudget > 0) (totalExpense / overallBudget).toFloat().coerceIn(0f, 1f) else 0f
                 val animatedOverallProgress = rememberOneTimeAnimatedProgress(
                     targetProgress = overallTargetProgress,
@@ -2999,18 +3333,37 @@ private fun MonthlyBudgetSection(
                     playedRegistry = progressPlayedMap,
                     durationMillis = 550
                 )
+                val trackColor = remember(isDark) {
+                    if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF0F172A).copy(alpha = 0.065f)
+                }
+                val neutralDotColor = remember(isDark) {
+                    if (isDark) Color.White.copy(alpha = 0.24f) else Color(0xFF0F172A).copy(alpha = 0.18f)
+                }
+                val overallBarColor = when {
+                    isOverBudget -> expenseAccent
+                    isTightBudget -> if (isDark) amberAccent else Color(0xFFD97706)
+                    overallTargetProgress <= 0f -> neutralDotColor
+                    else -> incomeAccent
+                }
+                val overallTrackColor = when {
+                    isOverBudget -> expenseAccent.copy(alpha = if (isDark) 0.18f else 0.15f)
+                    isTightBudget -> amberAccent.copy(alpha = if (isDark) 0.18f else 0.15f)
+                    overallTargetProgress <= 0f -> trackColor
+                    else -> incomeAccent.copy(alpha = if (isDark) 0.18f else 0.15f)
+                }
                 LinearProgressIndicator(
                     progress = { animatedOverallProgress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp)),
-                    color = semanticExpenseColor(isDark),
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    color = overallBarColor,
+                    trackColor = overallTrackColor
                 )
 
-                Spacer(modifier = Modifier.height(AppSpacing.progressGap))
+                Spacer(modifier = Modifier.height(10.dp))
 
+                // Boxless Right-Aligned Safe Spend Row
                 val daysStr = if (isBn) {
                     CurrencyFormatter.convertToBanglaDigits(daysRemainingInclusive.toString())
                 } else {
@@ -3032,32 +3385,87 @@ private fun MonthlyBudgetSection(
                     }
                 }
 
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                            fontSize = 11.5.sp
-                        ),
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                    )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    var stackMetadata by remember(statusText, currentLang, isBalanceVisible, maxWidth) {
+                        mutableStateOf(false)
+                    }
+                    val statusColor = if (isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                    val metaFontSize = if (maxWidth < 310.dp) 10.5.sp else 11.2.sp
 
-                    SafeToSpendInlinePill(
-                        hasBudget = true,
-                        remainingBudget = remaining,
-                        dailyAllowance = safeToSpendDaily,
-                        budgetUsagePercent = percentage,
-                        isFinalDay = isFinalDayOfMonth,
-                        currencySymbol = currencySymbol,
-                        isBalanceVisible = isBalanceVisible,
-                        language = currentLang,
-                        isDarkTheme = isDark,
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                    )
+                    if (stackMetadata) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(statusText, OutfitFontFamily),
+                                    color = statusColor,
+                                    fontSize = metaFontSize,
+                                    lineHeight = 14.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            SafeToSpendInlinePill(
+                                hasBudget = true,
+                                remainingBudget = remaining,
+                                dailyAllowance = safeToSpendDaily,
+                                budgetUsagePercent = percentage,
+                                isFinalDay = isFinalDayOfMonth,
+                                currencySymbol = currencySymbol,
+                                isBalanceVisible = isBalanceVisible,
+                                language = currentLang,
+                                isDarkTheme = isDark,
+                                fontSize = metaFontSize
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(statusText, OutfitFontFamily),
+                                    color = statusColor,
+                                    fontSize = metaFontSize,
+                                    lineHeight = 14.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { result ->
+                                    if (result.didOverflowWidth) {
+                                        stackMetadata = true
+                                    }
+                                },
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            SafeToSpendInlinePill(
+                                hasBudget = true,
+                                remainingBudget = remaining,
+                                dailyAllowance = safeToSpendDaily,
+                                budgetUsagePercent = percentage,
+                                isFinalDay = isFinalDayOfMonth,
+                                currencySymbol = currencySymbol,
+                                isBalanceVisible = isBalanceVisible,
+                                language = currentLang,
+                                isDarkTheme = isDark,
+                                fontSize = metaFontSize,
+                                onOverflow = { stackMetadata = true }
+                            )
+                        }
+                    }
                 }
 
                 val categoryBudgetsWithSpent = monthBudgets
@@ -3085,14 +3493,14 @@ private fun MonthlyBudgetSection(
                     .take(3)
 
                 if (categoryBudgetsWithSpent.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(AppSpacing.rowGap))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(1.dp)
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                            .height(0.6.dp)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.065f))
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     categoryBudgetsWithSpent.forEach { (catBgt, catSpent, _) ->
                         val catProgress = if (catBgt.monthlyLimit > 0) (catSpent / catBgt.monthlyLimit).toFloat().coerceIn(0f, 1f) else 0f
@@ -3104,6 +3512,26 @@ private fun MonthlyBudgetSection(
                         )
                         val catIsOver = catSpent > catBgt.monthlyLimit
                         val catPct = if (catBgt.monthlyLimit > 0) (catSpent / catBgt.monthlyLimit * 100).toInt() else 0
+                        val catIsTight = !catIsOver && catPct >= 85
+                        val (iconName, colorHex) = remember(catBgt.categoryName, categories) {
+                            resolveHomeCategoryVisual(
+                                categoryName = catBgt.categoryName,
+                                categories = categories,
+                                fallbackColorHex = "#10B981"
+                            )
+                        }
+                        val catBarColor = when {
+                            catIsOver -> expenseAccent
+                            catIsTight -> if (isDark) amberAccent else Color(0xFFD97706)
+                            catPct == 0 -> neutralDotColor
+                            else -> incomeAccent
+                        }
+                        val catTrackColor = when {
+                            catIsOver -> expenseAccent.copy(alpha = if (isDark) 0.18f else 0.15f)
+                            catIsTight -> amberAccent.copy(alpha = if (isDark) 0.18f else 0.15f)
+                            catPct == 0 -> trackColor
+                            else -> incomeAccent.copy(alpha = if (isDark) 0.18f else 0.15f)
+                        }
 
                         Row(
                             modifier = Modifier
@@ -3111,54 +3539,61 @@ private fun MonthlyBudgetSection(
                                 .padding(vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = catBgt.categoryName,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1.3f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(2f)
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            Row(
+                                modifier = Modifier.width(128.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(fraction = animatedCatProgress)
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(semanticExpenseColor(isDark))
+                                CategoryIcon(
+                                    iconName = iconName,
+                                    colorHex = colorHex,
+                                    size = 22.dp
+                                )
+                                Text(
+                                    text = catBgt.categoryName,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(catBgt.categoryName, OutfitFontFamily),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            LinearProgressIndicator(
+                                progress = { animatedCatProgress },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = catBarColor,
+                                trackColor = catTrackColor
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
                             val catPctStr = if (isBn) CurrencyFormatter.convertToBanglaDigits("$catPct%") else "$catPct%"
                             Text(
                                 text = catPctStr,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (catIsOver) semanticExpenseColor(isDark) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                modifier = Modifier.width(36.dp)
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(catPctStr, OutfitFontFamily),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when {
+                                        catIsOver -> expenseAccent
+                                        catIsTight -> if (isDark) amberAccent else Color(0xFFB45309)
+                                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
+                                    },
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.width(34.dp)
                             )
                         }
                     }
-                }
-
-                Spacer(modifier = Modifier.height(AppSpacing.rowGap))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isBn) "বাজেট ড্যাশবোর্ড দেখুন →" else "Open Budget Dashboard →",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isDark) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, Color.White, 0.30f) else MaterialTheme.colorScheme.primary
-                    )
                 }
             }
         }
@@ -3176,34 +3611,29 @@ private fun SafeToSpendInlinePill(
     isBalanceVisible: Boolean,
     language: com.example.data.model.AppLanguage,
     isDarkTheme: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fontSize: androidx.compose.ui.unit.TextUnit = 11.2.sp,
+    onOverflow: (() -> Unit)? = null
 ) {
     val isBn = language == com.example.data.model.AppLanguage.BANGLA
     val isOverBudget = hasBudget && remainingBudget < -0.009
     val isZeroRemaining = hasBudget && remainingBudget in -0.009..0.009
     val isTightBudget = hasBudget && !isOverBudget && (isZeroRemaining || budgetUsagePercent >= 85)
 
-    val pillContainerColor = when {
-        !hasBudget -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkTheme) 0.08f else 0.055f)
-        isOverBudget -> ExpenseRed.copy(alpha = if (isDarkTheme) 0.14f else 0.08f)
-        isTightBudget -> Color(0xFFD97706).copy(alpha = if (isDarkTheme) 0.14f else 0.085f)
-        else -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.13f else 0.075f)
-    }
-
     val labelColor = if (isDarkTheme) {
         Color(0xFF94A3B8)
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.60f)
     }
 
     val valueColor = when {
         !hasBudget -> labelColor
-        isOverBudget -> ExpenseRed.copy(alpha = if (isDarkTheme) 0.92f else 0.86f)
-        isTightBudget -> if (isDarkTheme) Color(0xFFFBBF24).copy(alpha = 0.92f) else Color(0xFFB45309)
-        else -> if (isDarkTheme) MaterialTheme.colorScheme.primary.copy(alpha = 0.92f) else MaterialTheme.colorScheme.primary
+        isOverBudget -> semanticExpenseColor(isDarkTheme)
+        isTightBudget -> if (isDarkTheme) Color(0xFFFBBF24) else Color(0xFFB45309)
+        else -> semanticIncomeColor(isDarkTheme)
     }
 
-    val labelPrefix = AppStrings.t("safe_to_spend_inline_label", language)
+    val labelPrefix = if (isBn) "নিরাপদ:" else "Safe:"
     val valueText = when {
         !hasBudget -> AppStrings.t("safe_to_spend_no_budget_short", language)
         !isBalanceVisible -> "••••"
@@ -3211,7 +3641,7 @@ private fun SafeToSpendInlinePill(
             val formatted = if (isOverBudget || isZeroRemaining) {
                 CurrencyFormatter.format(0.0, currencySymbol, language = language)
             } else {
-                CurrencyFormatter.format(dailyAllowance, currencySymbol, language = language)
+                CurrencyFormatter.format(kotlin.math.round(dailyAllowance), currencySymbol, language = language)
             }
             if (isFinalDay) {
                 formatted
@@ -3222,42 +3652,44 @@ private fun SafeToSpendInlinePill(
         }
     }
 
-    Surface(
-        shape = CircleShape,
-        color = pillContainerColor,
+    // Boxless plain text summary aligned cleanly on the right
+    Text(
+        text = buildAnnotatedString {
+            withStyle(
+                SpanStyle(
+                    fontFamily = bilingualFontFamily(labelPrefix, OutfitFontFamily),
+                    color = labelColor,
+                    fontWeight = FontWeight.Medium
+                )
+            ) {
+                append(labelPrefix)
+                append(" ")
+            }
+            withStyle(
+                SpanStyle(
+                    fontFamily = bilingualFontFamily(valueText, OutfitFontFamily),
+                    color = valueColor,
+                    fontWeight = FontWeight.SemiBold
+                )
+            ) {
+                append(valueText)
+            }
+        },
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = fontSize,
+            lineHeight = 14.sp,
+            fontFeatureSettings = "tnum"
+        ),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { result ->
+            if (result.didOverflowWidth) {
+                onOverflow?.invoke()
+            }
+        },
         modifier = modifier.testTag("home_safe_to_spend_indicator")
-    ) {
-        Text(
-            text = buildAnnotatedString {
-                withStyle(
-                    SpanStyle(
-                        color = labelColor,
-                        fontWeight = FontWeight.Medium
-                    )
-                ) {
-                    append(labelPrefix)
-                    append(" ")
-                }
-                withStyle(
-                    SpanStyle(
-                        color = valueColor,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                ) {
-                    append(valueText)
-                }
-            },
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                fontFeatureSettings = "tnum"
-            ),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-        )
-    }
+    )
 }
 
 private fun resolveHomeCategoryVisual(

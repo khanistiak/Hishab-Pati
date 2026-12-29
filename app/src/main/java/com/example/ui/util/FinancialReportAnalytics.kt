@@ -84,7 +84,11 @@ data class IncomeStreamItem(
     val consistencyPct: Int,
     val sharePct: Double,
     val lastReceivedDate: String,
-    val sparklinePoints: List<Float>
+    val sparklinePoints: List<Float>,
+    val avgPayment: Double = 0.0,
+    val latestTimestamp: Long = 0L,
+    val monthlyAmounts: List<Double> = emptyList(),
+    val transactions: List<TransactionEntity> = emptyList()
 )
 
 data class IncomeTrackerSummary(
@@ -95,7 +99,14 @@ data class IncomeTrackerSummary(
     val trendMonths: List<String>,
     val trendPoints: List<Float>,
     val hasTrendData: Boolean,
-    val incomeStreams: List<IncomeStreamItem>
+    val incomeStreams: List<IncomeStreamItem>,
+    val trendAmounts: List<Double> = emptyList(),
+    val peakAmount: Double = 0.0,
+    val peakLabel: String = "",
+    val activeMonthsCount: Int = 0,
+    val totalTransactionsCount: Int = 0,
+    val trendFullLabels: List<String> = emptyList(),
+    val trendCounts: List<Int> = emptyList()
 )
 
 data class CalendarDayDots(
@@ -599,7 +610,9 @@ object FinancialReportAnalytics {
 
         // Generate trend buckets & labels
         val trendMonths: List<String>
+        val trendFullLabels: List<String>
         val monthlyAmounts: List<Double>
+        val monthlyCounts: List<Int>
         if (normalizedPeriod == "CUSTOM" && monthBuckets.size == 1) {
             // Single-month custom range: slice into up to 5 day-window buckets so chart shows intra-month trend
             val spanMs = (periodEndTime - periodStartTime + 1L).coerceAtLeast(86_400_000L)
@@ -607,16 +620,23 @@ object FinancialReportAnalytics {
             val bucketCount = minOf(5, totalDays).coerceAtLeast(2)
             val bucketSizeMs = spanMs.toDouble() / bucketCount.toDouble()
             val dayFmt = SimpleDateFormat("MMM d", Locale.US)
+            val fullDayFmt = SimpleDateFormat("MMM d, yyyy", Locale.US)
 
             trendMonths = (0 until bucketCount).map { i ->
                 val bStart = periodStartTime + (i * bucketSizeMs).toLong()
                 dayFmt.format(bStart)
             }
-            monthlyAmounts = (0 until bucketCount).map { i ->
+            trendFullLabels = (0 until bucketCount).map { i ->
+                val bStart = periodStartTime + (i * bucketSizeMs).toLong()
+                fullDayFmt.format(bStart)
+            }
+            val bucketTxs = (0 until bucketCount).map { i ->
                 val bStart = periodStartTime + (i * bucketSizeMs).toLong()
                 val bEnd = if (i == bucketCount - 1) periodEndTime else (periodStartTime + ((i + 1) * bucketSizeMs).toLong() - 1L)
-                incomeTxs.filter { it.timestamp in bStart..bEnd }.sumOf { it.amount }
+                incomeTxs.filter { it.timestamp in bStart..bEnd }
             }
+            monthlyAmounts = bucketTxs.map { list -> list.sumOf { it.amount } }
+            monthlyCounts = bucketTxs.map { it.size }
         } else {
             val multiYear = monthBuckets.map { it.first }.distinct().size > 1
             trendMonths = monthBuckets.map { (y, m) ->
@@ -626,12 +646,17 @@ object FinancialReportAnalytics {
                     getMonthName(m, full = false)
                 }
             }
-            monthlyAmounts = monthBuckets.map { (y, m) ->
+            trendFullLabels = monthBuckets.map { (y, m) ->
+                "${getMonthName(m, full = false)} $y"
+            }
+            val bucketTxs = monthBuckets.map { (y, m) ->
                 incomeTxs.filter { tx ->
                     val c = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
                     c.get(Calendar.YEAR) == y && c.get(Calendar.MONTH) == m
-                }.sumOf { it.amount }
+                }
             }
+            monthlyAmounts = bucketTxs.map { list -> list.sumOf { it.amount } }
+            monthlyCounts = bucketTxs.map { it.size }
         }
 
         val maxAmount = monthlyAmounts.maxOrNull() ?: 0.0
@@ -677,10 +702,22 @@ object FinancialReportAnalytics {
                     consistencyPct = (count * 100 / monthsCount).coerceIn(1, 100),
                     sharePct = share,
                     lastReceivedDate = lastDate,
-                    sparklinePoints = normSpark
+                    sparklinePoints = normSpark,
+                    avgPayment = if (count > 0) streamTotal / count else 0.0,
+                    latestTimestamp = latestTx?.timestamp ?: 0L,
+                    monthlyAmounts = sparkAmounts,
+                    transactions = txs.sortedByDescending { it.timestamp }
                 )
             }.sortedByDescending { it.totalAmount }
         }
+
+        val peakIndex = if (maxAmount > 0.0) {
+            monthlyAmounts.indexOfFirst { it == maxAmount }.coerceAtLeast(0)
+        } else {
+            -1
+        }
+        val peakLabel = if (peakIndex in trendMonths.indices) trendMonths[peakIndex] else ""
+        val activeMonthsCount = monthlyAmounts.count { it > 0.0 }
 
         return IncomeTrackerSummary(
             totalIncome = totalIncome,
@@ -690,7 +727,14 @@ object FinancialReportAnalytics {
             trendMonths = trendMonths,
             trendPoints = trendPoints,
             hasTrendData = maxAmount > 0.0,
-            incomeStreams = incomeStreams
+            incomeStreams = incomeStreams,
+            trendAmounts = monthlyAmounts,
+            peakAmount = maxAmount,
+            peakLabel = peakLabel,
+            activeMonthsCount = activeMonthsCount,
+            totalTransactionsCount = incomeTxs.size,
+            trendFullLabels = trendFullLabels,
+            trendCounts = monthlyCounts
         )
     }
 

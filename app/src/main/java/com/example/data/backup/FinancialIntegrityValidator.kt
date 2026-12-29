@@ -875,24 +875,7 @@ object FinancialIntegrityValidator {
     }
 
     fun computeSingleTxBalanceDelta(tx: TransactionEntity, accountId: String): Double {
-        var delta = 0.0
-        if (tx.accountId == accountId) {
-            when (tx.type) {
-                TransactionType.EXPENSE, TransactionType.LEND,
-                TransactionType.TRANSFER, TransactionType.CC_PAYMENT -> {
-                    delta -= tx.amount
-                }
-                TransactionType.INCOME, TransactionType.BORROW -> {
-                    delta += tx.amount
-                }
-            }
-        }
-        if (tx.toAccountId == accountId &&
-            (tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT)
-        ) {
-            delta += tx.amount
-        }
-        return delta
+        return com.example.data.repository.CardLedgerHelper.computeSignedTxDelta(tx, accountId)
     }
 
     fun verifyRestoredData(

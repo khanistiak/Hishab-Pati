@@ -2639,7 +2639,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val tx = TransactionEntity(
                 id = resolvedId,
                 type = type,
-                amount = amount,
+                amount = com.example.data.repository.CardLedgerHelper.normalizeMoney(amount),
                 title = title.trim(),
                 category = category.trim(),
                 subcategory = resolvedSubcategory,
@@ -3069,7 +3069,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             type = type,
             institution = institution,
             balance = balance,
-            openingBalance = existing?.openingBalance ?: balance,
+            openingBalance = if (existing != null) {
+                com.example.data.repository.CardLedgerHelper.normalizeMoney(
+                    existing.openingBalance + (balance - existing.balance)
+                )
+            } else {
+                balance
+            },
             accountNumberLast4 = accountNumberLast4,
             colorHex = colorHex,
             iconName = iconName,
@@ -4967,12 +4973,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .sumOf { it.depositedAmount }
         val assets = activeAccounts.filter { it.type != AccountType.CREDIT_CARD && it.balance > 0.0 }
             .sumOf { it.balance } +
+            activeAccounts.filter { it.type == AccountType.CREDIT_CARD }
+                .sumOf { com.example.data.repository.CardLedgerHelper.computeCreditCardSurplus(it.balance) } +
             savingsAssets +
             debtsList.filter { it.type == DebtType.LENT && !it.isSettled && it.includeInBalance }
                 .sumOf { calculateDebtRemaining(it) }
 
         val liabilities = activeAccounts.filter { it.type == AccountType.CREDIT_CARD || it.balance < 0.0 }
-            .sumOf { kotlin.math.abs(it.balance) } +
+            .sumOf { com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(it.balance) } +
             debtsList.filter { it.type == DebtType.BORROWED && !it.isSettled && it.includeInBalance }
                 .sumOf { calculateDebtRemaining(it) }
 

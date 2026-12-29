@@ -125,7 +125,7 @@ fun AccountEntity.toCardVisualModel(): AccountCardVisualModel {
         ?.removePrefix("Tier:")?.trim().orEmpty()
 
     val displayBalance = if (type == AccountType.CREDIT_CARD) {
-        if (balance < 0) abs(balance) else balance
+        com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(balance)
     } else {
         balance
     }

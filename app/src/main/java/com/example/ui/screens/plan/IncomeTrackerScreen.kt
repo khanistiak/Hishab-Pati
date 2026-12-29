@@ -1,7 +1,7 @@
 package com.example.ui.screens.plan
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,16 +26,12 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,12 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,14 +51,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
 import com.example.ui.MainViewModel
+import com.example.ui.components.AppSpacing
+import com.example.ui.components.BentoCardDefaults
 import com.example.ui.components.ScrollAwareFixedHeader
 import com.example.ui.components.TranslucentCard
 import com.example.ui.components.recordFrostedBackdrop
 import com.example.ui.components.rememberScrollAwareGlassLayout
-import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.bilingualFontFamily
+import com.example.ui.theme.semanticIncomeColor
+import com.example.ui.util.AppHaptics
 import com.example.ui.util.AppStrings
 import com.example.ui.util.CurrencyFormatter
 import com.example.ui.util.FinancialReportAnalytics
+import com.example.ui.util.IncomeStreamItem
+import com.example.ui.util.LocalHapticsEnabled
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -85,15 +86,28 @@ fun IncomeTrackerScreen(
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
+    val widgetSettings by viewModel.widgetSettings.collectAsState()
+    val hideBalance = widgetSettings.hideBalance
     val language = settings?.language ?: AppLanguage.ENGLISH
     val isBn = language == AppLanguage.BANGLA
     val currencySymbol = settings?.currencySymbol ?: "৳"
     val transactions by viewModel.transactions.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
+    val categories by viewModel.categories.collectAsState()
+    val isDark = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    val incomeAccent = semanticIncomeColor(isDark)
+    val view = LocalView.current
+    val hapticsEnabled = LocalHapticsEnabled.current
 
     var selectedPeriod by remember { mutableStateOf("6M") } // "3M", "6M", "1Y", "Last Year", "Custom"
     var customStartMs by remember { mutableStateOf<Long?>(null) }
     var customEndMs by remember { mutableStateOf<Long?>(null) }
     var showDateRangePicker by remember { mutableStateOf(false) }
+    var selectedStream by remember { mutableStateOf<IncomeStreamItem?>(null) }
+
+    BackHandler(enabled = selectedStream == null && !showDateRangePicker, onBack = onBack)
+
+    val accountsById = remember(accounts) { accounts.associateBy { it.id } }
 
     val periodOptions = remember(language) {
         listOf(
@@ -103,6 +117,10 @@ fun IncomeTrackerScreen(
             IncomePeriodOption("Last Year", AppStrings.t("last_year", language)),
             IncomePeriodOption("Custom", AppStrings.t("custom", language))
         )
+    }
+
+    val activePeriodLabel = remember(selectedPeriod, periodOptions) {
+        periodOptions.firstOrNull { it.key == selectedPeriod }?.label ?: selectedPeriod
     }
 
     val summary = remember(transactions, selectedPeriod, customStartMs, customEndMs) {
@@ -129,7 +147,7 @@ fun IncomeTrackerScreen(
     )
     val scrollLayout = rememberScrollAwareGlassLayout(
         listState = listState,
-        defaultHeaderHeight = 66.dp,
+        defaultHeaderHeight = 64.dp,
         extraTopGap = 8.dp,
         bottomNavClearance = 30.dp
     )
@@ -137,52 +155,40 @@ fun IncomeTrackerScreen(
     if (showDateRangePicker) {
         val initialStartUtc = customStartMs?.let { localMillisToUtcMidnight(it) }
         val initialEndUtc = customEndMs?.let { localMillisToUtcMidnight(it) }
-        val dateRangePickerState = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = initialStartUtc,
-            initialSelectedEndDateMillis = initialEndUtc
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDateRangePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val sUtc = dateRangePickerState.selectedStartDateMillis
-                        val eUtc = dateRangePickerState.selectedEndDateMillis ?: sUtc
-                        if (sUtc != null && eUtc != null) {
-                            val minUtc = minOf(sUtc, eUtc)
-                            val maxUtc = maxOf(sUtc, eUtc)
-                            customStartMs = utcMidnightToLocalStartOfDay(minUtc)
-                            customEndMs = utcMidnightToLocalEndOfDay(maxUtc)
-                            selectedPeriod = "Custom"
-                        }
-                        showDateRangePicker = false
-                    },
-                    enabled = dateRangePickerState.selectedStartDateMillis != null
-                ) {
-                    Text(AppStrings.t("done", language), fontWeight = FontWeight.Bold)
-                }
+        IncomeDateRangePickerDialog(
+            initialStartUtcMillis = initialStartUtc,
+            initialEndUtcMillis = initialEndUtc,
+            language = language,
+            isDark = isDark,
+            onConfirm = { minUtc, maxUtc ->
+                customStartMs = utcMidnightToLocalStartOfDay(minUtc)
+                customEndMs = utcMidnightToLocalEndOfDay(maxUtc)
+                selectedPeriod = "Custom"
+                showDateRangePicker = false
             },
-            dismissButton = {
-                TextButton(onClick = { showDateRangePicker = false }) {
-                    Text(AppStrings.t("cancel", language))
-                }
-            }
-        ) {
-            DateRangePicker(
-                state = dateRangePickerState,
-                title = {
-                    Text(
-                        text = AppStrings.t("select_date_range", language),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(440.dp)
-            )
-        }
+            onDismiss = { showDateRangePicker = false }
+        )
+    }
+
+    val activeStream = selectedStream
+    if (activeStream != null) {
+        IncomeStreamDetailsSheet(
+            stream = activeStream,
+            periodBadgeLabel = if (selectedPeriod == "Custom" && customRangeLabel != null) customRangeLabel else activePeriodLabel,
+            categories = categories,
+            accountsById = accountsById,
+            trendMonths = summary.trendMonths,
+            currencySymbol = currencySymbol,
+            language = language,
+            hideBalance = hideBalance,
+            isDark = isDark,
+            onTransactionClick = { tx ->
+                AppHaptics.performTap(view, hapticsEnabled)
+                selectedStream = null
+                viewModel.openEditTransaction(tx)
+            },
+            onDismiss = { selectedStream = null }
+        )
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -197,15 +203,15 @@ fun IncomeTrackerScreen(
                 )
                 .testTag("income_tracker_lazy_column"),
             contentPadding = PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
+                start = AppSpacing.screenHorizontal,
+                end = AppSpacing.screenHorizontal,
                 top = scrollLayout.contentPadding.calculateTopPadding(),
                 bottom = scrollLayout.contentPadding.calculateBottomPadding()
             )
         ) {
-            // Horizontally Scrollable Period Filter Row (3M, 6M, 1Y, Last Year, Custom)
+            // 1. Time-Range Filter Row (3M, 6M, 1Y, Last Year, Custom)
             item(key = "income_period_filters") {
-                Column(modifier = Modifier.padding(bottom = 14.dp)) {
+                Column(modifier = Modifier.padding(bottom = 12.dp)) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
@@ -214,51 +220,63 @@ fun IncomeTrackerScreen(
                     ) {
                         items(periodOptions, key = { it.key }) { option ->
                             val isSelected = selectedPeriod == option.key
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (isSelected) {
-                                    Color(0xFF1E293B)
-                                } else {
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) {
-                                        Color.Transparent
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                    }
-                                ),
+                            val pillBg = when {
+                                isSelected -> MaterialTheme.colorScheme.primary
+                                isDark -> BentoCardDefaults.containerColor(isDarkTheme = true).copy(alpha = 0.85f)
+                                else -> Color.White.copy(alpha = 0.90f)
+                            }
+                            val pillBorder = when {
+                                isSelected -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                                isDark -> BorderStroke(0.75.dp, Color.White.copy(alpha = 0.12f))
+                                else -> BorderStroke(0.75.dp, Color(0xFF0F172A).copy(alpha = 0.08f))
+                            }
+                            val textColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+
+                            Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(20.dp))
                                     .clickable {
+                                        AppHaptics.performTap(view, hapticsEnabled)
                                         if (option.key == "Custom") {
                                             showDateRangePicker = true
                                         } else {
                                             selectedPeriod = option.key
                                         }
                                     }
-                                    .testTag("income_period_${option.key.lowercase(Locale.US).replace(' ', '_')}")
+                                    .testTag("income_period_${option.key.lowercase(Locale.US).replace(' ', '_')}"),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = pillBg,
+                                    border = pillBorder
                                 ) {
-                                    if (option.key == "Custom") {
-                                        Icon(
-                                            imageVector = Icons.Default.DateRange,
-                                            contentDescription = null,
-                                            tint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(14.dp)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (option.key == "Custom") {
+                                            Icon(
+                                                imageVector = Icons.Default.DateRange,
+                                                contentDescription = null,
+                                                tint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(13.5.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                        }
+                                        Text(
+                                            text = option.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = bilingualFontFamily(option.label, OutfitFontFamily),
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = textColor,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            maxLines = 1
                                         )
-                                        Spacer(modifier = Modifier.width(5.dp))
                                     }
-                                    Text(
-                                        text = option.label,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-                                    )
                                 }
                             }
                         }
@@ -266,14 +284,17 @@ fun IncomeTrackerScreen(
 
                     // Compact selected date range badge when Custom is active
                     if (selectedPeriod == "Custom" && customRangeLabel != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFF047857).copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, Color(0xFF047857).copy(alpha = 0.3f)),
+                            color = incomeAccent.copy(alpha = if (isDark) 0.16f else 0.10f),
+                            border = BorderStroke(0.75.dp, incomeAccent.copy(alpha = if (isDark) 0.34f else 0.28f)),
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .clickable { showDateRangePicker = true }
+                                .clickable {
+                                    AppHaptics.performTap(view, hapticsEnabled)
+                                    showDateRangePicker = true
+                                }
                                 .testTag("income_custom_range_badge")
                         ) {
                             Row(
@@ -283,15 +304,19 @@ fun IncomeTrackerScreen(
                                 Icon(
                                     imageVector = Icons.Default.DateRange,
                                     contentDescription = null,
-                                    tint = Color(0xFF047857),
+                                    tint = incomeAccent,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = customRangeLabel,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF047857)
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(customRangeLabel, OutfitFontFamily),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = incomeAccent,
+                                        fontFeatureSettings = "tnum"
+                                    )
                                 )
                             }
                         }
@@ -299,308 +324,174 @@ fun IncomeTrackerScreen(
                 }
             }
 
-            // Total Income Card
+            // 2. Layered Emerald Wave Total Income Hero Card
             item(key = "total_income_card") {
-                TranslucentCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            text = AppStrings.t("total_income", language),
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Text(
-                            text = CurrencyFormatter.format(summary.totalIncome, currencySymbol, language = language),
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color(0xFF047857)
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = AppStrings.t("avg_monthly", language),
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = CurrencyFormatter.format(summary.avgMonthly, currencySymbol, language = language),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
-                            val delta = summary.deltaPct
-                            if (delta != null) {
-                                val isPositive = delta >= 0
-                                val pctText = String.format(Locale.US, "%.1f", kotlin.math.abs(delta))
-                                val localizedPct = if (isBn) CurrencyFormatter.convertToBanglaDigits(pctText) else pctText
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = if (isPositive) Color(0xFFDCFCE7) else Color(0xFFFFE4E6),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isPositive) Color(0xFF86EFAC) else Color(0xFFFDA4AF)
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = if (isPositive) "▲ $localizedPct%" else "▼ $localizedPct%",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isPositive) Color(0xFF15803D) else Color(0xFFE11D48)
-                                        )
-                                    }
-                                }
-                            } else {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                ) {
-                                    Text(
-                                        text = if (isBn) "০.০%" else "0.0%",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                IncomeTotalHeroCard(
+                    summary = summary,
+                    periodBadgeLabel = activePeriodLabel,
+                    currencySymbol = currencySymbol,
+                    language = language,
+                    hideBalance = hideBalance,
+                    isDark = isDark
+                )
             }
 
-            // Monthly Income Trend Section
+            // 3. Monthly Income Trend Section
             item(key = "income_trend_section") {
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.sectionGap))
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.ShowChart,
-                        contentDescription = null,
-                        tint = Color(0xFF059669),
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ShowChart,
+                            contentDescription = null,
+                            tint = incomeAccent,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        val trendTitle = AppStrings.t("monthly_income_trend", language)
+                        Text(
+                            text = trendTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = bilingualFontFamily(trendTitle, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.5.sp,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        )
+                    }
+
+                    val periodCountLabel = if (isBn) {
+                        "${CurrencyFormatter.convertToBanglaDigits(summary.monthsCount.toString())} মাস"
+                    } else {
+                        "${summary.monthsCount} ${if (summary.monthsCount == 1) "mo" else "mos"}"
+                    }
                     Text(
-                        text = AppStrings.t("monthly_income_trend", language),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
+                        text = periodCountLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = bilingualFontFamily(periodCountLabel, OutfitFontFamily),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                            fontFeatureSettings = "tnum"
                         )
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
 
-                TranslucentCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+                Spacer(modifier = Modifier.height(AppSpacing.headerToCardGap))
+
+                IncomeTrendCard(
+                    summary = summary,
+                    currencySymbol = currencySymbol,
+                    language = language,
+                    hideBalance = hideBalance,
+                    isDark = isDark
+                )
+            }
+
+            // 4. Compact, Clickable Income Streams Section
+            item(key = "income_streams_header") {
+                Spacer(modifier = Modifier.height(AppSpacing.sectionGap))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (summary.hasTrendData && summary.trendPoints.isNotEmpty()) {
-                            val months = summary.trendMonths
-                            val normalizedPoints = summary.trendPoints
+                        Icon(
+                            imageVector = Icons.Default.AccountBalance,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        val streamsTitle = AppStrings.t("income_streams", language)
+                        Text(
+                            text = streamsTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = bilingualFontFamily(streamsTitle, OutfitFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.5.sp,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        )
+                    }
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(160.dp)
-                            ) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val w = size.width
-                                    val h = size.height - 30f
-
-                                    val stepX = if (normalizedPoints.size > 1) w / (normalizedPoints.size - 1) else w
-                                    val points = normalizedPoints.mapIndexed { idx, normY ->
-                                        val x = idx * stepX
-                                        val y = h - (normY * h * 0.9f)
-                                        Offset(x, y)
-                                    }
-
-                                    val fillPath = Path().apply {
-                                        moveTo(points.first().x, points.first().y)
-                                        for (i in 1 until points.size) {
-                                            lineTo(points[i].x, points[i].y)
-                                        }
-                                        lineTo(points.last().x, h)
-                                        lineTo(points.first().x, h)
-                                        close()
-                                    }
-
-                                    drawPath(
-                                        path = fillPath,
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color(0xFF10B981).copy(alpha = 0.28f),
-                                                Color(0xFF10B981).copy(alpha = 0.02f)
-                                            )
-                                        )
-                                    )
-
-                                    val linePath = Path().apply {
-                                        moveTo(points.first().x, points.first().y)
-                                        for (i in 1 until points.size) {
-                                            lineTo(points[i].x, points[i].y)
-                                        }
-                                    }
-
-                                    drawPath(
-                                        path = linePath,
-                                        color = Color(0xFF059669),
-                                        style = Stroke(width = 2.5f, cap = StrokeCap.Round)
-                                    )
-
-                                    points.forEach { pt ->
-                                        drawCircle(
-                                            color = Color.White,
-                                            radius = 4.5f,
-                                            center = pt
-                                        )
-                                        drawCircle(
-                                            color = Color(0xFF059669),
-                                            radius = 3f,
-                                            center = pt
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Month / Bucket label row (thinned cleanly when > 7 points so labels never collide)
-                            val displayedLabels = remember(months) {
-                                if (months.size <= 7) {
-                                    months
-                                } else {
-                                    val step = (months.size / 6).coerceAtLeast(2)
-                                    months.filterIndexed { index, _ ->
-                                        index == 0 || index == months.lastIndex || index % step == 0
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                displayedLabels.forEach { m ->
-                                    Text(
-                                        text = m,
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                    )
-                                }
-                            }
+                    if (summary.incomeStreams.isNotEmpty()) {
+                        val streamsCountStr = if (isBn) {
+                            "${CurrencyFormatter.convertToBanglaDigits(summary.incomeStreams.size.toString())}টি উৎস"
                         } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = if (isBn) "কোনো আয়ের তথ্য পাওয়া যায়নি" else "No income data for the selected period",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = if (isBn) {
-                                        "আয় যুক্ত করলে এখানে মাসিক গতিপ্রকৃতি দেখা যাবে"
-                                    } else {
-                                        "Logged income will display monthly trajectories and trend lines here."
-                                    },
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                            "${summary.incomeStreams.size} ${if (summary.incomeStreams.size == 1) "source" else "sources"}"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.09f)
+                        ) {
+                            Text(
+                                text = streamsCountStr,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = bilingualFontFamily(streamsCountStr, OutfitFontFamily),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp)
+                            )
                         }
                     }
                 }
-            }
-
-            // Income Streams Section
-            item(key = "income_streams_header") {
-                Spacer(modifier = Modifier.height(20.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AccountBalance,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = AppStrings.t("income_streams", language),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.headerToCardGap))
             }
 
             if (summary.incomeStreams.isEmpty()) {
                 item(key = "income_streams_empty") {
                     TranslucentCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp)
+                        cornerRadius = BentoCardDefaults.CompactCornerRadius,
+                        isDarkTheme = isDark,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(24.dp),
+                                .padding(horizontal = 20.dp, vertical = 22.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Payments,
                                 contentDescription = null,
-                                tint = Color(0xFF94A3B8),
-                                modifier = Modifier.size(40.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.size(36.dp)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            val emptyTitle = if (isBn) "কোনো আয়ের উৎস পাওয়া যায়নি" else "No income streams recorded yet"
+                            val emptyDesc = if (isBn) {
+                                "নির্বাচিত সময়সীমার মধ্যে আয়ের লেনদেন যোগ করুন"
+                            } else {
+                                "Log income transactions to track sources, regularity, and share."
+                            }
                             Text(
-                                text = if (isBn) "কোনো আয়ের উৎস পাওয়া যায়নি" else "No income streams recorded yet",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = emptyTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = bilingualFontFamily(emptyTitle, OutfitFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (isBn) {
-                                    "নির্বাচিত সময়সীমার মধ্যে আয়ের লেনদেন যোগ করুন"
-                                } else {
-                                    "Log income transactions to track multiple sources, regularity, and share."
-                                },
-                                fontSize = 12.5.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                text = emptyDesc,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = bilingualFontFamily(emptyDesc, OutfitFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                ),
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -608,132 +499,21 @@ fun IncomeTrackerScreen(
                 }
             } else {
                 items(summary.incomeStreams, key = { it.title }) { stream ->
-                    TranslucentCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 5.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stream.title,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-
-                                val localizedBadge = when (stream.typeBadge) {
-                                    "Monthly" -> if (isBn) "মাসিক" else "Monthly"
-                                    "Regular" -> if (isBn) "নিয়মিত" else "Regular"
-                                    "One-time" -> if (isBn) "এককালীন" else "One-time"
-                                    else -> stream.typeBadge
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                ) {
-                                    Text(
-                                        text = localizedBadge,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = CurrencyFormatter.format(stream.totalAmount, currencySymbol, language = language),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    color = IncomeGreen
-                                )
-
-                                val countStr = if (isBn) {
-                                    CurrencyFormatter.convertToBanglaDigits(stream.paymentCount.toString())
-                                } else {
-                                    stream.paymentCount.toString()
-                                }
-                                Text(
-                                    text = "$countStr ${AppStrings.t("payments_count", language)}",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = AppStrings.t("consistency", language),
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                )
-                                LinearProgressIndicator(
-                                    progress = { (stream.consistencyPct / 100f).coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 10.dp)
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp)),
-                                    color = if (stream.consistencyPct > 50) Color(0xFF10B981) else Color(0xFFF59E0B),
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                                )
-                                val pctStr = if (isBn) {
-                                    CurrencyFormatter.convertToBanglaDigits(stream.consistencyPct.toString())
-                                } else {
-                                    stream.consistencyPct.toString()
-                                }
-                                Text(
-                                    text = "$pctStr%",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val shareFormatted = String.format(Locale.US, "%.1f", stream.sharePct).let {
-                                if (isBn) CurrencyFormatter.convertToBanglaDigits(it) else it
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "${AppStrings.t("share", language)}: $shareFormatted%",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                                )
-                                Text(
-                                    text = "${AppStrings.t("last", language)}: ${stream.lastReceivedDate}",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                                )
-                            }
-                        }
-                    }
+                    IncomeStreamBentoCard(
+                        stream = stream,
+                        categories = categories,
+                        currencySymbol = currencySymbol,
+                        language = language,
+                        hideBalance = hideBalance,
+                        isDark = isDark,
+                        onClick = { selectedStream = stream },
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
                 }
             }
 
             item(key = "income_tracker_bottom_spacer") {
-                Spacer(modifier = Modifier.height(30.dp))
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
 
@@ -741,36 +521,62 @@ fun IncomeTrackerScreen(
             layoutState = scrollLayout,
             testTag = "income_tracker_fixed_header"
         ) {
+            val headerBtnBg = if (isDark) {
+                Color.White.copy(alpha = 0.10f)
+            } else {
+                Color.White.copy(alpha = 0.78f)
+            }
+            val headerBtnBorder = if (isDark) {
+                BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f))
+            } else {
+                BorderStroke(0.75.dp, Color(0xFF0F172A).copy(alpha = 0.09f))
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = AppSpacing.screenHorizontal, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                    modifier = Modifier.size(42.dp),
-                    onClick = onBack
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable {
+                            AppHaptics.performTap(view, hapticsEnabled)
+                            onBack()
+                        }
+                        .testTag("income_tracker_back_button"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = AppStrings.t("back", language),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = headerBtnBg,
+                        border = headerBtnBorder,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = AppStrings.t("back", language),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
+                val screenTitle = AppStrings.t("income_tracker", language)
                 Text(
-                    text = AppStrings.t("income_tracker", language),
+                    text = screenTitle,
                     style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = bilingualFontFamily(screenTitle, OutfitFontFamily),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
-                    )
+                    ),
+                    maxLines = 1
                 )
             }
         }

@@ -472,14 +472,15 @@ fun EditAccountScreen(
         val stored = account?.notes?.split("|")?.firstOrNull { it.startsWith("Network:") }?.removePrefix("Network:")?.trim()
         mutableStateOf(stored ?: "")
     }
-    var outstandingText by remember {
+    val initialOutstandingText = remember(account?.id, account?.balance) {
         val bal = account?.balance
-        mutableStateOf(
-            if (bal != null) {
-                val outVal = if (bal < 0) kotlin.math.abs(bal) else bal
-                if (outVal % 1.0 == 0.0) outVal.toLong().toString() else outVal.toString()
-            } else ""
-        )
+        if (bal != null) {
+            val outVal = com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(bal)
+            if (outVal % 1.0 == 0.0) outVal.toLong().toString() else outVal.toString()
+        } else ""
+    }
+    var outstandingText by remember(initialOutstandingText) {
+        mutableStateOf(initialOutstandingText)
     }
 
     // 2. Debit Card specific states
@@ -609,8 +610,13 @@ fun EditAccountScreen(
 
                             when (selectedType) {
                                 AccountType.CREDIT_CARD -> {
-                                    val out = outstandingText.toDoubleOrNull() ?: 0.0
-                                    finalBalance = -kotlin.math.abs(out)
+                                    val trimmedOut = outstandingText.trim()
+                                    val out = trimmedOut.toDoubleOrNull() ?: 0.0
+                                    finalBalance = if (account != null && trimmedOut == initialOutstandingText) {
+                                        account.balance
+                                    } else {
+                                        -kotlin.math.abs(out)
+                                    }
                                     finalLast4 = bankAccountLast4.take(4)
                                     finalLimit = creditLimitText.toDoubleOrNull() ?: 0.0
                                     finalBillingDate = billingDateText
