@@ -151,9 +151,11 @@ data class BillingCycleOption(
     val statementTotal: Double = (cycleSpend - refundsApplied).coerceAtLeast(0.0),
     val carryoverCreditIn: Double = 0.0,
     val carryoverCreditOut: Double = 0.0,
-    val isPartial: Boolean = !isPaid && paidAmount > CREDIT_CARD_DUE_THRESHOLD && remainingDue > CREDIT_CARD_DUE_THRESHOLD,
+    val creditsApplied: Double = 0.0,
+    val isPartial: Boolean = !isPaid && (paidAmount + creditsApplied) > CREDIT_CARD_DUE_THRESHOLD && remainingDue > CREDIT_CARD_DUE_THRESHOLD,
     val startMillis: Long = 0L,
-    val endMillis: Long = 0L
+    val endMillis: Long = 0L,
+    val lastPaymentTx: TransactionEntity? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -243,42 +245,53 @@ fun AccountDetailScreen(
             ?: "Savings"
     }
 
-    // Filter transactions strictly for this account
+    // Filter transactions strictly for this account (only include toAccountId on transfer/payment types)
     val accountTxs = remember(transactions, account.id) {
-        transactions.filter { it.accountId == account.id || it.toAccountId == account.id }
-            .sortedByDescending { it.timestamp }
+        transactions.filter { tx ->
+            tx.accountId == account.id ||
+                ((tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT) &&
+                    tx.toAccountId == account.id)
+        }.sortedByDescending { it.timestamp }
     }
 
-    // Calculate specific stats for this account
+    // Calculate specific stats for this account (keep INCOME strictly separate from CC_PAYMENT)
     val totalIncome = remember(accountTxs, account.id) {
         accountTxs.filter {
-            it.type == TransactionType.INCOME ||
-            (it.type == TransactionType.TRANSFER && it.toAccountId == account.id) ||
-            (it.type == TransactionType.CC_PAYMENT && it.toAccountId == account.id)
-        }.sumOf { it.amount }
+            (it.type == TransactionType.INCOME && it.accountId == account.id && it.amount >= 0.0) ||
+                (it.type == TransactionType.EXPENSE && it.accountId == account.id && it.amount < 0.0) ||
+                (it.type == TransactionType.TRANSFER && it.toAccountId == account.id && it.accountId != account.id)
+        }.sumOf { kotlin.math.abs(it.amount) }
     }
 
     val totalExpense = remember(accountTxs, account.id) {
         accountTxs.filter {
-            it.type == TransactionType.EXPENSE ||
-            (it.type == TransactionType.TRANSFER && it.accountId == account.id)
-        }.sumOf { it.amount }
+            (it.type == TransactionType.EXPENSE && it.accountId == account.id && it.amount >= 0.0) ||
+                (it.type == TransactionType.TRANSFER && it.accountId == account.id && it.toAccountId != account.id)
+        }.sumOf { kotlin.math.abs(it.amount) }
     }
 
     val filteredTxs = remember(accountTxs, selectedFilter, account.id, isCreditCard) {
         when (selectedFilter) {
             AccountTxFilter.ALL -> accountTxs
-            AccountTxFilter.INCOME -> accountTxs.filter {
-                it.type == TransactionType.INCOME || (it.type == TransactionType.TRANSFER && it.toAccountId == account.id)
+            AccountTxFilter.INCOME -> accountTxs.filter { tx ->
+                creditCardRefundAmount(tx, account.id) > 0.0 ||
+                    (tx.type == TransactionType.TRANSFER && tx.toAccountId == account.id && tx.accountId != account.id) ||
+                    (tx.type == TransactionType.CC_PAYMENT && tx.toAccountId == account.id && tx.accountId != account.id)
             }
-            AccountTxFilter.EXPENSES -> accountTxs.filter {
-                it.type == TransactionType.EXPENSE || (it.type == TransactionType.TRANSFER && it.accountId == account.id)
-            }
-            AccountTxFilter.TRANSFERS -> accountTxs.filter {
+            AccountTxFilter.EXPENSES -> accountTxs.filter { tx ->
                 if (isCreditCard) {
-                    it.type == TransactionType.CC_PAYMENT || (it.type == TransactionType.TRANSFER && it.toAccountId == account.id)
+                    isCreditCardChargeTx(tx, account.id)
                 } else {
-                    it.type == TransactionType.TRANSFER
+                    (tx.type == TransactionType.EXPENSE && tx.accountId == account.id && tx.amount >= 0.0) ||
+                        (tx.type == TransactionType.LEND && tx.accountId == account.id && tx.amount >= 0.0) ||
+                        (tx.type == TransactionType.TRANSFER && tx.accountId == account.id && tx.toAccountId != account.id)
+                }
+            }
+            AccountTxFilter.TRANSFERS -> accountTxs.filter { tx ->
+                if (isCreditCard) {
+                    isCreditCardPaymentTx(tx, account.id)
+                } else {
+                    tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT
                 }
             }
         }
@@ -695,12 +708,15 @@ fun AccountDetailScreen(
 
             // B. Credit Utilization Section
             item(key = "cc_credit_utilization") {
-                val utilColor = if (utilizationPercent > 70) {
+                val utilColor = if (utilizationRatio > 0.70) {
                     ExpenseRed
-                } else if (utilizationPercent > 30) {
+                } else if (utilizationRatio > 0.30) {
                     Color(0xFFEA580C)
                 } else {
                     IncomeGreen
+                }
+                val utilizationDisplayText = remember(utilizationRatio, language) {
+                    formatCreditUtilizationPercent(utilizationRatio, language)
                 }
                 TranslucentCard(
                     modifier = Modifier
@@ -732,8 +748,9 @@ fun AccountDetailScreen(
                                 color = utilColor.copy(alpha = if (isDark) 0.18f else 0.12f)
                             ) {
                                 Text(
-                                    text = "$utilizationPercent%",
+                                    text = utilizationDisplayText,
                                     style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = bilingualFontFamily(utilizationDisplayText, OutfitFontFamily),
                                         fontWeight = FontWeight.ExtraBold,
                                         fontFeatureSettings = "tnum",
                                         color = utilColor
@@ -810,10 +827,12 @@ fun AccountDetailScreen(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = if (isBalanceVisible) {
+                                    text = if (!isBalanceVisible) {
+                                        "$currencySymbol••••"
+                                    } else if (creditLimit > 0.0) {
                                         CurrencyFormatter.format(safeAmount(availableCredit), currencySymbol, language = language)
                                     } else {
-                                        "$currencySymbol••••"
+                                        "—"
                                     },
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Bold,
@@ -848,10 +867,12 @@ fun AccountDetailScreen(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = if (isBalanceVisible) {
+                                    text = if (!isBalanceVisible) {
+                                        "$currencySymbol••••"
+                                    } else if (creditLimit > 0.0) {
                                         CurrencyFormatter.format(safeAmount(creditLimit), currencySymbol, language = language)
                                     } else {
-                                        "$currencySymbol••••"
+                                        "—"
                                     },
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Bold,
@@ -931,11 +952,13 @@ fun AccountDetailScreen(
             // D. Selected Billing Cycle Card (single unified Bento card, zero nested boxes)
             item(key = "cc_selected_billing_cycle") {
                 val safeRemainingDue = safeAmount(selectedCycle.remainingDue).coerceAtLeast(0.0)
+                val safeStatementTotal = safeAmount(selectedCycle.statementTotal).coerceAtLeast(0.0)
                 val safePaidAmount = safeAmount(selectedCycle.paidAmount).coerceAtLeast(0.0)
+                val safeCreditsApplied = safeAmount(selectedCycle.creditsApplied).coerceAtLeast(0.0)
                 val safeRefundsApplied = safeAmount(selectedCycle.refundsApplied).coerceAtLeast(0.0)
                 val safeCycleSpend = safeAmount(selectedCycle.cycleSpend).coerceAtLeast(0.0)
                 val safeUpcomingBill = safeAmount(upcomingBillAmount).coerceAtLeast(0.0)
-                val headlineAmount = if (selectedCycle.isPaid) 0.0 else safeRemainingDue
+                val headlineAmount = if (selectedCycle.isPaid) safeStatementTotal else safeRemainingDue
                 val cycleStatusColor = when {
                     selectedCycle.isPaid -> incomeColor
                     selectedCycle.isOverdue -> ExpenseRed
@@ -1068,8 +1091,29 @@ fun AccountDetailScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val settledRemainingText = if (isBalanceVisible) {
+                                CurrencyFormatter.format(safeRemainingDue, currencySymbol, language = language)
+                            } else {
+                                "$currencySymbol••••"
+                            }
+                            val safePostClose = safeAmount(ccLedger.postClosePayments).coerceAtLeast(0.0)
+                            val hasPostCloseReconciliation = selectedCycleIndex == 0 &&
+                                !selectedCycle.isPaid &&
+                                safePostClose > CREDIT_CARD_DUE_THRESHOLD
+                            val coveredAfterClose = hasPostCloseReconciliation &&
+                                (safePostClose >= safeRemainingDue - CREDIT_CARD_DUE_THRESHOLD ||
+                                    ccLedger.totalDue <= CREDIT_CARD_DUE_THRESHOLD)
                             val dueSubtitle = when {
-                                selectedCycle.isPaid -> if (isBn) "স্টেটমেন্ট পরিশোধিত" else "Statement settled"
+                                selectedCycle.isPaid -> if (isBn) {
+                                    "স্টেটমেন্ট পরিশোধিত · বকেয়া $settledRemainingText"
+                                } else {
+                                    "Statement settled · Remaining $settledRemainingText"
+                                }
+                                coveredAfterClose -> if (isBn) {
+                                    "সাইকেল শেষের পর পরিশোধিত"
+                                } else {
+                                    "Covered after cycle close"
+                                }
                                 shortDueDate.isBlank() -> null
                                 isBn && selectedCycle.isOverdue -> "বকেয়া $shortDueDate"
                                 isBn -> "শেষ তারিখ $shortDueDate"
@@ -1082,13 +1126,43 @@ fun AccountDetailScreen(
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontFamily = bilingualFontFamily(dueSubtitle, OutfitFontFamily),
                                         color = when {
-                                            selectedCycle.isPaid -> incomeColor
+                                            selectedCycle.isPaid || coveredAfterClose -> incomeColor
                                             selectedCycle.isOverdue -> ExpenseRed
                                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                                         },
                                         fontSize = 11.5.sp
                                     ),
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (hasPostCloseReconciliation) {
+                                val postCloseText = if (isBalanceVisible) {
+                                    CurrencyFormatter.format(safePostClose, currencySymbol, language = language)
+                                } else {
+                                    "$currencySymbol••••"
+                                }
+                                val liveDueText = if (isBalanceVisible) {
+                                    CurrencyFormatter.format(safeAmount(ccLedger.totalDue), currencySymbol, language = language)
+                                } else {
+                                    "$currencySymbol••••"
+                                }
+                                val reconciliationNote = when {
+                                    coveredAfterClose && isBn -> "সাইকেল শেষের পর $postCloseText পরিশোধ · বর্তমান বকেয়া $liveDueText"
+                                    coveredAfterClose -> "Paid $postCloseText after cycle close · Live card due $liveDueText"
+                                    isBn -> "সাইকেল শেষের পর $postCloseText পরিশোধিত · বর্তমান বকেয়া $liveDueText"
+                                    else -> "$postCloseText paid after cycle close · Live card due $liveDueText"
+                                }
+                                Text(
+                                    text = reconciliationNote,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(reconciliationNote, OutfitFontFamily),
+                                        color = if (coveredAfterClose) incomeColor.copy(alpha = 0.90f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -1099,11 +1173,11 @@ fun AccountDetailScreen(
                             thickness = 1.dp
                         )
 
-                        // Canonical 2-column summary row: Statement (remaining) | Cycle spend (gross)
+                        // Canonical 2-column summary row: Statement (cycle net total) | Cycle spend (gross)
                         val leftLabel = if (isBn) "স্টেটমেন্ট" else "Statement"
                         val rightLabel = if (isBn) "সাইকেল খরচ" else "Cycle spend"
                         val formattedLeftAmount = if (isBalanceVisible) {
-                            CurrencyFormatter.format(safeRemainingDue, currencySymbol, language = language)
+                            CurrencyFormatter.format(safeStatementTotal, currencySymbol, language = language)
                         } else {
                             "$currencySymbol••••"
                         }
@@ -1190,7 +1264,7 @@ fun AccountDetailScreen(
                                 color = BentoCardDefaults.borderColor(isDark),
                                 thickness = 1.dp
                             )
-                            val appliedLabel = if (isBn) "এই সাইকেলে পরিশোধ" else "Payments applied"
+                            val appliedLabel = if (isBn) "এই সাইকেলে পরিশোধ" else "Payments in cycle"
                             val formattedApplied = if (isBalanceVisible) {
                                 CurrencyFormatter.format(safePaidAmount, currencySymbol, language = language)
                             } else {
@@ -1217,6 +1291,49 @@ fun AccountDetailScreen(
                                     text = formattedApplied,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontFamily = bilingualFontFamily(formattedApplied, OutfitFontFamily),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
+                                        color = incomeColor
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        // Prior/unbilled credits applied toward this cycle (kept separate from cash payments)
+                        if (safeCreditsApplied > CREDIT_CARD_DUE_THRESHOLD) {
+                            HorizontalDivider(
+                                color = BentoCardDefaults.borderColor(isDark),
+                                thickness = 1.dp
+                            )
+                            val creditLabel = if (isBn) "ক্রেডিট প্রয়োগ" else "Credits applied"
+                            val formattedCredit = if (isBalanceVisible) {
+                                "-${CurrencyFormatter.format(safeCreditsApplied, currencySymbol, language = language)}"
+                            } else {
+                                "$currencySymbol••••"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = creditLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(creditLabel, OutfitFontFamily),
+                                        fontSize = 12.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(AppSpacing.rowGap))
+                                Text(
+                                    text = formattedCredit,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(formattedCredit, OutfitFontFamily),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum",
@@ -1275,7 +1392,7 @@ fun AccountDetailScreen(
                             thickness = 1.dp
                         )
 
-                        // Compact metadata row: Unbilled (no pill border)
+                        // Compact metadata row: Unbilled (exact post-statement card spend, zero offsets)
                         val unbilledLabel = if (isBn) "আনবিল্ড" else "Unbilled"
                         val formattedUnbilled = if (isBalanceVisible) {
                             CurrencyFormatter.format(safeUpcomingBill, currencySymbol, language = language)
@@ -1312,19 +1429,20 @@ fun AccountDetailScreen(
                             )
                         }
 
-                        // Compact metadata row: Last paid (only shown when a real payment exists, no pill border)
-                        if (lastPaymentTx != null) {
-                            HorizontalDivider(
-                                color = BentoCardDefaults.borderColor(isDark),
-                                thickness = 1.dp
-                            )
-                            val lastPayDateText = remember(lastPaymentTx.timestamp, language) {
-                                val raw = DateFormatter.formatDayMonth(lastPaymentTx.timestamp, language)
+                        // Compact metadata row: Last paid strictly scoped to this billing cycle's date range
+                        HorizontalDivider(
+                            color = BentoCardDefaults.borderColor(isDark),
+                            thickness = 1.dp
+                        )
+                        val cycleLastPaymentTx = selectedCycle.lastPaymentTx
+                        if (cycleLastPaymentTx != null) {
+                            val cyclePayDateText = remember(cycleLastPaymentTx.timestamp, language) {
+                                val raw = DateFormatter.formatDayMonth(cycleLastPaymentTx.timestamp, language)
                                 if (language == AppLanguage.BANGLA) raw else raw.trimStart('0')
                             }
-                            val lastPayLabel = if (isBn) "সর্বশেষ পরিশোধ · $lastPayDateText" else "Last paid · $lastPayDateText"
-                            val lastPayAmtText = if (isBalanceVisible) {
-                                CurrencyFormatter.format(safeAmount(lastPaymentTx.amount), currencySymbol, language = language)
+                            val cyclePayLabel = if (isBn) "এই সাইকেলে পরিশোধ · $cyclePayDateText" else "Last paid · $cyclePayDateText"
+                            val cyclePayAmtText = if (isBalanceVisible) {
+                                CurrencyFormatter.format(safeAmount(cycleLastPaymentTx.amount), currencySymbol, language = language)
                             } else {
                                 "$currencySymbol••••"
                             }
@@ -1334,9 +1452,9 @@ fun AccountDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = lastPayLabel,
+                                    text = cyclePayLabel,
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = bilingualFontFamily(lastPayLabel, OutfitFontFamily),
+                                        fontFamily = bilingualFontFamily(cyclePayLabel, OutfitFontFamily),
                                         fontWeight = FontWeight.SemiBold,
                                         color = incomeColor,
                                         fontSize = 12.5.sp
@@ -1347,9 +1465,91 @@ fun AccountDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(AppSpacing.rowGap))
                                 Text(
-                                    text = lastPayAmtText,
+                                    text = cyclePayAmtText,
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = bilingualFontFamily(lastPayAmtText, OutfitFontFamily),
+                                        fontFamily = bilingualFontFamily(cyclePayAmtText, OutfitFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
+                                        color = incomeColor,
+                                        fontSize = 13.sp
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            val noPayLabel = if (isBn) "এই সাইকেলে পরিশোধ" else "Last paid in cycle"
+                            val noPayValue = if (isBn) "কোনো পরিশোধ নেই" else "No payment"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = noPayLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(noPayLabel, OutfitFontFamily),
+                                        fontSize = 12.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(AppSpacing.rowGap))
+                                Text(
+                                    text = noPayValue,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(noPayValue, OutfitFontFamily),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        // On the latest cycle only, surface a newer post-statement payment clearly labeled as Latest payment
+                        val latestTx = lastPaymentTx?.takeIf {
+                            selectedCycleIndex == 0 && it.timestamp > selectedCycle.endMillis
+                        }
+                        if (latestTx != null) {
+                            HorizontalDivider(
+                                color = BentoCardDefaults.borderColor(isDark),
+                                thickness = 1.dp
+                            )
+                            val latestPayDateText = remember(latestTx.timestamp, language) {
+                                val raw = DateFormatter.formatDayMonth(latestTx.timestamp, language)
+                                if (language == AppLanguage.BANGLA) raw else raw.trimStart('0')
+                            }
+                            val latestPayLabel = if (isBn) "সর্বশেষ পরিশোধ · $latestPayDateText" else "Latest payment · $latestPayDateText"
+                            val latestPayAmtText = if (isBalanceVisible) {
+                                CurrencyFormatter.format(safeAmount(latestTx.amount), currencySymbol, language = language)
+                            } else {
+                                "$currencySymbol••••"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = latestPayLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(latestPayLabel, OutfitFontFamily),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = incomeColor,
+                                        fontSize = 12.5.sp
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(AppSpacing.rowGap))
+                                Text(
+                                    text = latestPayAmtText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = bilingualFontFamily(latestPayAmtText, OutfitFontFamily),
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum",
                                         color = incomeColor,
@@ -1398,7 +1598,7 @@ fun AccountDetailScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (isBalanceVisible) {
-                                    formatCompactMoney(safeAmount(ccLedger.totalPaid), currencySymbol)
+                                    formatCompactMoney(safeAmount(ccLedger.totalPaid), currencySymbol, language)
                                 } else {
                                     "$currencySymbol••••"
                                 },
@@ -1438,7 +1638,7 @@ fun AccountDetailScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (isBalanceVisible) {
-                                    formatCompactMoney(safeAmount(ccLedger.totalExpenses), currencySymbol)
+                                    formatCompactMoney(safeAmount(ccLedger.totalExpenses), currencySymbol, language)
                                 } else {
                                     "$currencySymbol••••"
                                 },
@@ -1478,7 +1678,7 @@ fun AccountDetailScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (isBalanceVisible) {
-                                    formatCompactMoney(safeAmount(ccLedger.totalDue), currencySymbol)
+                                    formatCompactMoney(safeAmount(ccLedger.totalDue), currencySymbol, language)
                                 } else {
                                     "$currencySymbol••••"
                                 },
@@ -1688,6 +1888,7 @@ fun AccountDetailScreen(
                                     tx = tx,
                                     account = account,
                                     currencySymbol = currencySymbol,
+                                    language = language,
                                     enableSubcategories = extendedSettings.enableSubcategories,
                                     onClick = {
                                         viewModel.transactionToEdit.value = tx
@@ -1943,9 +2144,35 @@ fun AccountDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (isBn) "বকেয়া স্টেটমেন্ট" else "Statement Balance",
+                                    text = if (isBn) "মোট স্টেটমেন্ট" else "Statement Total",
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = bilingualFontFamily(if (isBn) "বকেয়া স্টেটমেন্ট" else "Statement Balance", OutfitFontFamily),
+                                        fontFamily = bilingualFontFamily(if (isBn) "মোট স্টেটমেন্ট" else "Statement Total", OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                )
+                                Text(
+                                    text = if (isBalanceVisible) {
+                                        CurrencyFormatter.format(selectedCycle.statementTotal, currencySymbol, language = language)
+                                    } else {
+                                        "$currencySymbol••••"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isBn) "বকেয়া স্টেটমেন্ট" else "Remaining Due",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = bilingualFontFamily(if (isBn) "বকেয়া স্টেটমেন্ট" else "Remaining Due", OutfitFontFamily),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 )
@@ -1959,6 +2186,35 @@ fun AccountDetailScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum",
                                         color = if (selectedCycle.isPaid) incomeColor else MaterialTheme.colorScheme.primary
+                                    )
+                                )
+                            }
+
+                            val dialogPostClose = safeAmount(ccLedger.postClosePayments).coerceAtLeast(0.0)
+                            if (selectedCycleIndex == 0 && !selectedCycle.isPaid && dialogPostClose > CREDIT_CARD_DUE_THRESHOLD) {
+                                val postCloseVal = if (isBalanceVisible) {
+                                    CurrencyFormatter.format(dialogPostClose, currencySymbol, language = language)
+                                } else {
+                                    "$currencySymbol••••"
+                                }
+                                val liveDueVal = if (isBalanceVisible) {
+                                    CurrencyFormatter.format(safeAmount(ccLedger.totalDue), currencySymbol, language = language)
+                                } else {
+                                    "$currencySymbol••••"
+                                }
+                                val dialogReconcileText = if (isBn) {
+                                    "সাইকেল শেষের পর $postCloseVal পরিশোধ · বর্তমান বকেয়া $liveDueVal"
+                                } else {
+                                    "Paid $postCloseVal after cycle close · Live card due $liveDueVal"
+                                }
+                                Text(
+                                    text = dialogReconcileText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = bilingualFontFamily(dialogReconcileText, OutfitFontFamily),
+                                        color = incomeColor,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.sp,
+                                        fontFeatureSettings = "tnum"
                                     )
                                 )
                             }
@@ -2053,6 +2309,76 @@ fun AccountDetailScreen(
                                         )
                                     )
                                 }
+                            }
+
+                            if (selectedCycle.creditsApplied > CREDIT_CARD_DUE_THRESHOLD) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isBn) "ক্রেডিট প্রয়োগ" else "Credits Applied",
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontFamily = bilingualFontFamily(if (isBn) "ক্রেডিট প্রয়োগ" else "Credits Applied", OutfitFontFamily),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    )
+                                    Text(
+                                        text = if (isBalanceVisible) {
+                                            "-${CurrencyFormatter.format(selectedCycle.creditsApplied, currencySymbol, language = language)}"
+                                        } else {
+                                            "$currencySymbol••••"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                            color = incomeColor
+                                        )
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val dialogPayLabel = if (isBn) "সাইকেলে শেষ পরিশোধ" else "Last Paid in Cycle"
+                                Text(
+                                    text = dialogPayLabel,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = bilingualFontFamily(dialogPayLabel, OutfitFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(AppSpacing.rowGap))
+                                val cycleLastTx = selectedCycle.lastPaymentTx
+                                val dialogPayVal = if (cycleLastTx != null) {
+                                    val dateStr = DateFormatter.formatDayMonth(cycleLastTx.timestamp, language).let {
+                                        if (language == AppLanguage.BANGLA) it else it.trimStart('0')
+                                    }
+                                    if (isBalanceVisible) {
+                                        "${CurrencyFormatter.format(safeAmount(cycleLastTx.amount), currencySymbol, language = language)} · $dateStr"
+                                    } else {
+                                        "$currencySymbol•••• · $dateStr"
+                                    }
+                                } else {
+                                    if (isBn) "কোনো পরিশোধ নেই" else "No payment"
+                                }
+                                Text(
+                                    text = dialogPayVal,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = bilingualFontFamily(dialogPayVal, OutfitFontFamily),
+                                        fontWeight = if (cycleLastTx != null) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontFeatureSettings = "tnum",
+                                        color = if (cycleLastTx != null) incomeColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    maxLines = 1
+                                )
                             }
 
                             if (selectedCycle.refundsApplied > CREDIT_CARD_DUE_THRESHOLD) {
@@ -2214,22 +2540,34 @@ private fun AccountTransactionRow(
     tx: TransactionEntity,
     account: AccountEntity,
     currencySymbol: String,
+    language: AppLanguage = AppLanguage.ENGLISH,
     enableSubcategories: Boolean = true,
     onClick: () -> Unit
 ) {
-    val isIncoming = tx.type == TransactionType.INCOME ||
-            (tx.type == TransactionType.TRANSFER && tx.toAccountId == account.id) ||
-            (tx.type == TransactionType.CC_PAYMENT && tx.toAccountId == account.id)
+    val isSelfTransfer = (tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT) &&
+        tx.accountId == account.id && tx.toAccountId == account.id
+    val isIncoming = !isSelfTransfer && (
+        (tx.type == TransactionType.INCOME && tx.accountId == account.id && tx.amount >= 0.0) ||
+            (tx.type == TransactionType.BORROW && tx.accountId == account.id && tx.amount >= 0.0) ||
+            (tx.type == TransactionType.EXPENSE && tx.accountId == account.id && tx.amount < 0.0) ||
+            (tx.type == TransactionType.TRANSFER && tx.toAccountId == account.id && tx.accountId != account.id) ||
+            (tx.type == TransactionType.CC_PAYMENT && tx.toAccountId == account.id && tx.accountId != account.id)
+        )
 
     val isTransfer = tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT
 
     val amountColor = when {
+        isSelfTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
         isIncoming -> IncomeGreen
         isTransfer -> TransferBlue
         else -> MaterialTheme.colorScheme.onBackground
     }
 
-    val amountPrefix = if (isIncoming) "+" else "-"
+    val amountPrefix = when {
+        isSelfTransfer -> ""
+        isIncoming -> "+"
+        else -> "-"
+    }
 
     Row(
         modifier = Modifier
@@ -2281,7 +2619,7 @@ private fun AccountTransactionRow(
         }
 
         Text(
-            text = "$amountPrefix${CurrencyFormatter.format(tx.amount, currencySymbol)}",
+            text = "$amountPrefix${CurrencyFormatter.format(kotlin.math.abs(tx.amount), currencySymbol, language = language)}",
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.Bold,
                 color = amountColor,
@@ -2294,14 +2632,20 @@ private fun AccountTransactionRow(
 private fun safeAmount(amount: Double?): Double =
     if (amount != null && amount.isFinite()) amount else 0.0
 
-private fun formatCompactMoney(amount: Double, symbol: String): String {
+private fun formatCompactMoney(
+    amount: Double,
+    symbol: String,
+    language: AppLanguage = AppLanguage.ENGLISH
+): String {
     val safe = safeAmount(amount)
     val abs = kotlin.math.abs(safe)
+    if (abs < 10000.0) {
+        return CurrencyFormatter.format(abs, symbol, language = language)
+    }
     val text = when {
         abs >= 10000000 -> String.format(Locale.US, "%.2fCr", abs / 10000000.0)
         abs >= 1000000 -> String.format(Locale.US, "%.2fM", abs / 1000000.0)
-        abs >= 1000 -> String.format(Locale.US, "%.1fK", abs / 1000.0)
-        else -> String.format(Locale.US, "%.0f", abs)
+        else -> String.format(Locale.US, "%.1fK", abs / 1000.0)
     }
-    return "$symbol$text"
+    return "$symbol${CurrencyFormatter.localizeDigits(text, language)}"
 }

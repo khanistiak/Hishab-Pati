@@ -877,7 +877,7 @@ fun generateRealNotifications(
         val remindMeLabel = extendedSettings.creditPaymentRemindMeOption
         for (acc in accounts) {
             if (!acc.isHidden && acc.type == AccountType.CREDIT_CARD) {
-                val rawOutstanding = if (acc.balance < 0.0) kotlin.math.abs(acc.balance) else acc.minPayment
+                val rawOutstanding = com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(acc.balance)
                 val safeOutstanding = if (rawOutstanding.isFinite() && rawOutstanding > 0.0) rawOutstanding else 0.0
                 val dueStr = acc.paymentDueDate.trim()
                 if (safeOutstanding > 0.0 || dueStr.isNotBlank()) {

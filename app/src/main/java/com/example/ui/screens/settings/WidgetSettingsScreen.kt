@@ -1756,7 +1756,7 @@ private fun buildWidgetPreviewRows(
                         (cc.paymentDueDate.isNotBlank() || cc.balance < 0.0 || cc.minPayment > 0.0)
                 }
                 .mapNotNull { cc ->
-                    val rawAmount = if (cc.balance < 0.0) abs(cc.balance) else cc.minPayment
+                    val rawAmount = com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(cc.balance)
                     val safeAmount = rawAmount.takeIf { it.isFinite() && it > 0.0 } ?: return@mapNotNull null
                     val dueLabel = cc.paymentDueDate.trim()
                     val subtitle = if (dueLabel.isNotBlank()) {

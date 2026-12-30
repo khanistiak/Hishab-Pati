@@ -7,6 +7,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.example.ui.screens.accounts.CardNetworkLogo
 import com.example.ui.screens.accounts.EmvChip
 import com.example.ui.screens.accounts.MfsProviderLogo
+import com.example.ui.screens.accounts.cardDesignOverride
+import com.example.ui.screens.accounts.computeReconciledCreditCardBalances
+import com.example.ui.screens.accounts.toCardVisualModel
 
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -64,6 +67,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.geometry.CornerRadius
@@ -280,6 +284,12 @@ fun HomeScreen(
 
     val netWorth = remember(accounts, debts, savingsInstruments) {
         viewModel.calculateNetWorth(accounts, debts, savingsInstruments)
+    }
+    val creditCardBalances = remember(accounts, transactions) {
+        computeReconciledCreditCardBalances(
+            accounts = accounts,
+            transactions = transactions
+        )
     }
     val lang = settings?.language ?: com.example.data.model.AppLanguage.ENGLISH
     val isBangla = lang == com.example.data.model.AppLanguage.BANGLA
@@ -599,6 +609,7 @@ fun HomeScreen(
                                     currentCardStyle = activeMode,
                                     showHeader = true,
                                     availableViewportHeight = availableViewportHeight,
+                                    creditCardBalances = creditCardBalances,
                                     isDarkTheme = isDarkTheme,
                                     onSwitchViewMode = cycleHomeCardStyle,
                                     onAccountClick = { acc -> viewModel.openAccountDetail(acc.id) },
@@ -614,6 +625,7 @@ fun HomeScreen(
                                     isBangla = isBangla,
                                     currentCardStyle = activeMode,
                                     showHeader = true,
+                                    creditCardBalances = creditCardBalances,
                                     isDarkTheme = isDarkTheme,
                                     onSwitchViewMode = cycleHomeCardStyle,
                                     onAccountClick = { acc -> viewModel.openAccountDetail(acc.id) },
@@ -680,6 +692,7 @@ fun HomeScreen(
                                 UpcomingBillsSection(
                                     debts = debts,
                                     accounts = accounts,
+                                    creditCardBalances = creditCardBalances,
                                     currencySymbol = currencySymbol,
                                     isBalanceVisible = isBalanceVisible,
                                     isBangla = isBangla,
@@ -1877,6 +1890,7 @@ private fun AccountCardsCarousel(
     isBangla: Boolean,
     currentCardStyle: HomeCardStyle,
     showHeader: Boolean = true,
+    creditCardBalances: Map<String, Double> = emptyMap(),
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     onSwitchViewMode: () -> Unit,
     onAccountClick: (AccountEntity) -> Unit,
@@ -1918,13 +1932,24 @@ private fun AccountCardsCarousel(
                 ) {
                     items(visibleAccounts, key = { it.id }, contentType = { "wallet_card" }) { acc ->
                         val cardHue = remember(acc) { resolveAccountCardColor(acc) }
+                        val balanceOverride = if (acc.type == AccountType.CREDIT_CARD) {
+                            creditCardBalances[acc.id]
+                        } else {
+                            null
+                        }
+                        val cardModel = remember(acc, balanceOverride) {
+                            val base = acc.toCardVisualModel()
+                            if (balanceOverride != null) base.copy(balance = balanceOverride) else base
+                        }
+                        val resolvedDesign = remember(acc) { acc.cardDesignOverride() }
                         com.example.ui.screens.accounts.HishabPatiAccountCard(
-                            account = acc,
+                            model = cardModel,
                             currencySymbol = currencySymbol,
                             isBalanceVisible = isBalanceVisible,
                             language = language,
                             cornerRadius = cardCornerRadius,
                             shadowElevation = 0.dp,
+                            cardDesignOverride = resolvedDesign,
                             onClick = { onAccountClick(acc) },
                             modifier = Modifier
                                 .width(cardWidth)
@@ -3095,14 +3120,17 @@ private fun MonthlyBudgetSection(
     val explicitOverallBudget = monthBudgets.firstOrNull {
         it.isOverall || it.categoryName.equals("Overall", ignoreCase = true)
     }
+    val hasActiveOverallBudget = explicitOverallBudget != null && explicitOverallBudget.monthlyLimit > 0.0
     val definedBudget = explicitOverallBudget?.monthlyLimit?.takeIf { it > 0.0 }
         ?: FinancialIntegrityValidator.computeTotalMonthlyBudget(budgets, monthKey).takeIf { it > 0.0 }
     val hasBudget = definedBudget != null && definedBudget > 0.0
     val overallBudget = definedBudget ?: 0.0
-    val totalExpense = if (explicitOverallBudget != null) {
+    val totalExpense = if (hasActiveOverallBudget) {
         monthExpenseTransactions.sumOf { it.amount }
     } else {
-        val catBudgets = monthBudgets.filter { !it.isOverall && !it.categoryName.equals("Overall", ignoreCase = true) }
+        val catBudgets = monthBudgets.filter {
+            !it.isOverall && !it.categoryName.equals("Overall", ignoreCase = true) && it.monthlyLimit > 0.0
+        }
         if (catBudgets.isNotEmpty()) {
             val matchedIds = HashSet<String>()
             var sum = 0.0
@@ -3131,7 +3159,11 @@ private fun MonthlyBudgetSection(
         }
     }
 
-    val percentage = if (overallBudget > 0) ((totalExpense / overallBudget) * 100).toInt().coerceIn(0, 999) else 0
+    val percentage = if (overallBudget > 0.0 && overallBudget.isFinite() && totalExpense.isFinite()) {
+        ((totalExpense / overallBudget) * 100.0).roundToInt().coerceIn(0, 999)
+    } else {
+        0
+    }
     val remaining = overallBudget - totalExpense
 
     val (daysRemainingInclusive, isFinalDayOfMonth) = remember(activeCyclePeriod) {
@@ -3511,7 +3543,11 @@ private fun MonthlyBudgetSection(
                             durationMillis = 550
                         )
                         val catIsOver = catSpent > catBgt.monthlyLimit
-                        val catPct = if (catBgt.monthlyLimit > 0) (catSpent / catBgt.monthlyLimit * 100).toInt() else 0
+                        val catPct = if (catBgt.monthlyLimit > 0.0 && catBgt.monthlyLimit.isFinite() && catSpent.isFinite()) {
+                            (catSpent / catBgt.monthlyLimit * 100.0).roundToInt().coerceIn(0, 999)
+                        } else {
+                            0
+                        }
                         val catIsTight = !catIsOver && catPct >= 85
                         val (iconName, colorHex) = remember(catBgt.categoryName, categories) {
                             resolveHomeCategoryVisual(
@@ -3590,7 +3626,7 @@ private fun MonthlyBudgetSection(
                                 textAlign = TextAlign.End,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.width(34.dp)
+                                modifier = Modifier.widthIn(min = 38.dp)
                             )
                         }
                     }
@@ -4738,6 +4774,7 @@ private data class HomeUpcomingBillItem(
 private fun UpcomingBillsSection(
     debts: List<DebtEntity>,
     accounts: List<AccountEntity> = emptyList(),
+    creditCardBalances: Map<String, Double> = emptyMap(),
     currencySymbol: String,
     isBalanceVisible: Boolean = true,
     isBangla: Boolean,
@@ -4748,15 +4785,16 @@ private fun UpcomingBillsSection(
 ) {
     val isDark = isDarkTheme
     val language = if (isBangla) com.example.data.model.AppLanguage.BANGLA else com.example.data.model.AppLanguage.ENGLISH
-    val upcomingBills = remember(debts, accounts, isBangla) {
+    val upcomingBills = remember(debts, accounts, creditCardBalances, isBangla) {
         val creditCardBills = accounts
             .filter {
                 !it.isHidden &&
                     it.type == AccountType.CREDIT_CARD &&
-                    (it.paymentDueDate.isNotBlank() || it.balance < 0.0 || it.minPayment > 0.0)
+                    (it.paymentDueDate.isNotBlank() || it.balance < 0.0 || it.minPayment > 0.0 || (creditCardBalances[it.id] ?: 0.0) > 0.0)
             }
             .mapNotNull { cc ->
-                val rawOutstanding = if (cc.balance < 0.0) kotlin.math.abs(cc.balance) else cc.minPayment
+                val rawOutstanding = creditCardBalances[cc.id]
+                    ?: com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(cc.balance)
                 val outstanding = if (rawOutstanding.isFinite()) rawOutstanding else 0.0
                 if (outstanding <= 0.0) return@mapNotNull null
                 val dueLabel = if (cc.paymentDueDate.isNotBlank()) {

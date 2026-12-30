@@ -98,6 +98,7 @@ fun AccountsScreen(
     modifier: Modifier = Modifier
 ) {
     val accounts by viewModel.accounts.collectAsState()
+    val transactions by viewModel.transactions.collectAsState()
     val savingsInstruments by viewModel.savingsInstruments.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val sortOption by viewModel.accountSortOption.collectAsState()
@@ -113,6 +114,9 @@ fun AccountsScreen(
 
     val netWorth = remember(accounts, debts, savingsInstruments) {
         viewModel.calculateNetWorth(accounts, debts, savingsInstruments)
+    }
+    val creditCardBalances = remember(accounts, transactions) {
+        computeReconciledCreditCardBalances(accounts = accounts, transactions = transactions)
     }
 
     var selectedAccountForAction by remember { mutableStateOf<AccountEntity?>(null) }
@@ -288,7 +292,10 @@ fun AccountsScreen(
                 nonEmptyGroups.forEachIndexed { groupIdx, (type, accsInType) ->
                     val isCreditGroup = type == AccountType.CREDIT_CARD
                     val groupTotal = if (isCreditGroup) {
-                        accsInType.sumOf { com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(it.balance) }
+                        accsInType.sumOf {
+                            creditCardBalances[it.id]
+                                ?: com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(it.balance)
+                        }
                     } else {
                         accsInType.sumOf { it.balance }
                     }
@@ -305,6 +312,7 @@ fun AccountsScreen(
                             headerTotalNumeric = if (isCreditGroup && groupTotal > 0.0) -groupTotal else groupTotal,
                             headerTotalColor = if (isCreditGroup && groupTotal > 0.0) coralColor else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
                             accounts = accsInType,
+                            creditCardBalances = creditCardBalances,
                             currencySymbol = currencySymbol,
                             language = language,
                             cardBg = bentoCardBg,
@@ -374,7 +382,12 @@ fun AccountsScreen(
 
                 if (creditAndOwingAccounts.isNotEmpty()) {
                     val creditTotal = creditAndOwingAccounts.sumOf {
-                        com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(it.balance)
+                        if (it.type == AccountType.CREDIT_CARD) {
+                            creditCardBalances[it.id]
+                                ?: com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(it.balance)
+                        } else {
+                            com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(it.balance)
+                        }
                     }
                     val onlyCreditCards = creditAndOwingAccounts.all { it.type == AccountType.CREDIT_CARD }
                     val headerKey = if (onlyCreditCards) "credit_cards_header" else "owing_header"
@@ -389,6 +402,7 @@ fun AccountsScreen(
                             headerTotalNumeric = if (creditTotal > 0.0) -creditTotal else 0.0,
                             headerTotalColor = if (creditTotal > 0.0) coralColor else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
                             accounts = creditAndOwingAccounts,
+                            creditCardBalances = creditCardBalances,
                             currencySymbol = currencySymbol,
                             language = language,
                             cardBg = bentoCardBg,
@@ -1130,6 +1144,7 @@ private fun AccountSectionBentoBlock(
     headerTotalNumeric: Double,
     headerTotalColor: Color,
     accounts: List<AccountEntity>,
+    creditCardBalances: Map<String, Double> = emptyMap(),
     currencySymbol: String,
     language: AppLanguage,
     cardBg: Color,
@@ -1187,6 +1202,11 @@ private fun AccountSectionBentoBlock(
                     androidx.compose.runtime.key(acc.id) {
                         AccountRowItem(
                             acc = acc,
+                            creditCardBalanceOverride = if (acc.type == AccountType.CREDIT_CARD) {
+                                creditCardBalances[acc.id]
+                            } else {
+                                null
+                            },
                             currencySymbol = currencySymbol,
                             language = language,
                             emeraldColor = emeraldColor,
@@ -1212,6 +1232,7 @@ private fun AccountSectionBentoBlock(
 @Composable
 private fun AccountRowItem(
     acc: AccountEntity,
+    creditCardBalanceOverride: Double? = null,
     currencySymbol: String,
     language: AppLanguage,
     emeraldColor: Color,
@@ -1220,7 +1241,8 @@ private fun AccountRowItem(
     onClick: () -> Unit
 ) {
     val isCC = acc.type == AccountType.CREDIT_CARD
-    val ccOutstanding = com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(acc.balance)
+    val ccOutstanding = creditCardBalanceOverride
+        ?: com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(acc.balance)
 
     val subtitle = remember(acc, language) {
         val masked = if (acc.accountNumberLast4.isNotBlank()) "••${acc.accountNumberLast4}" else null
@@ -1311,19 +1333,19 @@ private fun AccountRowItem(
 
         // Credit Card slim 4.dp utilization progress bar
         if (isCC && acc.creditLimit > 0.0) {
-            val usedAmt = com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(acc.balance)
-            val usedPct = ((usedAmt / acc.creditLimit) * 100.0).toInt().coerceIn(0, 999)
-            val isHealthy = usedPct <= 30
-            val pctText = if (language == AppLanguage.BANGLA) {
-                CurrencyFormatter.convertToBanglaDigits(usedPct.toString())
-            } else {
-                usedPct.toString()
-            }
+            val usedAmt = ccOutstanding
+            val usedRatio = (usedAmt / acc.creditLimit).coerceAtLeast(0.0)
+            val isHealthy = usedRatio <= 0.30
+            val pctWithSign = formatCreditUtilizationPercent(
+                utilizationRatio = usedRatio,
+                language = language,
+                clampAtHundred = false
+            )
             val limitText = CurrencyFormatter.format(acc.creditLimit, currencySymbol, language = language)
             val usageLabel = if (language == AppLanguage.BANGLA) {
-                "$limitText সীমার $pctText% ব্যবহৃত"
+                "$limitText সীমার $pctWithSign ব্যবহৃত"
             } else {
-                "$pctText% of $limitText limit used"
+                "$pctWithSign of $limitText limit used"
             }
 
             Spacer(modifier = Modifier.height(10.dp))

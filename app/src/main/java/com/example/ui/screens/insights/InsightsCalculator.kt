@@ -623,7 +623,9 @@ object InsightsCalculator {
         val hasCreditCardData = creditCards.isNotEmpty()
         val cardUtilPct: Double? = if (hasCreditCardData) {
             val totalLimit = creditCards.sumOf { it.creditLimit }
-            val totalUsed = creditCards.sumOf { if (it.balance < 0.0) abs(it.balance) else 0.0 }
+            val totalUsed = creditCards.sumOf {
+                com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(it.balance)
+            }
             if (totalLimit > 0.0) ((totalUsed / totalLimit) * 100.0).coerceAtLeast(0.0) else null
         } else null
 

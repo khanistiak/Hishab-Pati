@@ -82,7 +82,9 @@ import com.example.ui.components.bentoCardDepth
 import com.example.ui.components.rememberReducedMotionEnabled
 import com.example.ui.navigation.walletCardSharedBounds
 import com.example.ui.screens.accounts.HishabPatiAccountCard
+import com.example.ui.screens.accounts.cardDesignOverride
 import com.example.ui.screens.accounts.resolveLargePaymentCardHeight
+import com.example.ui.screens.accounts.toCardVisualModel
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.util.CurrencyFormatter
 import kotlinx.coroutines.CancellationException
@@ -208,6 +210,7 @@ internal fun StackedAccountCards(
     currentCardStyle: HomeCardStyle = HomeCardStyle.STACK,
     showHeader: Boolean = true,
     availableViewportHeight: Dp = Dp.Unspecified,
+    creditCardBalances: Map<String, Double> = emptyMap(),
     isDarkTheme: Boolean = LocalIsDarkTheme.current ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f),
     onSwitchViewMode: (() -> Unit)? = null,
     onAccountClick: (AccountEntity) -> Unit,
@@ -1102,6 +1105,11 @@ internal fun StackedAccountCards(
 
                             StackedDeckCardSurface(
                                 account = card.account,
+                                balanceOverride = if (card.account.type == AccountType.CREDIT_CARD) {
+                                    creditCardBalances[card.account.id]
+                                } else {
+                                    null
+                                },
                                 currencySymbol = currencySymbol,
                                 isBalanceVisible = isBalanceVisible,
                                 isBangla = isBangla,
@@ -1163,6 +1171,7 @@ private val STACK_CARD_SHAPE = RoundedCornerShape(22.dp)
 @Composable
 private fun StackedDeckCardSurface(
     account: AccountEntity,
+    balanceOverride: Double? = null,
     currencySymbol: String,
     isBalanceVisible: Boolean,
     isBangla: Boolean,
@@ -1176,6 +1185,11 @@ private fun StackedDeckCardSurface(
     val cardShape = STACK_CARD_SHAPE
     val cardHue = remember(account) { resolveAccountCardColor(account) }
     val bottomDepthElevation = (shadowElevation * 0.38f).coerceIn(1.5.dp, 4.8.dp)
+    val cardModel = remember(account, balanceOverride) {
+        val base = account.toCardVisualModel()
+        if (balanceOverride != null) base.copy(balance = balanceOverride) else base
+    }
+    val resolvedDesign = remember(account) { account.cardDesignOverride() }
 
     Box(
         modifier = modifier
@@ -1188,7 +1202,7 @@ private fun StackedDeckCardSurface(
             )
     ) {
         HishabPatiAccountCard(
-            account = account,
+            model = cardModel,
             currencySymbol = currencySymbol,
             isBalanceVisible = isBalanceVisible,
             language = language,
@@ -1196,6 +1210,7 @@ private fun StackedDeckCardSurface(
             shadowElevation = 0.dp,
             peekingAmount = peekingAmount,
             contentVisibility = contentVisibility,
+            cardDesignOverride = resolvedDesign,
             modifier = Modifier.fillMaxSize()
         )
     }

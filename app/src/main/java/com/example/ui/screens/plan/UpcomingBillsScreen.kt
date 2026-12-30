@@ -405,7 +405,7 @@ fun UpcomingBillsScreen(
                     cc.type == AccountType.CREDIT_CARD &&
                     (cc.paymentDueDate.isNotBlank() || cc.balance < 0.0 || cc.minPayment > 0.0)
             }.map { cc ->
-                val rawOutstanding = if (cc.balance < 0.0) abs(cc.balance) else cc.minPayment
+                val rawOutstanding = com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(cc.balance)
                 val safeOutstanding = if (rawOutstanding.isFinite() && rawOutstanding > 0.0) rawOutstanding else 0.0
                 val rawDue = cc.paymentDueDate.trim()
                 val dueLabel = if (rawDue.isNotBlank()) {

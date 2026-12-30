@@ -321,8 +321,14 @@ fun TransactionDetailsSheet(
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(3.dp))
+                                    val displayAccountBalance = when {
+                                        account == null -> 0.0
+                                        account.type == AccountType.CREDIT_CARD ->
+                                            com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(account.balance)
+                                        else -> account.balance
+                                    }
                                     Text(
-                                        text = "$balanceLabel: ${CurrencyFormatter.format(account?.balance ?: 0.0, currencySymbol, language = language)}",
+                                        text = "$balanceLabel: ${CurrencyFormatter.format(displayAccountBalance, currencySymbol, language = language)}",
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -331,15 +337,26 @@ fun TransactionDetailsSheet(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
+                            val isInflowTx = (transaction.type == TransactionType.INCOME && transaction.amount >= 0.0) ||
+                                (transaction.type == TransactionType.BORROW && transaction.amount >= 0.0) ||
+                                (transaction.type == TransactionType.EXPENSE && transaction.amount < 0.0)
+                            val isTransferOrPayment = transaction.type == TransactionType.TRANSFER ||
+                                transaction.type == TransactionType.CC_PAYMENT
+                            val amountSign = when {
+                                isInflowTx -> "+ "
+                                isTransferOrPayment -> ""
+                                else -> "- "
+                            }
+                            val amountTint = when {
+                                isInflowTx -> IncomeGreen
+                                isTransferOrPayment -> MaterialTheme.colorScheme.primary
+                                else -> ExpenseRed
+                            }
                             Text(
-                                text = if (transaction.type == TransactionType.INCOME) {
-                                    "+ ${CurrencyFormatter.format(transaction.amount, currencySymbol, language = language)}"
-                                } else {
-                                    "- ${CurrencyFormatter.format(transaction.amount, currencySymbol, language = language)}"
-                                },
+                                text = "$amountSign${CurrencyFormatter.format(kotlin.math.abs(transaction.amount), currencySymbol, language = language)}",
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (transaction.type == TransactionType.INCOME) IncomeGreen else ExpenseRed,
+                                color = amountTint,
                                 modifier = Modifier.align(Alignment.CenterHorizontally)
                             )
                         }

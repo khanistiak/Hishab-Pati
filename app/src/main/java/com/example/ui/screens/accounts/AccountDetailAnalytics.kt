@@ -538,13 +538,14 @@ fun AccountEntriesSummaryRow(
         var inflow = 0.0
         var outflow = 0.0
         filteredTxs.forEach { tx ->
-            val safeAmt = if (tx.amount.isFinite()) tx.amount else 0.0
-            val isIncoming = tx.type == TransactionType.INCOME ||
-                (tx.type == TransactionType.TRANSFER && tx.toAccountId == accountId) ||
-                (tx.type == TransactionType.CC_PAYMENT && tx.toAccountId == accountId)
-            if (isIncoming) inflow += safeAmt else outflow += safeAmt
+            val delta = com.example.data.repository.CardLedgerHelper.computeSignedTxDelta(tx, accountId)
+            when {
+                delta > com.example.data.repository.CardLedgerHelper.LEDGER_EPSILON -> inflow += delta
+                delta < -com.example.data.repository.CardLedgerHelper.LEDGER_EPSILON -> outflow += abs(delta)
+            }
         }
-        inflow to outflow
+        com.example.data.repository.CardLedgerHelper.normalizeMoney(inflow) to
+            com.example.data.repository.CardLedgerHelper.normalizeMoney(outflow)
     }
 
     Row(
@@ -648,10 +649,16 @@ fun shareCreditCardStatement(
         // Summary Box
         canvas.drawText(if (isBn) "স্টেটমেন্ট সারসংক্ষেপ" else "Statement Summary", 40f, y, headerPaint)
         y += 20f
-        canvas.drawText("${if (isBn) "বকেয়া স্টেটমেন্ট" else "Statement Balance"}: ${CurrencyFormatter.format(cycle.remainingDue, currencySymbol, language = language)}", 50f, y, textPaint)
+        canvas.drawText("${if (isBn) "মোট স্টেটমেন্ট" else "Statement Total"}: ${CurrencyFormatter.format(cycle.statementTotal, currencySymbol, language = language)}", 50f, y, textPaint)
+        y += 18f
+        canvas.drawText("${if (isBn) "বকেয়া স্টেটমেন্ট" else "Remaining Due"}: ${CurrencyFormatter.format(cycle.remainingDue, currencySymbol, language = language)}", 50f, y, textPaint)
         y += 18f
         if (cycle.paidAmount > CREDIT_CARD_DUE_THRESHOLD) {
             canvas.drawText("${if (isBn) "পরিশোধিত" else "Payments Applied"}: ${CurrencyFormatter.format(cycle.paidAmount, currencySymbol, language = language)}", 50f, y, textPaint)
+            y += 18f
+        }
+        if (cycle.creditsApplied > CREDIT_CARD_DUE_THRESHOLD) {
+            canvas.drawText("${if (isBn) "ক্রেডিট প্রয়োগ" else "Credits Applied"}: -${CurrencyFormatter.format(cycle.creditsApplied, currencySymbol, language = language)}", 50f, y, textPaint)
             y += 18f
         }
         if (cycle.refundsApplied > CREDIT_CARD_DUE_THRESHOLD) {
@@ -694,7 +701,8 @@ fun shareCreditCardStatement(
                 if (y > 780f) break
                 val dateStr = DateFormatter.formatDateGroup(tx.timestamp, language)
                 val desc = tx.title.ifBlank { tx.category }
-                val isIncoming = (tx.type == TransactionType.INCOME && tx.accountId == account.id) ||
+                val isIncoming = (tx.type == TransactionType.INCOME && tx.accountId == account.id && tx.amount >= 0.0) ||
+                    (tx.type == TransactionType.BORROW && tx.accountId == account.id && tx.amount >= 0.0) ||
                     (tx.type == TransactionType.EXPENSE && tx.accountId == account.id && tx.amount < 0.0) ||
                     (tx.type == TransactionType.TRANSFER && tx.toAccountId == account.id && tx.accountId != account.id) ||
                     (tx.type == TransactionType.CC_PAYMENT && tx.toAccountId == account.id && tx.accountId != account.id)
@@ -765,12 +773,25 @@ private fun extractBillingDayAndMonth(raw: String?, defaultDay: Int): BillingDay
     }
 
     val patterns = listOf(
+        "d-MMM-yyyy",
+        "dd-MMM-yyyy",
+        "d-MMM-yy",
+        "dd-MMM-yy",
+        "d-MMMM-yyyy",
+        "d-MMMM-yy",
         "d MMM yyyy",
+        "d MMM yy",
         "d MMMM yyyy",
+        "d MMMM yy",
+        "d-MMM",
         "d MMM",
         "d MMMM",
         "dd/MM/yyyy",
         "d/M/yyyy",
+        "dd-MM-yyyy",
+        "d-M-yyyy",
+        "dd-MM-yy",
+        "d-M-yy",
         "MMM d, yyyy",
         "MMM d"
     )
@@ -860,57 +881,86 @@ data class CreditCardLedgerSummary(
     val totalPaid: Double,
     val totalExpenses: Double,
     val overdueCycle: BillingCycleOption?,
-    val lastPaymentTx: TransactionEntity?
+    val lastPaymentTx: TransactionEntity?,
+    val totalRefunds: Double = 0.0,
+    val postClosePayments: Double = 0.0
 )
 
-private fun isCreditCardChargeTx(tx: TransactionEntity, accountId: String): Boolean {
-    if (!tx.amount.isFinite() || tx.amount <= 0.0) return false
-    return (tx.type == TransactionType.EXPENSE && tx.accountId == accountId) ||
-        (tx.type == TransactionType.TRANSFER && tx.accountId == accountId && tx.toAccountId != accountId) ||
-        (tx.type == TransactionType.CC_PAYMENT && tx.accountId == accountId && tx.toAccountId != accountId)
+/**
+ * Formats credit card utilization percentage without truncating small positive ratios
+ * (e.g., 0.98% renders as "1.0%" and 0.52% renders as "0.5%" instead of "0%").
+ */
+fun formatCreditUtilizationPercent(
+    utilizationRatio: Double,
+    language: AppLanguage = AppLanguage.ENGLISH,
+    clampAtHundred: Boolean = true
+): String {
+    val safeRatio = when {
+        !utilizationRatio.isFinite() -> 0.0
+        clampAtHundred -> utilizationRatio.coerceIn(0.0, 1.0)
+        else -> utilizationRatio.coerceAtLeast(0.0)
+    }
+    val pct = safeRatio * 100.0
+    val raw = when {
+        pct <= 0.0001 -> "0%"
+        pct < 0.1 -> "<0.1%"
+        pct < 1.0 -> String.format(Locale.US, "%.1f%%", pct)
+        pct < 10.0 -> {
+            val rounded1 = kotlin.math.round(pct * 10.0) / 10.0
+            if (rounded1 % 1.0 == 0.0) "${rounded1.toInt()}%" else String.format(Locale.US, "%.1f%%", rounded1)
+        }
+        else -> {
+            val roundedInt = kotlin.math.round(pct).toInt()
+            "${if (clampAtHundred) roundedInt.coerceIn(0, 100) else roundedInt.coerceAtLeast(0)}%"
+        }
+    }
+    return CurrencyFormatter.localizeDigits(raw, language)
 }
 
-private fun isCreditCardPaymentTx(tx: TransactionEntity, accountId: String): Boolean {
+internal fun creditCardChargeAmount(tx: TransactionEntity, accountId: String): Double {
+    if (!tx.amount.isFinite()) return 0.0
+    return when {
+        tx.type == TransactionType.EXPENSE && tx.accountId == accountId && tx.amount > 0.0 -> tx.amount
+        tx.type == TransactionType.LEND && tx.accountId == accountId && tx.amount > 0.0 -> tx.amount
+        tx.type == TransactionType.TRANSFER && tx.accountId == accountId && tx.toAccountId != accountId && tx.amount > 0.0 -> tx.amount
+        tx.type == TransactionType.CC_PAYMENT && tx.accountId == accountId && tx.toAccountId != accountId && tx.amount > 0.0 -> tx.amount
+        tx.type == TransactionType.INCOME && tx.accountId == accountId && tx.amount < 0.0 -> abs(tx.amount)
+        tx.type == TransactionType.BORROW && tx.accountId == accountId && tx.amount < 0.0 -> abs(tx.amount)
+        else -> 0.0
+    }
+}
+
+internal fun isCreditCardChargeTx(tx: TransactionEntity, accountId: String): Boolean {
+    return creditCardChargeAmount(tx, accountId) > 0.0
+}
+
+internal fun isCreditCardPaymentTx(tx: TransactionEntity, accountId: String): Boolean {
     if (!tx.amount.isFinite() || tx.amount <= 0.0) return false
     return (tx.type == TransactionType.CC_PAYMENT && tx.toAccountId == accountId && tx.accountId != accountId) ||
         (tx.type == TransactionType.TRANSFER && tx.toAccountId == accountId && tx.accountId != accountId)
 }
 
-private fun creditCardRefundAmount(tx: TransactionEntity, accountId: String): Double {
+internal fun creditCardRefundAmount(tx: TransactionEntity, accountId: String): Double {
     if (!tx.amount.isFinite()) return 0.0
     return when {
         tx.type == TransactionType.INCOME && tx.accountId == accountId && tx.amount > 0.0 -> tx.amount
+        tx.type == TransactionType.BORROW && tx.accountId == accountId && tx.amount > 0.0 -> tx.amount
         tx.type == TransactionType.EXPENSE && tx.accountId == accountId && tx.amount < 0.0 -> abs(tx.amount)
         else -> 0.0
     }
 }
 
-private data class RawCycleWindow(
-    val index: Int,
-    val id: String,
-    val label: String,
-    val dateRange: String,
-    val startMillis: Long,
-    val endMillis: Long,
-    val dueDate: String,
-    val dueEndMillis: Long,
-    val cycleSpend: Double,
-    val refundsInCycle: Double
-)
-
 /**
  * Single source of truth for Credit Card Details, Credit Utilization, Billing Cycles,
  * Unbilled Spend, Summary Pills, Overdue Banner, Pay Bill sheet, and PDF Statement exports.
  *
- * Canonical definitions:
- * - cycleSpend: gross purchases/charges posted inside [startMillis, endMillis].
- * - refundsApplied: refunds/reversals (INCOME or negative EXPENSE) posted inside the cycle.
- * - statementTotal: max(0.0, cycleSpend - refundsApplied). Any excess refund carries forward.
- * - paymentsApplied: FIFO allocation of payments + prior surplus + carryover credits.
- * - statementRemaining: max(0.0, statementTotal - paymentsApplied).
- * - unbilledSpend: charges posted strictly after the latest closed cycle's closing date,
- *   net of unbilled refunds and remaining carryover payment/refund credit.
- * - totalDue: reconciled sum of unpaid statement balances + unbilledSpend (0.0 on credit surplus).
+ * Standard formulas (derived directly from live persisted transactions):
+ * - outstanding = sum(cardExpenses) - sum(cardPayments) - sum(cardRefunds)
+ * - due         = outstanding.coerceAtLeast(0.0)
+ * - available   = (creditLimit - due).coerceAtLeast(0.0) when creditLimit > 0
+ * - utilization = if (creditLimit > 0) due / creditLimit else 0.0
+ * - Per-cycle: cycleSpend, cyclePayments, cycleRefunds, and lastPaymentTx scoped strictly to [startMillis, endMillis]
+ * - unbilled: exact sum of card expenses strictly after the latest closed statement date
  */
 fun reconcileCreditCardLedger(
     account: AccountEntity,
@@ -938,42 +988,55 @@ fun reconcileCreditCardLedger(
     val latestClosedEndMillis = computeLatestClosedCycleEndMillis(billDay = billDay, nowMillis = nowMillis)
     val latestClosedEndCal = Calendar.getInstance().apply { timeInMillis = latestClosedEndMillis }
 
-    val charges = accountTxs.filter { isCreditCardChargeTx(it, account.id) }
+    val charges = accountTxs.mapNotNull { tx ->
+        val amt = creditCardChargeAmount(tx, account.id)
+        if (amt > 0.0) tx to amt else null
+    }
     val payments = accountTxs.filter { isCreditCardPaymentTx(it, account.id) }
     val refunds = accountTxs.mapNotNull { tx ->
         val amt = creditCardRefundAmount(tx, account.id)
         if (amt > 0.0) tx to amt else null
     }
 
-    val totalExpenses = charges.sumOf { it.amount }
-        .let { com.example.data.repository.CardLedgerHelper.normalizeMoney(it).coerceAtLeast(0.0) }
-    val totalCashPayments = payments.sumOf { it.amount }
-        .let { com.example.data.repository.CardLedgerHelper.normalizeMoney(it).coerceAtLeast(0.0) }
-    val totalRefunds = refunds.sumOf { it.second }
-        .let { com.example.data.repository.CardLedgerHelper.normalizeMoney(it).coerceAtLeast(0.0) }
-    val totalPaid = com.example.data.repository.CardLedgerHelper.normalizeMoney(totalCashPayments + totalRefunds)
-        .coerceAtLeast(0.0)
+    val totalExpenses = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+        charges.sumOf { it.second }
+    ).coerceAtLeast(0.0)
+    // Strictly separate actual card bill payments (CC_PAYMENT / incoming TRANSFER)
+    // from INCOME/reversal refunds so Income never inflates Paid or Last paid.
+    val totalPayments = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+        payments.sumOf { it.amount }
+    ).coerceAtLeast(0.0)
+    val totalRefunds = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+        refunds.sumOf { it.second }
+    ).coerceAtLeast(0.0)
 
-    val safeBalance = com.example.data.repository.CardLedgerHelper.normalizeMoney(account.balance)
-    val creditSpent = com.example.data.repository.CardLedgerHelper.computeCreditCardOutstanding(safeBalance)
-    val creditSurplus = com.example.data.repository.CardLedgerHelper.computeCreditCardSurplus(safeBalance)
+    val rawOutstanding = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+        totalExpenses - totalPayments - totalRefunds
+    )
+    val due = rawOutstanding.coerceAtLeast(0.0)
+    val creditSurplus = (-rawOutstanding).coerceAtLeast(0.0)
 
+    // Never fabricate a hardcoded credit limit when the account has no configured limit.
     val rawCreditLimit = if (account.creditLimit.isFinite() && account.creditLimit > 0.0) {
         com.example.data.repository.CardLedgerHelper.normalizeMoney(account.creditLimit)
     } else {
-        100000.0
+        0.0
     }
-    val availableCredit = com.example.data.repository.CardLedgerHelper.normalizeMoney(
-        (rawCreditLimit - creditSpent).coerceAtLeast(0.0)
-    )
-    val utilizationRatio = if (rawCreditLimit > 0.0) (creditSpent / rawCreditLimit).coerceIn(0.0, 1.0) else 0.0
-    val utilizationPercent = (utilizationRatio * 100.0).toInt().coerceIn(0, 100)
+    val availableCredit = if (rawCreditLimit > 0.0) {
+        com.example.data.repository.CardLedgerHelper.normalizeMoney(
+            (rawCreditLimit - due).coerceAtLeast(0.0)
+        )
+    } else {
+        0.0
+    }
+    val utilizationRatio = if (rawCreditLimit > 0.0) (due / rawCreditLimit).coerceIn(0.0, 1.0) else 0.0
+    val utilizationPercent = kotlin.math.round(utilizationRatio * 100.0).toInt().coerceIn(0, 100)
 
     val monthFormat = SimpleDateFormat("MMM yyyy", Locale.US)
     val dayFormat = SimpleDateFormat("d MMM", Locale.US)
     val fullDateFormat = SimpleDateFormat("d MMM yyyy", Locale.US)
 
-    val rawCycles = (0 until count).map { i ->
+    val resolvedCycles = (0 until count).map { i ->
         val endCal = buildClampedMonthDayCalendar(latestClosedEndCal, monthOffset = -i, targetDay = billDay, endOfDay = true)
         val prevEndCal = buildClampedMonthDayCalendar(endCal, monthOffset = -1, targetDay = billDay, endOfDay = true)
         val startCal = (prevEndCal.clone() as Calendar).apply {
@@ -991,218 +1054,133 @@ fun reconcileCreditCardLedger(
         val dueDateStr = fullDateFormat.format(dueCal.time)
         val dueEndMillis = dueCal.timeInMillis
 
-        val spend = charges
-            .filter { it.timestamp in startMillis..endMillis }
-            .sumOf { it.amount }
-            .let { com.example.data.repository.CardLedgerHelper.normalizeMoney(it).coerceAtLeast(0.0) }
+        val cycleSpend = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+            charges.filter { (tx, _) -> tx.timestamp in startMillis..endMillis }.sumOf { it.second }
+        ).coerceAtLeast(0.0)
+        val cycleRefunds = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+            refunds.filter { (tx, _) -> tx.timestamp in startMillis..endMillis }.sumOf { it.second }
+        ).coerceAtLeast(0.0)
+        val cyclePaymentTxs = payments.filter { it.timestamp in startMillis..endMillis }
+        val cyclePayments = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+            cyclePaymentTxs.sumOf { it.amount }
+        ).coerceAtLeast(0.0)
+        val cycleLastPayment = cyclePaymentTxs.maxByOrNull { it.timestamp }
 
-        val cycleRefunds = refunds
-            .filter { (tx, _) -> tx.timestamp in startMillis..endMillis }
-            .sumOf { it.second }
-            .let { com.example.data.repository.CardLedgerHelper.normalizeMoney(it).coerceAtLeast(0.0) }
+        val statementTotal = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+            (cycleSpend - cycleRefunds).coerceAtLeast(0.0)
+        )
+        val remainingDue = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+            (statementTotal - cyclePayments).coerceAtLeast(0.0)
+        )
+        val isClosed = nowMillis > endMillis
+        val isPaid = remainingDue <= CREDIT_CARD_DUE_THRESHOLD
+        val cycleIsPastDue = isClosed && nowMillis > dueEndMillis
+        val settledAfterClose = if (cycleIsPastDue && !isPaid) {
+            val settlementEndMillis = buildClampedMonthDayCalendar(
+                endCal,
+                monthOffset = dueMonthOffset + 1,
+                targetDay = dueDay,
+                endOfDay = true
+            ).timeInMillis.coerceAtMost(nowMillis)
+            val laterPayments = payments
+                .filter { it.timestamp in (endMillis + 1)..settlementEndMillis }
+                .sumOf { it.amount }
+            due <= CREDIT_CARD_DUE_THRESHOLD || laterPayments >= remainingDue - CREDIT_CARD_DUE_THRESHOLD
+        } else {
+            false
+        }
+        val isOverdue = cycleIsPastDue && !isPaid && !settledAfterClose
+        val isPartial = !isPaid &&
+            cyclePayments > CREDIT_CARD_DUE_THRESHOLD &&
+            remainingDue > CREDIT_CARD_DUE_THRESHOLD
 
-        RawCycleWindow(
-            index = i,
+        BillingCycleOption(
             id = "cycle_$i",
             label = monthFormat.format(endCal.time),
             dateRange = "${dayFormat.format(startCal.time)} - ${dayFormat.format(endCal.time)}",
-            startMillis = startMillis,
-            endMillis = endMillis,
-            dueDate = dueDateStr,
-            dueEndMillis = dueEndMillis,
-            cycleSpend = spend,
-            refundsInCycle = cycleRefunds
-        )
-    }
-
-    val grossUnbilled = charges
-        .filter { it.timestamp > latestClosedEndMillis }
-        .sumOf { it.amount }
-        .let { com.example.data.repository.CardLedgerHelper.normalizeMoney(it).coerceAtLeast(0.0) }
-
-    val unbilledRefunds = refunds
-        .filter { (tx, _) -> tx.timestamp > latestClosedEndMillis }
-        .sumOf { it.second }
-        .let { com.example.data.repository.CardLedgerHelper.normalizeMoney(it).coerceAtLeast(0.0) }
-
-    val oldestStartMillis = rawCycles.lastOrNull()?.startMillis ?: 0L
-    val priorCharges = com.example.data.repository.CardLedgerHelper.normalizeMoney(
-        charges.filter { it.timestamp < oldestStartMillis }.sumOf { it.amount }
-    )
-    val priorRefunds = com.example.data.repository.CardLedgerHelper.normalizeMoney(
-        refunds.filter { (tx, _) -> tx.timestamp < oldestStartMillis }.sumOf { it.second }
-    )
-    val priorPayments = com.example.data.repository.CardLedgerHelper.normalizeMoney(
-        payments.filter { it.timestamp < oldestStartMillis }.sumOf { it.amount }
-    )
-    val windowPayments = com.example.data.repository.CardLedgerHelper.normalizeMoney(
-        payments.filter { it.timestamp >= oldestStartMillis }.sumOf { it.amount }
-    )
-
-    // Reconcile opening balance / manual adjustment delta directly via the shared signed ledger sum
-    val txLedgerNet = com.example.data.repository.CardLedgerHelper.normalizeMoney(
-        accountTxs.sumOf { com.example.data.repository.CardLedgerHelper.computeSignedTxDelta(it, account.id) }
-    )
-    val impliedOpeningSigned = com.example.data.repository.CardLedgerHelper.normalizeMoney(safeBalance - txLedgerNet)
-    val openingCredit = if (impliedOpeningSigned > CREDIT_CARD_DUE_THRESHOLD) impliedOpeningSigned else 0.0
-    val openingDebt = if (impliedOpeningSigned < -CREDIT_CARD_DUE_THRESHOLD) abs(impliedOpeningSigned) else 0.0
-
-    // Excess refund credit from any cycle whose refunds exceed its gross spend reduces subsequent/overall debt
-    val priorNetAfterRefunds = com.example.data.repository.CardLedgerHelper.normalizeMoney(priorCharges - priorRefunds)
-    val priorSurplus = com.example.data.repository.CardLedgerHelper.normalizeMoney((priorPayments - priorNetAfterRefunds).coerceAtLeast(0.0))
-    val priorDebt = com.example.data.repository.CardLedgerHelper.normalizeMoney((priorNetAfterRefunds - priorPayments).coerceAtLeast(0.0))
-
-    // Build chronological FIFO credit pool (payments + prior surplus + manual opening credit).
-    // Any unlogged opening debt / prior unpaid window debt consumes credits first, oldest-first.
-    var paymentPool = com.example.data.repository.CardLedgerHelper.normalizeMoney(
-        (priorSurplus + windowPayments + openingCredit).coerceAtLeast(0.0)
-    )
-    if (priorDebt > 0.0) {
-        paymentPool = com.example.data.repository.CardLedgerHelper.normalizeMoney((paymentPool - priorDebt).coerceAtLeast(0.0))
-    }
-    if (openingDebt > 0.0) {
-        paymentPool = com.example.data.repository.CardLedgerHelper.normalizeMoney((paymentPool - openingDebt).coerceAtLeast(0.0))
-    }
-
-    // Track per-cycle excess refund credits so they carry forward to newer cycles & unbilled spend
-    var excessRefundCarry = 0.0
-    val resolvedByIndex = arrayOfNulls<BillingCycleOption>(rawCycles.size)
-
-    for (i in rawCycles.indices.reversed()) {
-        val raw = rawCycles[i]
-        val refundsUsedOnCycle = minOf(raw.cycleSpend, raw.refundsInCycle)
-        val excessRefundFromCycle = com.example.data.repository.CardLedgerHelper.normalizeMoney(
-            (raw.refundsInCycle - raw.cycleSpend).coerceAtLeast(0.0)
-        )
-        val statementTotal = com.example.data.repository.CardLedgerHelper.normalizeMoney(
-            (raw.cycleSpend - refundsUsedOnCycle).coerceAtLeast(0.0)
-        )
-
-        val creditIn = com.example.data.repository.CardLedgerHelper.normalizeMoney((paymentPool + excessRefundCarry).coerceAtLeast(0.0))
-
-        // When card has zero debt or credit surplus, every closed statement is settled in full.
-        val rawRemaining = if (creditSpent <= CREDIT_CARD_DUE_THRESHOLD) {
-            0.0
-        } else {
-            (statementTotal - creditIn).coerceAtLeast(0.0)
-        }
-        val paymentsApplied = (statementTotal - rawRemaining).coerceIn(0.0, statementTotal)
-
-        // Consume excessRefundCarry first, then paymentPool, and carry forward any new excess refund
-        val fromRefundCarry = minOf(paymentsApplied, excessRefundCarry)
-        excessRefundCarry = (excessRefundCarry - fromRefundCarry).coerceAtLeast(0.0)
-        val fromPaymentPool = (paymentsApplied - fromRefundCarry).coerceAtLeast(0.0)
-        paymentPool = (paymentPool - fromPaymentPool).coerceAtLeast(0.0)
-        excessRefundCarry += excessRefundFromCycle
-
-        val creditOut = (paymentPool + excessRefundCarry).coerceAtLeast(0.0)
-        val isClosed = nowMillis > raw.endMillis
-        val isPaid = rawRemaining <= CREDIT_CARD_DUE_THRESHOLD
-        val isOverdue = isClosed && !isPaid && rawRemaining > CREDIT_CARD_DUE_THRESHOLD && nowMillis > raw.dueEndMillis
-        val isPartial = !isPaid && paymentsApplied > CREDIT_CARD_DUE_THRESHOLD && rawRemaining > CREDIT_CARD_DUE_THRESHOLD
-
-        resolvedByIndex[i] = BillingCycleOption(
-            id = raw.id,
-            label = raw.label,
-            dateRange = raw.dateRange,
             billAmount = statementTotal,
-            remainingDue = if (isPaid) 0.0 else rawRemaining,
-            paidAmount = paymentsApplied,
+            remainingDue = if (isPaid) 0.0 else remainingDue,
+            paidAmount = cyclePayments,
             isPaid = isPaid,
             isOverdue = isOverdue,
-            dueDate = raw.dueDate,
-            dueEndMillis = raw.dueEndMillis,
-            cycleSpend = raw.cycleSpend,
+            dueDate = dueDateStr,
+            dueEndMillis = dueEndMillis,
+            cycleSpend = cycleSpend,
             minPayment = 0.0,
             apr = "—",
-            refundsApplied = raw.refundsInCycle,
+            refundsApplied = cycleRefunds,
             statementTotal = statementTotal,
-            carryoverCreditIn = creditIn,
-            carryoverCreditOut = creditOut,
+            carryoverCreditIn = 0.0,
+            carryoverCreditOut = 0.0,
+            creditsApplied = 0.0,
             isPartial = isPartial,
-            startMillis = raw.startMillis,
-            endMillis = raw.endMillis
+            startMillis = startMillis,
+            endMillis = endMillis,
+            lastPaymentTx = cycleLastPayment
         )
     }
 
-    val resolvedCycles = resolvedByIndex.filterNotNull()
-    val statementRemainingTotal = resolvedCycles.sumOf { it.remainingDue.coerceAtLeast(0.0) }
-
-    // Unbilled spend = post-closing charges minus unbilled refunds minus remaining carryover payment/refund credit
-    val unbilledAfterRefunds = (grossUnbilled - unbilledRefunds).coerceAtLeast(0.0)
-    val excessUnbilledRefund = (unbilledRefunds - grossUnbilled).coerceAtLeast(0.0)
-    val unbilledCreditsAvailable = (paymentPool + excessRefundCarry).coerceAtLeast(0.0)
-    val rawUnbilledNet = (unbilledAfterRefunds - unbilledCreditsAvailable).coerceAtLeast(0.0)
-
-    val unbilledSpend = if (creditSpent <= CREDIT_CARD_DUE_THRESHOLD) {
-        0.0
-    } else {
-        val cappedByDebt = (creditSpent - statementRemainingTotal).coerceAtLeast(0.0)
-        minOf(rawUnbilledNet, cappedByDebt).let { if (it <= 0.0001) 0.0 else it }
-    }
-
-    // If an unbilled refund exceeded unbilled spend (e.g., refund posted after closing date on an unpaid prior statement),
-    // reflect the net reconciled card balance cleanly so totalDue never exceeds actual card debt.
-    val reconciledCycles = if (excessUnbilledRefund > CREDIT_CARD_DUE_THRESHOLD && creditSpent > CREDIT_CARD_DUE_THRESHOLD) {
-        var extraCredit = excessUnbilledRefund
-        val adjusted = resolvedCycles.toMutableList()
-        for (idx in adjusted.indices.reversed()) {
-            if (extraCredit <= CREDIT_CARD_DUE_THRESHOLD) break
-            val cycle = adjusted[idx]
-            if (cycle.remainingDue > CREDIT_CARD_DUE_THRESHOLD) {
-                val reduction = minOf(cycle.remainingDue, extraCredit)
-                val newRemaining = (cycle.remainingDue - reduction).coerceAtLeast(0.0)
-                val newPaid = (cycle.paidAmount + reduction).coerceAtMost(cycle.statementTotal)
-                val newIsPaid = newRemaining <= CREDIT_CARD_DUE_THRESHOLD
-                val newIsOverdue = cycle.isOverdue && !newIsPaid
-                val newIsPartial = !newIsPaid && newPaid > CREDIT_CARD_DUE_THRESHOLD && newRemaining > CREDIT_CARD_DUE_THRESHOLD
-                adjusted[idx] = cycle.copy(
-                    remainingDue = if (newIsPaid) 0.0 else newRemaining,
-                    paidAmount = newPaid,
-                    isPaid = newIsPaid,
-                    isOverdue = newIsOverdue,
-                    isPartial = newIsPartial
-                )
-                extraCredit = (extraCredit - reduction).coerceAtLeast(0.0)
-            }
-        }
-        adjusted
-    } else {
-        resolvedCycles
-    }
-
-    val finalStatementRemaining = reconciledCycles.sumOf { it.remainingDue.coerceAtLeast(0.0) }
-    val reconciledTotalDue = if (creditSpent <= CREDIT_CARD_DUE_THRESHOLD) {
-        0.0
-    } else {
-        // When ledger matches balance (impliedOpeningSigned == 0), finalStatementRemaining + unbilledSpend == creditSpent.
-        // If an unlogged opening balance exists, include it via creditSpent so Due & Utilization Spent agree.
-        maxOf(finalStatementRemaining + unbilledSpend, creditSpent)
-    }
-
-    val overdueCycle = reconciledCycles.firstOrNull { it.isOverdue }
-    val lastPaymentTx = accountTxs
-        .filter { isCreditCardPaymentTx(it, account.id) }
-        .maxByOrNull { it.timestamp }
+    val unbilledSpend = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+        charges.filter { (tx, _) -> tx.timestamp > latestClosedEndMillis }.sumOf { it.second }
+    ).coerceAtLeast(0.0)
+    val unbilledRefunds = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+        refunds.filter { (tx, _) -> tx.timestamp > latestClosedEndMillis }.sumOf { it.second }
+    ).coerceAtLeast(0.0)
+    val postClosePayments = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+        payments.filter { it.timestamp > latestClosedEndMillis }.sumOf { it.amount }
+    ).coerceAtLeast(0.0)
+    val finalStatementRemaining = com.example.data.repository.CardLedgerHelper.normalizeMoney(
+        resolvedCycles.sumOf { it.remainingDue.coerceAtLeast(0.0) }
+    )
+    val overdueCycle = resolvedCycles.firstOrNull { it.isOverdue }
+    val lastPaymentTx = payments.maxByOrNull { it.timestamp }
 
     return CreditCardLedgerSummary(
-        cycles = reconciledCycles,
+        cycles = resolvedCycles,
         unbilledSpend = unbilledSpend,
-        grossUnbilledSpend = grossUnbilled,
+        grossUnbilledSpend = unbilledSpend,
         unbilledRefunds = unbilledRefunds,
         statementRemainingTotal = finalStatementRemaining,
-        totalDue = reconciledTotalDue,
-        creditSpent = creditSpent,
+        totalDue = due,
+        creditSpent = due,
         creditSurplus = creditSurplus,
         creditLimit = rawCreditLimit,
         availableCredit = availableCredit,
         utilizationRatio = utilizationRatio,
         utilizationPercent = utilizationPercent,
-        totalPaid = totalPaid,
+        totalPaid = totalPayments,
         totalExpenses = totalExpenses,
         overdueCycle = overdueCycle,
-        lastPaymentTx = lastPaymentTx
+        lastPaymentTx = lastPaymentTx,
+        totalRefunds = totalRefunds,
+        postClosePayments = postClosePayments
     )
+}
+
+/**
+ * Computes reconciled credit-card outstanding balances (`totalDue`) keyed by account ID,
+ * matching AccountDetailScreen's exact transaction scope and ledger math so Home,
+ * Accounts, and Detail always show the same card balance.
+ */
+fun computeReconciledCreditCardBalances(
+    accounts: List<AccountEntity>,
+    transactions: List<TransactionEntity>,
+    nowMillis: Long = System.currentTimeMillis()
+): Map<String, Double> {
+    val creditCards = accounts.filter { it.type == com.example.data.model.AccountType.CREDIT_CARD }
+    if (creditCards.isEmpty()) return emptyMap()
+    return creditCards.associate { acc ->
+        val cardTxs = transactions.filter { tx ->
+            tx.accountId == acc.id ||
+                ((tx.type == TransactionType.TRANSFER || tx.type == TransactionType.CC_PAYMENT) &&
+                    tx.toAccountId == acc.id)
+        }
+        acc.id to reconcileCreditCardLedger(
+            account = acc,
+            accountTxs = cardTxs,
+            nowMillis = nowMillis
+        ).totalDue
+    }
 }
 
 fun computeUnbilledCreditCardSpend(
@@ -1212,14 +1190,14 @@ fun computeUnbilledCreditCardSpend(
     nowMillis: Long = System.currentTimeMillis()
 ): Double {
     val latestBillMillis = computeLatestClosedCycleEndMillis(billDay = billDay, nowMillis = nowMillis)
-    return accountTxs.filter { tx ->
-        isCreditCardChargeTx(tx, accountId) && tx.timestamp > latestBillMillis
-    }.sumOf { it.amount }
+    return accountTxs.filter { it.timestamp > latestBillMillis }
+        .sumOf { creditCardChargeAmount(it, accountId) }
+        .let { com.example.data.repository.CardLedgerHelper.normalizeMoney(it).coerceAtLeast(0.0) }
 }
 
 /**
- * Returns the net remaining unbilled balance for the current open credit card cycle
- * after subtracting unbilled refunds and surplus carryover payments from FIFO reconciliation.
+ * Returns the exact post-statement unbilled card spend since the latest closed statement date
+ * (no carryover or credit offset deductions).
  */
 fun computeNetUnbilledCreditCardSpend(
     account: AccountEntity,
